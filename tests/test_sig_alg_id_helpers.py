@@ -392,6 +392,15 @@ class TestCheckConsistencyCompositeSpki(unittest.TestCase):
             with self.subTest(wrong=str(wrong)), self.assertRaises(BadSigAlgID):
                 check_consistency_sig_alg_id_and_spki(_alg_id(wrong), spki)
 
+    def test_a_composite_spki_with_parameters_is_refused(self):
+        """GIVEN the PSS SPKI of a composite key with NULL parameters / WHEN checked against its own signature OID /
+        THEN InvalidKeyData from the key loader: pk-CompositeSignature has "PARAMS ARE absent" (RFC 10073 Section 5.3).
+        """
+        spki = subject_public_key_info_from_pubkey(self.public_key, use_rsa_pss=True)
+        spki["algorithm"]["parameters"] = encoder.encode(univ.Null(""))
+        with self.assertRaises(InvalidKeyData):
+            check_consistency_sig_alg_id_and_spki(_alg_id(self.pss_oid), spki)
+
 
 class TestValidateSigAlgId(unittest.TestCase):
     """``validate_sig_alg_id`` is strict by default and lenient with ``strict=False``, like the verifier."""

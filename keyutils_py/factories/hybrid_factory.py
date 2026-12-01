@@ -696,10 +696,19 @@ class HybridKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def load_hybrid_public_key_from_spki(spki: rfc5280.SubjectPublicKeyInfo) -> HybridPublicKey:
-        """Load any hybrid public key from a SubjectPublicKeyInfo structure."""
+        """Load any hybrid public key from a SubjectPublicKeyInfo structure.
+
+        :raises InvalidKeyData: If the SPKI has parameters: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
+            Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3), and the private-key loader refuses them for
+            every hybrid key; or if the key data does not have the form of its algorithm.
+        :raises BadAlg: If the OID is no hybrid algorithm.
+        """
         oid = spki["algorithm"]["algorithm"]
         alg_oid = str(oid)
         pub_bytes = spki["subjectPublicKey"].asOctets()
+
+        if spki["algorithm"]["parameters"].isValue:
+            raise InvalidKeyData(f"The SPKI parameters MUST be absent for {may_return_oid_to_name(oid)}.")
 
         if alg_oid == XWING_OID_STR:
             return XWingPublicKey.from_public_bytes(pub_bytes)

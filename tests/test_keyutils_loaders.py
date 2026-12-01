@@ -181,6 +181,25 @@ class TestLoadPublicKeyFromSpki(unittest.TestCase):
                         load_public_key_from_spki(data)
                     self.assertIsInstance(caught.exception.__cause__, ValueError)
 
+    def test_hybrid_spki_with_parameters_raises_invalid_key_data(self):
+        """GIVEN the SPKIs of a composite signature, a composite KEM, a Chempat and an X-Wing key with NULL parameters /
+        WHEN loaded as an object and as DER / THEN InvalidKeyData, as for a PQ key: a composite PUBLIC-KEY has
+        "PARAMS ARE absent" (RFC 10073 Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3), and the
+        private-key loader refuses parameters for every hybrid key.
+        """
+        for alg in (
+            "composite-sig-ml-dsa-44-ed25519",
+            "composite-kem-ml-kem-768-x25519",
+            "chempat-ml-kem-768-x25519",
+            "xwing",
+        ):
+            spki = prepare_spki(generate_key(alg).public_key())
+            load_public_key_from_spki(spki)  # without the parameters the SPKI loads
+            spki["algorithm"]["parameters"] = encode_to_der(univ.Null(""))
+            for data in (spki, encode_to_der(spki)):
+                with self.subTest(alg=alg, type=type(data).__name__), self.assertRaises(InvalidKeyData):
+                    load_public_key_from_spki(data)
+
 
 class TestCheckConsistency(unittest.TestCase):
     """``check_consistency_sig_alg_id_and_key`` accepts matching and rejects mismatching pairs."""

@@ -284,6 +284,10 @@ SPDX-License-Identifier: Apache-2.0 -->
   passed an `id-MLDSA44-RSA2048-PSS-SHA256` SPKI with the `id-MLDSA44-RSA2048-PKCS15-SHA256` signature (and the
   other way round); draft-ietf-lamps-pq-composite-sigs lists only the pk-* with the same OID as the PUBLIC-KEYS of an
   sa-*. `BadSigAlgID`.
+- `load_public_key_from_spki` refuses a hybrid SPKI (composite signature, composite KEM, Chempat, X-Wing) with
+  parameters, as it already did for a post-quantum key and as the private-key loader did for a hybrid key: a composite
+  PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073 Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3).
+  `InvalidKeyData`, also from `check_consistency_sig_alg_id_and_spki`, which passed such an SPKI before.
 - ML-DSA verification (`MLDSAPublicKey.verify`) raises `InvalidSignature` for a signature of the wrong length. The
   pre-hash (HashML-DSA) path accepted a signature with trailing bytes and raised `IndexError` for a short or empty one.
 - Generating a composite key by name raises `InvalidKeyCombination` for a combination that is not allowed,
