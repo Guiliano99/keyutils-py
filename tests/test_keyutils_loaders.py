@@ -200,6 +200,22 @@ class TestLoadPublicKeyFromSpki(unittest.TestCase):
                 with self.subTest(alg=alg, type=type(data).__name__), self.assertRaises(InvalidKeyData):
                     load_public_key_from_spki(data)
 
+    def test_composite_ec_key_that_is_a_compressed_point_raises_invalid_key_data(self):
+        """GIVEN the SPKIs of a composite ECDSA and a composite ECDH key on P-256 whose EC point is compressed / WHEN
+        loaded / THEN InvalidKeyData: the EC key MUST be the uncompressed point with the leading octet 0x04 (RFC 10073
+        Section 4, draft-ietf-lamps-pq-composite-kem-14 Section 4).
+        """
+        for alg in ("composite-sig-ml-dsa-44-ecdsa-secp256r1", "composite-kem-ml-kem-768-ecdh-secp256r1"):
+            spki = prepare_spki(generate_key(alg).public_key())
+            load_public_key_from_spki(spki)  # the uncompressed point loads
+            key_bits = spki["subjectPublicKey"].asOctets()
+            pq_bits, point = key_bits[:-65], key_bits[-65:]  # the P-256 point 0x04 || x || y comes last
+            self.assertEqual(point[:1], b"\x04")
+            compressed = bytes([2 + (point[-1] & 1)]) + point[1:33]
+            spki["subjectPublicKey"] = univ.BitString.fromOctetString(pq_bits + compressed)
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
+                load_public_key_from_spki(spki)
+
 
 class TestCheckConsistency(unittest.TestCase):
     """``check_consistency_sig_alg_id_and_key`` accepts matching and rejects mismatching pairs."""

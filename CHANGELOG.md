@@ -288,6 +288,9 @@ SPDX-License-Identifier: Apache-2.0 -->
   parameters, as it already did for a post-quantum key and as the private-key loader did for a hybrid key: a composite
   PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073 Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3).
   `InvalidKeyData`, also from `check_consistency_sig_alg_id_and_spki`, which passed such an SPKI before.
+- The composite signature (ECDSA) and composite KEM (ECDH) public-key loaders refuse a compressed EC point, in an SPKI
+  and in the `publicKey` of a `OneAsymmetricKey`: RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-14
+  Section 4 ask for the uncompressed point with the leading octet 0x04. `InvalidKeyData`.
 - ML-DSA verification (`MLDSAPublicKey.verify`) raises `InvalidSignature` for a signature of the wrong length. The
   pre-hash (HashML-DSA) path accepted a signature with trailing bytes and raised `IndexError` for a short or empty one.
 - Generating a composite key by name raises `InvalidKeyCombination` for a combination that is not allowed,

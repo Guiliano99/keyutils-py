@@ -630,6 +630,20 @@ class HybridKeyFactory(AbstractKeyFactory):
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _load_uncompressed_ec_point(curve: ec.EllipticCurve, data: bytes, name: str) -> ec.EllipticCurvePublicKey:
+        """Load the EC key of a composite key, which MUST be an uncompressed point.
+
+        RFC 10073 Section 4 (ECDSA) and draft-ietf-lamps-pq-composite-kem-14 Section 4 (ECDH) ask for the
+        uncompressed X9.62 point with the leading octet 0x04; ``from_encoded_point`` also takes a compressed one.
+
+        :raises InvalidKeyData: If ``data`` does not start with 0x04.
+        :raises ValueError: If the point has the wrong length or is not on the curve (``cryptography``).
+        """
+        if data[:1] != b"\x04":
+            raise InvalidKeyData(f"The EC key of {name} must be an uncompressed point (first octet 0x04).")
+        return ec.EllipticCurvePublicKey.from_encoded_point(curve, data)
+
+    @staticmethod
     def _load_composite_sig_from_spki(oid: univ.ObjectIdentifier, public_key_bytes: bytes) -> CompositeSigPublicKey:
         """Load a CompositeSigPublicKey from raw public-key bytes + OID."""
         orig_name = COMPOSITE_SIG_OID_TO_NAME[oid]
@@ -641,9 +655,8 @@ class HybridKeyFactory(AbstractKeyFactory):
         elif trad_name == "ed25519":
             trad_key = ed25519.Ed25519PublicKey.from_public_bytes(rest)
         elif trad_name.startswith("ecdsa-"):
-            trad_key = ec.EllipticCurvePublicKey.from_encoded_point(
-                CURVE_NAMES_TO_INSTANCES[trad_name.replace("ecdsa-", "")],
-                rest,
+            trad_key = HybridKeyFactory._load_uncompressed_ec_point(
+                CURVE_NAMES_TO_INSTANCES[trad_name.replace("ecdsa-", "")], rest, orig_name
             )
         else:
             _, rest_dec = try_decode_pyasn1(rest, rfc3370.RSAPublicKey())
@@ -675,7 +688,7 @@ class HybridKeyFactory(AbstractKeyFactory):
             curve = CURVE_NAMES_TO_INSTANCES.get(curve_name)
             if curve is None:
                 raise InvalidKeyCombination(f"Unsupported ECDH curve: {curve_name}")
-            trad_key = ec.EllipticCurvePublicKey.from_encoded_point(curve, rest)
+            trad_key = HybridKeyFactory._load_uncompressed_ec_point(curve, rest, orig_name)
         elif trad_name.startswith("rsa"):
             trad_key = load_der_public_key(rest)
             if not isinstance(trad_key, RSAPublicKey):
