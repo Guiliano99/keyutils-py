@@ -83,21 +83,21 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate base image SBOM
-        uses: anchore/sbom-action@v0.18.0
+        uses: anchore/sbom-action@v0.24.4
         with:
           image: ghcr.io/${{ env.REPO_OWNER_LC }}/keyutils-base:latest
           format: cyclonedx-json
           output-file: keyutils-base.sbom.json
 
       - name: Generate dev image SBOM
-        uses: anchore/sbom-action@v0.18.0
+        uses: anchore/sbom-action@v0.24.4
         with:
           image: ghcr.io/${{ env.REPO_OWNER_LC }}/keyutils-dev:latest
           format: cyclonedx-json
           output-file: keyutils-dev.sbom.json
 
       - name: Upload SBOM artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: keyutils-sboms
           path: |
