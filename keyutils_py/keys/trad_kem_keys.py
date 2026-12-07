@@ -450,7 +450,8 @@ class DHKEMPrivateKey(TradKEMPrivateKey):
         """Return the raw private-key bytes (big-endian scalar for EC, raw bytes for X25519/X448)."""
         if isinstance(self._private_key, ec.EllipticCurvePrivateKey):
             private_numbers = self._private_key.private_numbers()
-            return private_numbers.private_value.to_bytes(self._private_key.key_size, byteorder="big")
+            # key_size is in bits; RFC 5915 uses ceil(log2(n)/8) octets.
+            return private_numbers.private_value.to_bytes((self._private_key.key_size + 7) // 8, byteorder="big")
         return self._private_key.private_bytes_raw()
 
     @staticmethod

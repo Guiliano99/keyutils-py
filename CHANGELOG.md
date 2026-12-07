@@ -35,6 +35,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `DHKEMPrivateKey.encode()` returns an EC private key as ceil(log2(n)/8)
+  octets (RFC 5915, Section 3), for example 32 for P-256. It used the bit
+  length as the byte count (256 octets for P-256), which also inflated the
+  raw export of Chempat keys with an EC part.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
