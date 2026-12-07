@@ -4,8 +4,30 @@
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ec, x448, x25519
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey
+
+
+class TestDHKEMDecapsPointFormat(unittest.TestCase):
+    def test_decaps_rejects_compressed_point(self):
+        """
+        GIVEN P-256 DHKEM keys in RFC 9180 mode and in ECDH-KEM mode and a ciphertext for each.
+        WHEN decapsulating the ciphertext with its point re-encoded as a 33-octet compressed point,
+        THEN should a ValueError be raised.
+
+        RFC 9180, Section 7.1.1: DeserializePublicKey() "performs the uncompressed
+        Octet-String-to-Elliptic-Curve-Point conversion". ECDH-KEM mode serves Composite KEM;
+        draft-ietf-lamps-pq-composite-kem-14, Section 4: "The ciphertext MUST be encoded in the
+        same manner as the public key", an uncompressed elliptic curve point.
+        """
+        for use_rfc9180 in (True, False):
+            with self.subTest(use_rfc9180=use_rfc9180):
+                key = DHKEMPrivateKey(ec.generate_private_key(ec.SECP256R1()), use_rfc9180)
+                _, ct = key.public_key().encaps(None)
+                point = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ct)
+                with self.assertRaises(ValueError):
+                    key.decaps(point.public_bytes(Encoding.X962, PublicFormat.CompressedPoint))
 
 
 class TestDHKEMPublicKeyLengths(unittest.TestCase):

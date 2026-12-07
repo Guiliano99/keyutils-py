@@ -433,8 +433,12 @@ class DHKEMPrivateKey(TradKEMPrivateKey):
     def decaps(self, ct: bytes) -> bytes:
         """Decapsulate a DHKEM ciphertext.
 
-        :param ct: Encoded ephemeral public key from the sender.
+        :param ct: Encoded ephemeral public key from the sender (an uncompressed point for EC).
+        :raises ValueError: If ``ct`` does not have the length of an encoded public key,
+            for example a compressed EC point.
         """
+        if len(ct) != self.ct_length:
+            raise ValueError(f"Invalid DHKEM ciphertext length. Expected: {self.ct_length}, got: {len(ct)}")
         kem = (
             DHKEMRFC9180(private_key=self._private_key)
             if self.use_rfc9180

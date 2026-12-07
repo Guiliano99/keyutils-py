@@ -40,12 +40,20 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   length as the byte count (256 octets for P-256), which also inflated the
   raw export of Chempat keys with an EC part.
 - `DHKEMPublicKey.key_size` and `ct_length` return the uncompressed point
-  length of RFC 9180 (Npk = Nenc, for example 65 for P-256) instead of the
-  compressed length (33). Chempat therefore no longer accepts a ciphertext
-  with a compressed EC point (draft-josefsson-chempat-05 uses fixed lengths);
-  `decaps` used to accept it and return a different shared secret.
-  `ChempatPrivateKey.key_size` is the length of `private_bytes_raw()`; it
-  used to add the public size of the traditional key.
+  length of RFC 9180 (Npk = Nenc, for example 65 for P-256) instead of
+  `curve.key_size // 8 + 1` (33 for P-256). `DHKEMPrivateKey.key_size` and
+  `ct_length` follow, and so does `CompositeKEMPublicKey.key_size` for ECDH
+  (for example 1249 instead of 1217 for ML-KEM-768 with P-256, now equal to
+  the length of `public_bytes_raw()`). Chempat requires the exact ciphertext
+  length (draft-josefsson-chempat-05 splits at `DHKEM.Nenc`); its `decaps`
+  used to accept a ciphertext with a compressed EC point and return a
+  different shared secret. `ChempatPrivateKey.key_size` is the length of
+  `private_bytes_raw()`; it used to add the public size of the traditional
+  key.
+- `DHKEMPrivateKey.decaps` rejects a ciphertext that is not an uncompressed
+  EC point (RFC 9180, Section 7.1.1, and draft-ietf-lamps-pq-composite-kem-14,
+  Section 4). A compressed point was accepted and gave a different shared
+  secret in RFC 9180 mode and in Composite KEM.
 - `DHKEMPublicKey.name` of an RFC 9180 key is `dhkem-` followed by the
   traditional key name (for example `dhkem-ecdh-secp256r1`); it was only
   `dhkem-` because of operator precedence.
