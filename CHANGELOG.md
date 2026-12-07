@@ -22,6 +22,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 - The Chempat FrodoKEM composite OIDs were renumbered without gaps after the
   removals below (`chempat-frodokem-976-aes-x25519` and
   `chempat-frodokem-976-shake-x25519` keep their OIDs).
+- `pyhsslms` 2.0.1: HSS signatures with more than 8 levels no longer verify
+  (RFC 8554, Section 6 allows 1 to 8), an HSS public key must have the exact
+  length, and an LMS signature whose LM-OTS type differs from the key's is
+  rejected. Keys with 9 levels can still be generated for negative tests.
 
 ## Removed
 

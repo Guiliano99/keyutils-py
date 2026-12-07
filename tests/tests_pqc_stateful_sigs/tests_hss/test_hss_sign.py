@@ -66,29 +66,45 @@ class TestHSSSigning(unittest.TestCase):
         self.assertNotEqual(key.used_keys[-1], b"tamper")
         key.public_key().verify(b"tracking test", sig)
 
-    def test_correctly_sign_and_verify_with_length_9(self):
+    def test_correctly_sign_and_verify_with_length_8(self):
         """
-        GIVEN an HSS key with 9 levels.
+        GIVEN an HSS key with 8 levels, the maximum of RFC 8554.
         WHEN signing and verifying a message,
         THEN should the signature be valid.
         """
-        key = HSSPrivateKey(self.SHA256_ALG, levels=9)
-        msg = b"Test message for HSS key with 9 levels"
+        key = HSSPrivateKey(self.SHA256_ALG, levels=8)
+        msg = b"Test message for HSS key with 8 levels"
         sig = key.sign(msg)
         key.public_key().verify(data=msg, signature=sig)
 
-    def test_invalid_sign_and_verify_with_length_9(self):
+    def test_invalid_sign_and_verify_with_length_8(self):
         """
-        GIVEN an HSS key with 9 levels.
+        GIVEN an HSS key with 8 levels, the maximum of RFC 8554.
         WHEN signing a message and verifying with a different message,
         THEN should the verification fail.
+        """
+        key = HSSPrivateKey(self.SHA256_ALG, levels=8)
+        msg = b"Test message for HSS key with 8 levels"
+        sig = key.sign(msg)
+        with self.assertRaises(InvalidSignature) as cm:
+            key.public_key().verify(b"Different message", sig)
+        # The liboqs and the pyhsslms verifier spell "Signature" differently.
+        self.assertIn("hss signature verification failed", str(cm.exception).lower())
+
+    def test_verify_rejects_signature_with_9_levels(self):
+        """
+        GIVEN an HSS key with 9 levels, which RFC 8554 does not allow.
+        WHEN verifying a signature made with it,
+        THEN should the verification fail.
+
+        RFC 8554, Section 6: "The number of levels is denoted as L and is between one and eight, inclusive."
         """
         key = HSSPrivateKey(self.SHA256_ALG, levels=9)
         msg = b"Test message for HSS key with 9 levels"
         sig = key.sign(msg)
         with self.assertRaises(InvalidSignature) as cm:
-            key.public_key().verify(b"Different message", sig)
-        self.assertIn("HSS signature verification failed", str(cm.exception))
+            key.public_key().verify(data=msg, signature=sig)
+        self.assertIn("Malformed HSS signature", str(cm.exception))
 
 
     def test_verify_fails_on_modified_signature(self):
