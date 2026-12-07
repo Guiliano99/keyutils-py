@@ -273,12 +273,8 @@ class DHKEMPublicKey(TradKEMPublicKey):
 
     @property
     def key_size(self) -> int:
-        """Return the encoded public-key size in bytes."""
-        if isinstance(self._public_key, x25519.X25519PublicKey):
-            return 32
-        if isinstance(self._public_key, x448.X448PublicKey):
-            return 56
-        return self._public_key.curve.key_size // 8 + 1
+        """Return the encoded public-key size in bytes (RFC 9180 Npk, uncompressed point for EC)."""
+        return len(self.encode())
 
     @property
     def ct_length(self) -> int:

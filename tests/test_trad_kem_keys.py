@@ -3,9 +3,36 @@
 
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, x448, x25519
 
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey
+
+
+class TestDHKEMPublicKeyLengths(unittest.TestCase):
+    def test_key_size_and_ct_length_match_rfc9180(self):
+        """
+        GIVEN DHKEM public keys on P-256, P-384, P-521, X25519 and X448.
+        WHEN reading key_size and ct_length and encapsulating,
+        THEN should both lengths equal Npk and Nenc of RFC 9180 and the real ciphertext length.
+
+        RFC 9180, Section 7.1, Table 2: Nenc = Npk = 65 (P-256), 97 (P-384), 133 (P-521),
+        32 (X25519) and 56 (X448); Section 7.1.1: SerializePublicKey() "performs the uncompressed
+        Elliptic-Curve-Point-to-Octet-String conversion".
+        """
+        cases = (
+            (ec.generate_private_key(ec.SECP256R1()), 65),
+            (ec.generate_private_key(ec.SECP384R1()), 97),
+            (ec.generate_private_key(ec.SECP521R1()), 133),
+            (x25519.X25519PrivateKey.generate(), 32),
+            (x448.X448PrivateKey.generate(), 56),
+        )
+        for private_key, length in cases:
+            public_key = DHKEMPrivateKey(private_key).public_key()
+            with self.subTest(public_key.get_trad_name):
+                _, ct = public_key.encaps(None)
+                self.assertEqual(len(ct), length)
+                self.assertEqual(public_key.key_size, length)
+                self.assertEqual(public_key.ct_length, length)
 
 
 class TestDHKEMPrivateKeyEncode(unittest.TestCase):

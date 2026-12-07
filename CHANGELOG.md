@@ -39,6 +39,13 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   octets (RFC 5915, Section 3), for example 32 for P-256. It used the bit
   length as the byte count (256 octets for P-256), which also inflated the
   raw export of Chempat keys with an EC part.
+- `DHKEMPublicKey.key_size` and `ct_length` return the uncompressed point
+  length of RFC 9180 (Npk = Nenc, for example 65 for P-256) instead of the
+  compressed length (33). Chempat therefore no longer accepts a ciphertext
+  with a compressed EC point (draft-josefsson-chempat-05 uses fixed lengths);
+  `decaps` used to accept it and return a different shared secret.
+  `ChempatPrivateKey.key_size` is the length of `private_bytes_raw()`; it
+  used to add the public size of the traditional key.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
