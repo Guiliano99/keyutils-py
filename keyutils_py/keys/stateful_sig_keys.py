@@ -959,8 +959,14 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
 
     @classmethod
     def from_public_bytes(cls, data: bytes) -> "HSSPublicKey":
-        """Load an HSS public key from the provided bytes."""
-        hss_pub = pyhsslms.HssPublicKey.deserialize(data)
+        """Load an HSS public key from the provided bytes.
+
+        :raises InvalidKeyData: If the bytes are not a valid HSS public key.
+        """
+        try:
+            hss_pub = pyhsslms.HssPublicKey.deserialize(data)
+        except ValueError as e:
+            raise InvalidKeyData("Failed to parse HSS public key bytes.") from e
         root_pub = hss_pub.pub
         lms_params = PYHSSLMS_LMS_PARAMS.get(root_pub.lms_type)
         lmots_params = PYHSSLMS_LMOTS_PARAMS.get(root_pub.lmots_type)
