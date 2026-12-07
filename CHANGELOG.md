@@ -46,6 +46,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   `decaps` used to accept it and return a different shared secret.
   `ChempatPrivateKey.key_size` is the length of `private_bytes_raw()`; it
   used to add the public size of the traditional key.
+- `DHKEMPublicKey.name` of an RFC 9180 key is `dhkem-` followed by the
+  traditional key name (for example `dhkem-ecdh-secp256r1`); it was only
+  `dhkem-` because of operator precedence.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.

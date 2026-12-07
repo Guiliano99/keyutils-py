@@ -35,6 +35,23 @@ class TestDHKEMPublicKeyLengths(unittest.TestCase):
                 self.assertEqual(public_key.ct_length, length)
 
 
+class TestDHKEMPublicKeyName(unittest.TestCase):
+    def test_name_has_mode_prefix_and_curve(self):
+        """
+        GIVEN DHKEM public keys in RFC 9180 mode and in ECDH-KEM mode.
+        WHEN reading their name,
+        THEN should it be the mode prefix followed by the traditional key name.
+        """
+        cases = (
+            (ec.generate_private_key(ec.SECP256R1()), True, "dhkem-ecdh-secp256r1"),
+            (ec.generate_private_key(ec.SECP256R1()), False, "ecdh-kem-ecdh-secp256r1"),
+            (x25519.X25519PrivateKey.generate(), True, "dhkem-x25519"),
+        )
+        for private_key, use_rfc9180, name in cases:
+            with self.subTest(name):
+                self.assertEqual(DHKEMPrivateKey(private_key, use_rfc9180).public_key().name, name)
+
+
 class TestDHKEMPrivateKeyEncode(unittest.TestCase):
     def test_ec_private_key_encodes_to_curve_order_length(self):
         """

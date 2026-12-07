@@ -269,7 +269,7 @@ class DHKEMPublicKey(TradKEMPublicKey):
     @property
     def name(self) -> str:
         """Return the algorithm family name (``dhkem-...`` or ``ecdh-kem-...``)."""
-        return "dhkem-" if self.use_rfc9180 else "ecdh-kem-" + self.get_trad_name
+        return ("dhkem-" if self.use_rfc9180 else "ecdh-kem-") + self.get_trad_name
 
     @property
     def key_size(self) -> int:
