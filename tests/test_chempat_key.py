@@ -9,11 +9,32 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from keyutils_py.keyutils import generate_key
 
 
+class TestChempatRoundTrip(unittest.TestCase):
+    def test_decaps_recovers_shared_secret(self):
+        """
+        GIVEN Chempat keys with a P-256, a P-384 and an X25519 part.
+        WHEN encapsulating to the public key and decapsulating the ciphertext,
+        THEN should both sides get the same shared secret, and the ciphertext should have
+        the ct_length of the private and of the public key.
+        """
+        for name in (
+            "chempat-ml-kem-768-ecdh-secp256r1",
+            "chempat-ml-kem-1024-ecdh-secp384r1",
+            "chempat-ml-kem-768-x25519",
+        ):
+            with self.subTest(name):
+                key = generate_key(name)
+                shared_secret, ct = key.public_key().encaps()
+                self.assertEqual(len(ct), key.ct_length)
+                self.assertEqual(len(ct), key.public_key().ct_length)
+                self.assertEqual(key.decaps(ct), shared_secret)
+
+
 class TestChempatEcCiphertext(unittest.TestCase):
     """Chempat-P256-ML-KEM-768: DHKEM(P-256) Nenc 65 + ML-KEM-768 Nenc 1088.
 
-    draft-josefsson-chempat-05, Section 10: the serialization functions "are concatenation and
-    splitting of the known-length component strings"; Section 16: "For P256 ... DHKEM.Nenc is 65".
+    draft-josefsson-chempat-05, Section 10, Decapsulate: "ct_T = ct[0:DHKEM.Nenc]";
+    Section 16: "For P256 DHKEM.Nsecret is 32, DHKEM.Nenc is 65".
     """
 
     @classmethod
