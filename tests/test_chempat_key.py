@@ -1,12 +1,72 @@
 # SPDX-FileCopyrightText: Copyright 2026
 # SPDX-License-Identifier: Apache-2.0
 
+import hashlib
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.keys.chempat_key import ChempatPublicKey
 from keyutils_py.keyutils import generate_key
+
+
+class TestChempatWireOrder(unittest.TestCase):
+    """draft-josefsson-chempat-05 puts the traditional part first.
+
+    Section 8: "hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)", "hybrid_ct = concat(sender_ct_TKEM,
+    sender_ct_PQKEM)", "hybrid_ss = H(concat(ss_TKEM, ss_PQKEM, H(hybrid_ct), H(hybrid_pk), context))" with
+    H = SHA3-256; Section 10: GenerateKeyPair returns "concat(pk_T, pk_PQ)" as the public key, and
+    "Context ... corresponds to the name of the Chempat instance".
+    """
+
+    NAMES = ("chempat-ml-kem-768-ecdh-secp256r1", "chempat-ml-kem-768-x25519")
+
+    def test_public_key_is_trad_then_pq(self):
+        """
+        GIVEN Chempat keys with a P-256 and an X25519 part.
+        WHEN encoding the public key and loading it back,
+        THEN should the encoding be pk_T || pk_PQ and load to the same bytes.
+        """
+        for name in self.NAMES:
+            with self.subTest(name):
+                public_key = generate_key(name).public_key()
+                raw = public_key.public_bytes_raw()
+                self.assertEqual(raw, public_key.trad_key.encode() + public_key.pq_key.public_bytes_raw())
+                self.assertEqual(ChempatPublicKey.from_public_bytes(raw, name).public_bytes_raw(), raw)
+
+    def test_malformed_public_key_is_invalid_key_data(self):
+        """
+        GIVEN the encoded public key of a Chempat key with a P-256 part.
+        WHEN loading it empty, shorter than the traditional half, as the traditional half only or with an extra octet,
+        THEN should InvalidKeyData be raised.
+        """
+        name = self.NAMES[0]
+        raw = generate_key(name).public_key().public_bytes_raw()
+        for label, data in (("empty", b""), ("20 octets", raw[:20]), ("pk_T only", raw[:65]), ("extra octet", raw + b"\x00")):
+            with self.subTest(label), self.assertRaises(InvalidKeyData):
+                ChempatPublicKey.from_public_bytes(data, name)
+
+    def test_shared_secret_follows_the_draft_combiner(self):
+        """
+        GIVEN a Chempat-P256-ML-KEM-768 key and a ciphertext made for its public key.
+        WHEN computing hybrid_ss of Section 8 from the decapsulated halves,
+        THEN should it equal the shared secret of encaps and decaps.
+        """
+        key = generate_key(self.NAMES[0])
+        public_key = key.public_key()
+        shared_secret, ct = public_key.encaps()
+        ct_t, ct_pq = ct[: public_key.trad_key.ct_length], ct[public_key.trad_key.ct_length :]
+        pk_t, pk_pq = public_key.trad_key.encode(), public_key.pq_key.public_bytes_raw()
+
+        def h(data: bytes) -> bytes:
+            return hashlib.sha3_256(data).digest()
+
+        ss_t, ss_pq = key.trad_key.decaps(ct_t), key.pq_key.decaps(ct_pq)
+        expected = h(ss_t + ss_pq + h(ct_t + ct_pq) + h(pk_t + pk_pq) + b"Chempat-P256-ML-KEM-768")
+        self.assertEqual(shared_secret, expected)
+        self.assertEqual(key.decaps(ct), expected)
 
 
 class TestChempatRoundTrip(unittest.TestCase):

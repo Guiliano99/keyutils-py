@@ -7,6 +7,16 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- **Breaking:** Chempat puts the traditional key first, as
+  draft-josefsson-chempat-05 does (Section 8:
+  `hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)`; Section 10: the
+  public key is `concat(pk_T, pk_PQ)`). The combiner hashes `pk_T || pk_PQ`,
+  `public_bytes_raw()` returns `pk_T || pk_PQ`, and
+  `ChempatPublicKey.from_public_bytes` reads that order and raises
+  `InvalidKeyData` for input shorter than the traditional half or with
+  trailing bytes. Chempat public keys and shared secrets of earlier versions
+  do not match. The FrodoKEM context strings stay the draft's instance names
+  (for example `Chempat-X25519-FrodoKEM-976`).
 - FrodoKEM algorithm identifiers now follow
   [draft-ietf-lamps-frodokem-certificates-00](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-00.txt)
   (ISO/IEC 18033-2 KEM arc `1.0.18033.2.2.7`) instead of the former ad-hoc
