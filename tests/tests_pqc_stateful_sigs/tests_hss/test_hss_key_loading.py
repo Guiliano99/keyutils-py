@@ -10,6 +10,7 @@
 import unittest
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, NoEncryption
 
+from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.stateful_sig_keys import HSSPrivateKey, HSSPublicKey
 from keyutils_py.keyutils import _load_private_key_from_one_asym_key
 from pyasn1_alt_modules import rfc5958
@@ -62,3 +63,25 @@ class TestHSSKeyLoading(unittest.TestCase):
         )
         self.assertEqual(loaded.levels, 9)
         self.assertEqual(loaded.public_key(), key.public_key())
+
+    def test_from_public_bytes_rejects_wrong_length(self):
+        """
+        GIVEN the raw bytes of a valid HSS public key.
+        WHEN loading them truncated or with extra bytes,
+        THEN InvalidKeyData should be raised, not the ValueError of pyhsslms.
+        """
+        public_bytes = HSSPrivateKey(self.SHA256_ALG, levels=2).public_key().public_bytes_raw()
+        for label, data in (("truncated", public_bytes[:-1]), ("oversized", public_bytes + b"\x00\x00")):
+            with self.subTest(label), self.assertRaises(InvalidKeyData):
+                HSSPublicKey.from_public_bytes(data)
+
+    def test_from_private_bytes_rejects_wrong_length(self):
+        """
+        GIVEN the raw bytes of a valid HSS private key.
+        WHEN loading them truncated or with extra bytes,
+        THEN InvalidKeyData should be raised, not the ValueError of pyhsslms.
+        """
+        private_bytes = HSSPrivateKey(self.SHA256_ALG, levels=2).private_bytes_raw()
+        for label, data in (("truncated", private_bytes[:-1]), ("oversized", private_bytes + b"\x00\x00")):
+            with self.subTest(label), self.assertRaises(InvalidKeyData):
+                HSSPrivateKey.from_private_bytes(data)

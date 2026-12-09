@@ -38,6 +38,11 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
+- `HSSPublicKey.from_public_bytes` and `HSSPrivateKey.from_private_bytes`
+  raise `InvalidKeyData` for bytes that `pyhsslms` cannot parse (for example a
+  truncated public key) instead of the `ValueError` of `pyhsslms`, as the HSS
+  key constructors already did. A truncated HSS private key, which `pyhsslms`
+  parses into a different key without an error, is now rejected as well.
 
 ## Not supported
 
