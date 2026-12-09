@@ -48,7 +48,6 @@ from keyutils_py.oids import (
     COMPOSITE_SIG_OID_TO_NAME,
     CURVE_NAMES_TO_INSTANCES,
     KEY_CLASS_MAPPING,
-    PQ_NAME_2_OID,
     XWING_OID_STR,
     may_return_oid_to_name,
 )
@@ -310,39 +309,6 @@ class HybridKeyFactory(AbstractKeyFactory):
         return HybridKeyFactory._parse_private_keys(algorithm, pq_key, trad_key)
 
     @staticmethod
-    def _load_pq_key(name: str, data: bytes) -> PQPrivateKey:
-        pq_one_asym_key = rfc5958.OneAsymmetricKey()
-        pq_one_asym_key["version"] = 0
-        pq_one_asym_key["privateKeyAlgorithm"]["algorithm"] = PQ_NAME_2_OID[name]
-        pq_one_asym_key["privateKey"] = data
-        return PQKeyFactory.from_one_asym_key(pq_one_asym_key)
-
-    @staticmethod
-    def _load_chempat_private_key(
-        private_bytes: bytes,
-        oid: univ.ObjectIdentifier,
-    ) -> ChempatPrivateKey:
-        name = CHEMPAT_OID_2_NAME[oid]
-        name = name.lower()
-        tmp_name = name.replace("chempat-", "", 1)
-        _length = int.from_bytes(private_bytes[:4], "little")
-
-        pq_private_bytes = private_bytes[4 : 4 + _length]
-        pq_name = PQKeyFactory.get_pq_alg_name(tmp_name)
-        try:
-            pq_key = HybridKeyFactory._load_pq_key(name=pq_name, data=pq_private_bytes)
-        except InvalidKeyData as e:
-            raise InvalidKeyData(f"Invalid Chempat pq private key data for {tmp_name}: {e}") from e
-
-        trad_private_bytes = private_bytes[4 + _length :]
-        tmp_name = tmp_name.replace(f"{pq_name}-", "", 1)
-        try:
-            trad_key = DHKEMPrivateKey.from_private_bytes(data=trad_private_bytes, name=tmp_name)
-        except ValueError as e:
-            raise InvalidKeyData(f"Invalid Chempat traditional private key data for {tmp_name}: {e}") from e
-        return ChempatPrivateKey.parse_keys(pq_key, trad_key)
-
-    @staticmethod
     def _load_trad_raw_key(name: str, trad_key_bytes: bytes):
         """Load an ed448/ed25519/x25519/x448 raw key."""
         if name == "ed448":
@@ -462,10 +428,7 @@ class HybridKeyFactory(AbstractKeyFactory):
 
         if oid in CHEMPAT_OID_2_NAME:
             name = CHEMPAT_OID_2_NAME[oid]
-            private_key = HybridKeyFactory._load_chempat_private_key(
-                private_bytes=private_bytes,
-                oid=oid,
-            )
+            private_key = ChempatPrivateKey.from_private_bytes(private_bytes, name)
             if public_bytes is not None:
                 public_key = ChempatPublicKey.from_public_bytes(data=public_bytes, name=name)
                 private_key.pq_key._public_key_bytes = public_key.pq_key._public_key_bytes  # pylint: disable=protected-access
@@ -510,6 +473,10 @@ class HybridKeyFactory(AbstractKeyFactory):
     ) -> bytes:
         key_type = KeySaveType.get(save_type)
 
+        if isinstance(private_key, ChempatPrivateKey):
+            # draft-josefsson-chempat-05 has one private key form, sk_T || sk_PQ; save_type does not apply.
+            return private_key.private_bytes_raw()
+
         pq_key_bytes = PQKeyFactory.save_keys_with_support_seed(
             private_key=private_key.pq_key,
             key_type=key_type,
@@ -531,10 +498,6 @@ class HybridKeyFactory(AbstractKeyFactory):
             if key_type == KeySaveType.RAW:
                 return private_key.private_bytes_raw()
             return private_key.private_numbers() + private_key.private_bytes_raw()
-
-        if isinstance(private_key, ChempatPrivateKey):
-            _length = len(pq_key_bytes)
-            return _length.to_bytes(4, "little") + pq_key_bytes + private_key.trad_key.encode()
 
         raise ValueError(
             f"Unsupported private key type: {type(private_key)}. "

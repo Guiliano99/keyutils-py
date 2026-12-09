@@ -1,12 +1,229 @@
 # SPDX-FileCopyrightText: Copyright 2026
 # SPDX-License-Identifier: Apache-2.0
 
+import hashlib
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
+from pyasn1.codec.der.decoder import decode as der_decode
+from pyasn1.codec.der.encoder import encode as der_encode
+from pyasn1_alt_modules import rfc5958
 
+from keyutils_py.enums import KeySaveType
+from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.factories.hybrid_factory import HybridKeyFactory
+from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
+from keyutils_py.keys.xwing import XWingPrivateKey
 from keyutils_py.keyutils import generate_key
+from keyutils_py.oids import CHEMPAT_NAME_2_OID
+from keyutils_py.utils import OQS_AVAILABLE
+
+# Nsk = DHKEM.Nsk + PQKEM.Nsk (draft-josefsson-chempat-05, Sections 11-19 and Tables 3 and 6). The draft's
+# ML-KEM-1024 values use 2400 for its private key; FIPS 203 gives 3168, which is used here.
+CHEMPAT_NSK = {
+    "chempat-sntrup761-x25519": 32 + 1763,
+    "chempat-ml-kem-768-x25519": 32 + 2400,
+    "chempat-ml-kem-768-ecdh-secp256r1": 32 + 2400,
+    "chempat-ml-kem-768-ecdh-brainpoolP256r1": 32 + 2400,
+    "chempat-ml-kem-1024-x448": 56 + 3168,
+    "chempat-ml-kem-1024-ecdh-secp384r1": 48 + 3168,
+    "chempat-ml-kem-1024-ecdh-brainpoolP384r1": 48 + 3168,
+    "chempat-mceliece-348864-x25519": 32 + 6492,
+    "chempat-mceliece-348864-x448": 56 + 6492,
+    "chempat-mceliece-460896-x25519": 32 + 13608,
+    "chempat-mceliece-460896-x448": 56 + 13608,
+    "chempat-mceliece-6688128-x25519": 32 + 13932,
+    "chempat-mceliece-6688128-x448": 56 + 13932,
+    "chempat-mceliece-6960119-x25519": 32 + 13948,
+    "chempat-mceliece-6960119-x448": 56 + 13948,
+    "chempat-mceliece-8192128-x25519": 32 + 14120,
+    "chempat-mceliece-8192128-x448": 56 + 14120,
+    "chempat-frodokem-976-aes-x25519": 32 + 31296,
+    "chempat-frodokem-976-shake-x25519": 32 + 31296,
+    "chempat-frodokem-976-aes-ecdh-brainpoolP384r1": 48 + 31296,
+    "chempat-frodokem-976-shake-ecdh-brainpoolP384r1": 48 + 31296,
+    "chempat-frodokem-1344-aes-x448": 56 + 43088,
+    "chempat-frodokem-1344-shake-x448": 56 + 43088,
+    "chempat-frodokem-1344-aes-ecdh-brainpoolP512r1": 64 + 43088,
+    "chempat-frodokem-1344-shake-ecdh-brainpoolP512r1": 64 + 43088,
+}
+
+
+def _private_key_octets(der: bytes) -> bytes:
+    """Return the privateKey field of a DER-encoded OneAsymmetricKey."""
+    one_asym_key, _ = der_decode(der, asn1Spec=rfc5958.OneAsymmetricKey())
+    return one_asym_key["privateKey"].asOctets()
+
+
+def _one_asym_key(name: str, private_key: bytes) -> bytes:
+    """Return a version 0 OneAsymmetricKey for a Chempat algorithm with the given privateKey octets."""
+    one_asym_key = rfc5958.OneAsymmetricKey()
+    one_asym_key["version"] = 0
+    one_asym_key["privateKeyAlgorithm"]["algorithm"] = CHEMPAT_NAME_2_OID[name]
+    one_asym_key["privateKey"] = private_key
+    return der_encode(one_asym_key)
+
+
+class TestChempatPrivateKeyEncoding(unittest.TestCase):
+    """The Chempat private key is sk_T || sk_PQ with Nsk = DHKEM.Nsk + PQKEM.Nsk octets.
+
+    draft-josefsson-chempat-05, Section 10: "The SerializePublicKey, DeserializePublicKey,
+    SerializePrivateKey and DeserializePrivateKey are concatenation and splitting of the known-length
+    component strings."; Section 16: "Nsk is 2432 for Chempat-P256-ML-KEM-768". (The GenerateKeyPair
+    pseudocode of Section 10 also appends pk_T and pk_PQ, which contradicts every Nsk value.)
+    """
+
+    def test_private_key_is_trad_then_pq(self):
+        """
+        GIVEN a Chempat-P256-ML-KEM-768 key.
+        WHEN encoding the private key raw, as PKCS#8 and with every save type of the factory,
+        THEN should every encoding be sk_T || sk_PQ with 2432 octets.
+        """
+        key = generate_key("chempat-ml-kem-768-ecdh-secp256r1")
+        expected = key.trad_key.encode() + key.pq_key.private_bytes_raw()
+        self.assertEqual(len(expected), 2432)
+        self.assertEqual(key.private_bytes_raw(), expected)
+        der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8)
+        self.assertEqual(_private_key_octets(der), expected)
+        for save_type in KeySaveType:
+            with self.subTest(save_type=save_type):
+                der = HybridKeyFactory.save_private_key_one_asym_key(key, save_type=save_type)
+                self.assertEqual(_private_key_octets(der), expected)
+
+    @unittest.skipUnless(OQS_AVAILABLE, "sntrup761, McEliece and FrodoKEM need liboqs")
+    def test_round_trip_every_registered_name(self):
+        """
+        GIVEN a key of every registered Chempat algorithm.
+        WHEN encoding the private key raw and loading it back,
+        THEN should the encoding have Nsk octets and load to the same key class and the same bytes.
+        """
+        self.assertEqual(set(CHEMPAT_NSK), set(CHEMPAT_NAME_2_OID))
+        for name, nsk in CHEMPAT_NSK.items():
+            with self.subTest(name):
+                key = generate_key(name)
+                raw = key.private_bytes_raw()
+                self.assertEqual(len(raw), nsk)
+                loaded = ChempatPrivateKey.from_private_bytes(raw, name)
+                self.assertIs(type(loaded), type(key))
+                self.assertEqual(loaded.private_bytes_raw(), raw)
+
+    def test_loaded_key_saves_the_same_bytes(self):
+        """
+        GIVEN a Chempat ML-KEM key loaded from its raw private key, so without the ML-KEM seed.
+        WHEN saving it with the default save type and loading the file,
+        THEN should the file hold the same sk_T || sk_PQ and load to the same bytes.
+        """
+        name = "chempat-ml-kem-768-x25519"
+        raw = generate_key(name).private_bytes_raw()
+        loaded = ChempatPrivateKey.from_private_bytes(raw, name)
+        der = HybridKeyFactory.save_private_key_one_asym_key(loaded)
+        self.assertEqual(_private_key_octets(der), raw)
+        self.assertEqual(HybridKeyFactory.from_one_asym_key(der).private_bytes_raw(), raw)
+
+    def test_wrong_length_is_invalid_key_data(self):
+        """
+        GIVEN the raw private key of a Chempat-X25519-ML-KEM-768 key.
+        WHEN loading it truncated, with an extra octet, as sk_T only, empty, in the old layout
+        len32LE(sk_PQ) || sk_PQ || sk_T, or as sk_T with the 64-octet ML-KEM seed,
+        THEN should InvalidKeyData be raised by from_private_bytes and by the OneAsymmetricKey loader.
+        """
+        name = "chempat-ml-kem-768-x25519"
+        key = generate_key(name)
+        raw = key.private_bytes_raw()
+        sk_t, sk_pq = key.trad_key.encode(), key.pq_key.private_bytes_raw()
+        cases = {
+            "truncated": raw[:-1],
+            "extra octet": raw + b"\x00",
+            "sk_T only": sk_t,
+            "empty": b"",
+            "old layout": len(sk_pq).to_bytes(4, "little") + sk_pq + sk_t,
+            "seed": sk_t + key.pq_key.private_numbers(),
+        }
+        for label, data in cases.items():
+            with self.subTest(label):
+                with self.assertRaises(InvalidKeyData):
+                    ChempatPrivateKey.from_private_bytes(data, name)
+                with self.assertRaises(InvalidKeyData):
+                    HybridKeyFactory.from_one_asym_key(_one_asym_key(name, data))
+
+
+class TestXWingPrivateKeyUnchanged(unittest.TestCase):
+    def test_xwing_private_key_bytes(self):
+        """
+        GIVEN the X-Wing key expanded from the seed 00 01 .. 1f.
+        WHEN encoding the private key raw and with every save type of the factory,
+        THEN should the bytes be those of keyutils-py before the Chempat change (X-Wing shares the
+        raw-hybrid base class with Chempat and must not change).
+        """
+        seed = bytes(range(32))
+        key = XWingPrivateKey.expand(seed)
+        raw = key.private_bytes_raw()
+        self.assertEqual(raw, key.pq_key.private_bytes_raw() + key.trad_key.private_bytes_raw())
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), "e2a737e328422ade72942180ab7fef8375f442557cbcb80a042e58a5b2f21aff")
+        expected = {KeySaveType.SEED: seed, KeySaveType.RAW: raw, KeySaveType.SEED_AND_RAW: seed + raw}
+        for save_type, octets in expected.items():
+            with self.subTest(save_type=save_type):
+                der = HybridKeyFactory.save_private_key_one_asym_key(key, save_type=save_type)
+                self.assertEqual(_private_key_octets(der), octets)
+        self.assertEqual(XWingPrivateKey.from_private_bytes(raw).private_bytes_raw(), raw)
+
+
+class TestChempatWireOrder(unittest.TestCase):
+    """draft-josefsson-chempat-05 puts the traditional part first.
+
+    Section 8: "hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)", "hybrid_ct = concat(sender_ct_TKEM,
+    sender_ct_PQKEM)", "hybrid_ss = H(concat(ss_TKEM, ss_PQKEM, H(hybrid_ct), H(hybrid_pk), context))" with
+    H = SHA3-256; Section 10: GenerateKeyPair returns "concat(pk_T, pk_PQ)" as the public key, and
+    "Context ... corresponds to the name of the Chempat instance".
+    """
+
+    NAMES = ("chempat-ml-kem-768-ecdh-secp256r1", "chempat-ml-kem-768-x25519")
+
+    def test_public_key_is_trad_then_pq(self):
+        """
+        GIVEN Chempat keys with a P-256 and an X25519 part.
+        WHEN encoding the public key and loading it back,
+        THEN should the encoding be pk_T || pk_PQ and load to the same bytes.
+        """
+        for name in self.NAMES:
+            with self.subTest(name):
+                public_key = generate_key(name).public_key()
+                raw = public_key.public_bytes_raw()
+                self.assertEqual(raw, public_key.trad_key.encode() + public_key.pq_key.public_bytes_raw())
+                self.assertEqual(ChempatPublicKey.from_public_bytes(raw, name).public_bytes_raw(), raw)
+
+    def test_malformed_public_key_is_invalid_key_data(self):
+        """
+        GIVEN the encoded public key of a Chempat key with a P-256 part.
+        WHEN loading it empty, shorter than the traditional half, as the traditional half only or with an extra octet,
+        THEN should InvalidKeyData be raised.
+        """
+        name = self.NAMES[0]
+        raw = generate_key(name).public_key().public_bytes_raw()
+        for label, data in (("empty", b""), ("20 octets", raw[:20]), ("pk_T only", raw[:65]), ("extra octet", raw + b"\x00")):
+            with self.subTest(label), self.assertRaises(InvalidKeyData):
+                ChempatPublicKey.from_public_bytes(data, name)
+
+    def test_shared_secret_follows_the_draft_combiner(self):
+        """
+        GIVEN a Chempat-P256-ML-KEM-768 key and a ciphertext made for its public key.
+        WHEN computing hybrid_ss of Section 8 from the decapsulated halves,
+        THEN should it equal the shared secret of encaps and decaps.
+        """
+        key = generate_key(self.NAMES[0])
+        public_key = key.public_key()
+        shared_secret, ct = public_key.encaps()
+        ct_t, ct_pq = ct[: public_key.trad_key.ct_length], ct[public_key.trad_key.ct_length :]
+        pk_t, pk_pq = public_key.trad_key.encode(), public_key.pq_key.public_bytes_raw()
+
+        def h(data: bytes) -> bytes:
+            return hashlib.sha3_256(data).digest()
+
+        ss_t, ss_pq = key.trad_key.decaps(ct_t), key.pq_key.decaps(ct_pq)
+        expected = h(ss_t + ss_pq + h(ct_t + ct_pq) + h(pk_t + pk_pq) + b"Chempat-P256-ML-KEM-768")
+        self.assertEqual(shared_secret, expected)
+        self.assertEqual(key.decaps(ct), expected)
 
 
 class TestChempatRoundTrip(unittest.TestCase):
