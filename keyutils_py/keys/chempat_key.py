@@ -255,27 +255,40 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey):
 
     @classmethod
     def from_private_bytes(cls, data: bytes, name: str) -> "ChempatPrivateKey":
-        """Build a Chempat private key from its raw byte encoding.
+        """Build a Chempat private key from ``sk_T || sk_PQ`` (draft-josefsson-chempat-05, Section 10).
 
-        :param data: Length-prefixed PQ private key followed by the traditional
-            private key bytes.
+        :param data: The traditional private key (DHKEM.Nsk octets) followed by the PQ private key.
         :param name: Canonical Chempat combination name.
+        :raises InvalidKeyData: If ``data`` does not have DHKEM.Nsk + PQKEM.Nsk octets or a part does not load.
         :raises InvalidKeyCombination: If the parsed PQ key is not a KEM key.
         """
-        _length = int.from_bytes(data[:4], "little")
-        pq_data = data[4 : 4 + _length]
-        trad_data = data[4 + _length :]
-        name = name.lower()
-        tmp_name = name.replace("chempat-", "", 1)
+        tmp_name = name.lower().replace("chempat-", "", 1)
         pq_name = PQKeyFactory.get_pq_alg_name(tmp_name)
-        pq_key = PQKeyFactory.from_private_bytes(data=pq_data, name=pq_name)
-
+        trad_name = tmp_name.replace(f"{pq_name}-", "", 1)
+        if trad_name == "x25519":
+            trad_len = 32
+        elif trad_name == "x448":
+            trad_len = 56
+        else:
+            trad_len = (get_curve_instance(trad_name.replace("ecdh-", "", 1)).key_size + 7) // 8
+        if len(data) <= trad_len:
+            raise InvalidKeyData(f"Invalid {name} private key length: {len(data)}, sk_T alone is {trad_len}.")
+        try:
+            trad_key = DHKEMPrivateKey.from_private_bytes(data=data[:trad_len], name=trad_name)
+            pq_key = PQKeyFactory.from_private_bytes(data=data[trad_len:], name=pq_name)
+        except (ValueError, InvalidKeyData) as e:
+            raise InvalidKeyData(f"Invalid {name} private key: {e}") from e
         if not isinstance(pq_key, PQKEMPrivateKey):
             raise InvalidKeyCombination(f"Unsupported post-quantum key type for Chempat: {pq_key.name}")
+        if len(data) != trad_len + pq_key.key_size:
+            raise InvalidKeyData(
+                f"Invalid {name} private key length. Expected: {trad_len + pq_key.key_size}, got: {len(data)}"
+            )
+        return cls.parse_keys(pq_key, trad_key)
 
-        tmp_name = tmp_name.replace(f"{pq_name}-", "", 1)
-        trad_key = DHKEMPrivateKey.from_private_bytes(data=trad_data, name=tmp_name)
-        return cls(pq_key, trad_key)
+    def private_bytes_raw(self) -> bytes:
+        """Return ``sk_T || sk_PQ`` per draft-josefsson-chempat-05, Section 10."""
+        return self._trad_key.encode() + self._pq_key.private_bytes_raw()
 
     @property
     def ct_length(self) -> int:

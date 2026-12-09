@@ -829,9 +829,7 @@ class AbstractHybridRawPrivateKey(HybridKEMPrivateKey, ABC):
         return self._pq_key.private_bytes_raw() + self._encode_trad_part()
 
     def _export_private_key(self) -> bytes:
-        pq_data = self._pq_key.private_bytes_raw()
-        _length = len(pq_data)
-        return _length.to_bytes(4, "little") + pq_data + self._encode_trad_part()
+        return self.private_bytes_raw()
 
     @classmethod
     @abstractmethod
