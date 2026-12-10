@@ -184,6 +184,15 @@ them exists on `main`.
 - A field of a structure is tested with `field.isValue`; an absent field is never `None`.
 - `univ.Boolean` has no `asBoolean()`; decode a Boolean field with `bool(field)`.
 
+## Skills
+
+Skills for AI coding agents are in `.agents/skills/`. Read the `SKILL.md` of a skill and its
+`profiles/keyutils-py.md` before you use it.
+
+| Skill | Use it for |
+|---|---|
+| `.agents/skills/python-unit-test-given-when-then` | The three-line GIVEN/WHEN/THEN docstring of a test and its checker `scripts/check_gwt_docstrings.py` |
+
 ## Repository rules
 
 - Every file needs copyright and license information, an inline header or a `REUSE.toml`
