@@ -33,6 +33,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `chempat-frodokem-640-aes-ecdh-brainpoolP256r1` and
   `chempat-frodokem-640-shake-ecdh-brainpoolP256r1`.
 
+The package no longer ships the six FrodoKEM private keys
+`keyutils_py/data/keys/pq_keys/private-key-frodokem-*-raw.pem`: no code or test
+used them, and two of them were FrodoKEM-640 keys.
+
 ## Fixed
 
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
