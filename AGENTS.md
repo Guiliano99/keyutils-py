@@ -192,6 +192,7 @@ Skills for AI coding agents are in `.agents/skills/`. Read the `SKILL.md` of a s
 | Skill | Use it for |
 |---|---|
 | `.agents/skills/python-unit-test-given-when-then` | The three-line GIVEN/WHEN/THEN docstring of a test and its checker `scripts/check_gwt_docstrings.py` |
+| `.agents/skills/auditing-pyasn1` | Code that builds, reads, copies or compares pyasn1 objects: `is None` and `isValue`, `clone()` and copies, BIT STRING, bytes after a decode; its facts are checked by `scripts/check_pyasn1_facts.py` |
 
 ## Repository rules
 

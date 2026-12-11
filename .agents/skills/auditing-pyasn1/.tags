@@ -1,0 +1,12 @@
+asn1
+pyasn1
+python
+audit
+prepare
+datetime
+bitstring
+octetstring
+clone
+deepcopy
+asn1utils
+tests
