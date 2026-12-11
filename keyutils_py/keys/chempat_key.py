@@ -262,29 +262,17 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey):
         """Return the Chempat context string for this key combination."""
         return ChempatPublicKey.get_context(self._pq_key, self._trad_key)
 
-    def _check_ct_length(self, ct: bytes) -> bool:
-        if len(ct) != self.ct_length:
-            if self.trad_key.get_trad_name.startswith("ecdh"):
-                if len(ct) == self.ct_length + self.trad_key.ct_length - 1:
-                    return False
-            raise ValueError(f"Invalid ciphertext length. Expected: {self.ct_length}, got: {len(ct)}")
-        return True
-
     def decaps(self, ct: bytes) -> bytes:
         """Decapsulate a Chempat ciphertext into the combined shared secret.
 
         :param ct: Concatenated traditional and PQ ciphertexts.
         :raises ValueError: If ``ct`` does not match the expected length.
         """
+        if len(ct) != self.ct_length:
+            raise ValueError(f"Invalid ciphertext length. Expected: {self.ct_length}, got: {len(ct)}")
         nenc = self._trad_key.ct_length
-        is_compressed = self._check_ct_length(ct)
-        if is_compressed:
-            trad_ct = ct[0:nenc]
-            pq_ct = ct[nenc:]
-        else:
-            nenc = nenc + self.trad_key.ct_length - 1
-            trad_ct = ct[0:nenc]
-            pq_ct = ct[nenc:]
+        trad_ct = ct[0:nenc]
+        pq_ct = ct[nenc:]
 
         trad_ss = self._trad_key.decaps(trad_ct)
         logging.info("Traditional decapsulated shared secret: %s", trad_ss.hex())
@@ -321,7 +309,7 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey):
     @property
     def key_size(self) -> int:
         """Return the encoded Chempat private-key size in bytes."""
-        return self._pq_key.key_size + self._trad_key.key_size
+        return len(self.private_bytes_raw())
 
     @classmethod
     def parse_keys(cls, pq_key, trad_key) -> "ChempatPrivateKey":

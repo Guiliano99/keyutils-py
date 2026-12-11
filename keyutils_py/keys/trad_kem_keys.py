@@ -269,16 +269,12 @@ class DHKEMPublicKey(TradKEMPublicKey):
     @property
     def name(self) -> str:
         """Return the algorithm family name (``dhkem-...`` or ``ecdh-kem-...``)."""
-        return "dhkem-" if self.use_rfc9180 else "ecdh-kem-" + self.get_trad_name
+        return ("dhkem-" if self.use_rfc9180 else "ecdh-kem-") + self.get_trad_name
 
     @property
     def key_size(self) -> int:
-        """Return the encoded public-key size in bytes."""
-        if isinstance(self._public_key, x25519.X25519PublicKey):
-            return 32
-        if isinstance(self._public_key, x448.X448PublicKey):
-            return 56
-        return self._public_key.curve.key_size // 8 + 1
+        """Return the encoded public-key size in bytes (RFC 9180 Npk, uncompressed point for EC)."""
+        return len(self.encode())
 
     @property
     def ct_length(self) -> int:
@@ -437,8 +433,12 @@ class DHKEMPrivateKey(TradKEMPrivateKey):
     def decaps(self, ct: bytes) -> bytes:
         """Decapsulate a DHKEM ciphertext.
 
-        :param ct: Encoded ephemeral public key from the sender.
+        :param ct: Encoded ephemeral public key from the sender (an uncompressed point for EC).
+        :raises ValueError: If ``ct`` does not have the length of an encoded public key,
+            for example a compressed EC point.
         """
+        if len(ct) != self.ct_length:
+            raise ValueError(f"Invalid DHKEM ciphertext length. Expected: {self.ct_length}, got: {len(ct)}")
         kem = (
             DHKEMRFC9180(private_key=self._private_key)
             if self.use_rfc9180
@@ -450,7 +450,8 @@ class DHKEMPrivateKey(TradKEMPrivateKey):
         """Return the raw private-key bytes (big-endian scalar for EC, raw bytes for X25519/X448)."""
         if isinstance(self._private_key, ec.EllipticCurvePrivateKey):
             private_numbers = self._private_key.private_numbers()
-            return private_numbers.private_value.to_bytes(self._private_key.key_size, byteorder="big")
+            # key_size is in bits; RFC 5915 uses ceil(log2(n)/8) octets.
+            return private_numbers.private_value.to_bytes((self._private_key.key_size + 7) // 8, byteorder="big")
         return self._private_key.private_bytes_raw()
 
     @staticmethod
