@@ -5,6 +5,41 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+## Added
+
+- DSA wrapper classes `DSAPrivateKey` and `DSAPublicKey` in
+  `keyutils_py/keys/trad_keys.py`, backed by `pycryptodome`. They replace the
+  `cryptography` DSA classes throughout the package, which `cryptography`
+  51.0.0 deprecated; a Ruff `TID251` rule now bans importing
+  `cryptography.hazmat.primitives.asymmetric.dsa` and using the `dsa` module of
+  the Rust bindings (`cryptography.hazmat.bindings._rust.openssl.dsa`). See
+  `docs/adr/0004-dsa-backed-by-pycryptodome.md`.
+
+  - The wrappers keep the call shapes of the `cryptography` classes:
+    `sign(data, hash_alg)`, `verify(signature, data, hash_alg)`,
+    `private_bytes`, `public_bytes` and `public_key()`. `hash_alg` is a string
+    such as `"sha256"`; a `cryptography` hash instance is also accepted. A
+    failed verification raises `cryptography.exceptions.InvalidSignature`.
+  - Keys load from `SubjectPublicKeyInfo` and PKCS#8 (PEM or DER; with a
+    password, encrypted PEM or DER) and every malformed input raises
+    `InvalidKeyData`. A PEM input must be one block with the right label
+    (`PUBLIC KEY`, `PRIVATE KEY` or `ENCRYPTED PRIVATE KEY`) and a strict
+    base64 body. Key components larger than 4096 bits are refused before any
+    primality test.
+    `TraditionalOpenSSL` output is write-only; SSH formats are not read.
+  - Policy: only 2048 and 3072 bit keys are generated (a 2048-bit key uses a
+    224-bit `q`, where `cryptography` used 256). Signing needs SHA-256 and a
+    key of at least 2048 bits. Verification accepts SHA-1, SHA-224, SHA-256,
+    SHA-384 and SHA-512 for keys with a 1024- to 4096-bit `p` and a 160-,
+    224- or 256-bit `q`, and raises `InvalidSignature` for any other size.
+    Loading a key, or wrapping a pycryptodome key, refuses a public value
+    outside the order-`q` subgroup and, for a private key, a private value
+    that is out of range or does not match. `verify` raises `TypeError` for a
+    signature or data that is not bytes-like, and so does `sign` for data.
+    Checked locally with `cryptography` 51 (the CI pins 50).
+  - Signing with an AlgorithmIdentifier is still not supported for DSA, as
+    before.
+
 ## Changed
 
 - FrodoKEM algorithm identifiers now follow
@@ -35,6 +70,12 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `verify_signature` verifies DSA signatures (it raised `NotImplementedError`).
+- `load_private_key_from_file` and `load_public_key_from_file` load DSA keys.
+- `compute_ecdh` no longer hands the key of a DSA certificate to
+  `cryptography`; it raises its usual "does not carry an ECDH public key"
+  `ValueError`, or `InvalidKeyData` if the DSA key in the certificate is
+  malformed.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
