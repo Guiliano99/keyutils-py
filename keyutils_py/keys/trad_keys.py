@@ -2,15 +2,22 @@
 # SPDX-License-Identifier: Apache-2.0
 # pylint: disable=redefined-builtin  # ``format`` is cryptography's parameter name
 
-"""DSA public key that ``cryptography`` no longer provides.
+"""Traditional signature keys that ``cryptography`` no longer provides.
 
-``cryptography`` 51 deprecated DSA, so :class:`DSAPublicKey` wraps pycryptodome (already a dependency
-for RSASSA-PSS-SHAKE) and keeps ``cryptography``'s positional call shape:
+``cryptography`` deprecated DSA and announced its removal; ``docs/adr/0004-dsa-backed-by-pycryptodome.md``
+records why this package keeps DSA by wrapping pycryptodome (also a dependency
+for RSASSA-PSS-SHAKE) instead of dropping it. The wrapper exposes
+the attribute surface the ``cryptography`` key classes expose, so code that
+dispatches on ``dsa.DSAPrivateKey`` / ``dsa.DSAPublicKey`` can dispatch on
+:class:`DSAPrivateKey` / :class:`DSAPublicKey` instead:
 
-* ``verify(signature, data, hash_alg)`` consumes a DER-encoded ``Dss-Sig-Value`` and raises
-  :class:`cryptography.exceptions.InvalidSignature` when it does not verify;
-* ``public_bytes(encoding, format)`` takes ``cryptography``'s ``Encoding`` / ``PublicFormat`` enums;
-* loading reads a ``SubjectPublicKeyInfo`` (PEM or DER) with ``pyasn1`` and
+* ``sign(data, hash_alg)`` / ``verify(signature, data, hash_alg)`` keep
+  ``cryptography``'s positional order and produce / consume DER-encoded
+  ``Dss-Sig-Value`` signatures (byte-compatible with ``cryptography``);
+* ``private_bytes`` / ``public_bytes`` take ``cryptography``'s ``Encoding`` /
+  ``PrivateFormat`` / ``PublicFormat`` enums;
+* a failed verification raises :class:`cryptography.exceptions.InvalidSignature`;
+* loading reads ``SubjectPublicKeyInfo`` and PKCS#8 (PEM or DER) with ``pyasn1`` and
   reports every malformed input as :class:`~keyutils_py.exceptions.InvalidKeyData`.
 
 Hash algorithms are named by string (``"sha256"``) like everywhere else in the
@@ -28,14 +35,23 @@ from Crypto.PublicKey import DSA
 from Crypto.Signature import DSS
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
+    Encoding,
+    KeySerializationEncryption,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
 from pyasn1.error import PyAsn1Error
-from pyasn1_alt_modules import rfc3279, rfc5280
+from pyasn1.type import univ
+from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958
 
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
+from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8, encrypt_private_key_pkcs8_pem
 from keyutils_py.utils import try_decode_pyasn1
 
-__all__ = ["DSAPublicKey"]
+__all__ = ["DSAPrivateKey", "DSAPublicKey"]
 
 HashAlg = Union[str, hashes.HashAlgorithm]
 
@@ -62,6 +78,14 @@ _PYCRYPTODOME_HASHES = {
 }
 
 
+def _hash_name(hash_alg: HashAlg) -> str:
+    """Return the lower-case hash name; anything but a string or a ``cryptography`` hash is a ValueError."""
+    name = hash_alg.name if isinstance(hash_alg, hashes.HashAlgorithm) else hash_alg
+    if not isinstance(name, str):
+        raise ValueError(f"Unsupported hash algorithm for DSA: {hash_alg!r}")
+    return name.lower()
+
+
 def _to_pycryptodome_hash(hash_alg: HashAlg, data: bytes) -> Any:
     """Return a pycryptodome hash object over ``data`` for ``hash_alg``.
 
@@ -71,10 +95,7 @@ def _to_pycryptodome_hash(hash_alg: HashAlg, data: bytes) -> Any:
     :raises ValueError: If the hash is not one DSA may use (SHA-1 / SHA-2 family).
     :raises TypeError: If ``data`` is not bytes-like (pycryptodome would hash ``None`` as an empty message).
     """
-    name = hash_alg.name if isinstance(hash_alg, hashes.HashAlgorithm) else hash_alg
-    if not isinstance(name, str):
-        raise ValueError(f"Unsupported hash algorithm for DSA: {hash_alg!r}")
-    name = name.lower()
+    name = _hash_name(hash_alg)
     if name not in _PYCRYPTODOME_HASHES:
         raise ValueError(f"Unsupported hash algorithm for DSA: {name!r}")
     if not isinstance(data, _BYTES_LIKE):
@@ -142,11 +163,13 @@ def _check_key(key: DSA.DsaKey) -> None:
         raise InvalidKeyData("The DSA public value is not in the subgroup of order q.")
 
 
-def _construct(p: int, q: int, g: int, y: int) -> DSA.DsaKey:
-    """Build a checked pycryptodome public key."""
+def _construct(p: int, q: int, g: int, y: int | None = None, x: int | None = None) -> DSA.DsaKey:
+    """Build a checked pycryptodome key; ``y`` is computed from ``x`` if it is not given."""
     # Before any primality test: DSA.construct runs Miller-Rabin on p and q, which is very slow for huge numbers.
-    _check_size(p, q, g, y)
-    return DSA.construct((y, g, p, q), consistency_check=True)
+    _check_size(*(n for n in (p, q, g, y, x) if n is not None))
+    if y is None:
+        y = pow(g, x, p)  # type: ignore[arg-type]
+    return DSA.construct((y, g, p, q) if x is None else (y, g, p, q, x), consistency_check=True)
 
 
 class DSAPublicKey:
@@ -160,7 +183,7 @@ class DSAPublicKey:
             subgroup; ``verify`` would accept forged signatures for such a key.
         """
         if key.has_private():
-            raise ValueError("DSAPublicKey requires a public pycryptodome key.")
+            raise ValueError("DSAPublicKey requires a public pycryptodome key; use DSAPrivateKey.")
         _check_key(key)
         self._key = key
 
@@ -175,7 +198,7 @@ class DSAPublicKey:
             spki = _decode(_to_der(data, "PUBLIC KEY"), rfc5280.SubjectPublicKeyInfo())
             p, q, g = _domain(spki["algorithm"])
             y = _decode(spki["subjectPublicKey"].asOctets(), rfc3279.DSAPublicKey())
-            return cls(_construct(p, q, g, int(y)))
+            return cls(_construct(p, q, g, y=int(y)))
         except _PARSE_ERRORS as err:
             raise InvalidKeyData(f"Invalid DSA public key: {err}") from err
 
@@ -258,3 +281,143 @@ class DSAPublicKey:
     def __hash__(self) -> int:
         """Hash on the public numbers."""
         return hash((self.p, self.q, self.g, self.y))
+
+
+class DSAPrivateKey:
+    """DSA private key backed by pycryptodome, mirroring ``dsa.DSAPrivateKey``."""
+
+    def __init__(self, key: DSA.DsaKey) -> None:
+        """Wrap a pycryptodome private ``DsaKey``.
+
+        :raises ValueError: If ``key`` has no private component.
+        :raises InvalidKeyData: If a component is larger than 4096 bits, the public value is not in the order-q
+            subgroup, or the private value is not in ``1..q-1`` or does not belong to the public value.
+        """
+        if not key.has_private():
+            raise ValueError("DSAPrivateKey requires a private pycryptodome key; use DSAPublicKey.")
+        _check_key(key)
+        # DSA.construct checks x and y = g^x only when asked to; load() asks, a wrapped key may not have been checked.
+        if not 0 < int(key.x) < int(key.q) or pow(int(key.g), int(key.x), int(key.p)) != int(key.y):
+            raise InvalidKeyData("The DSA private value does not match the public value.")
+        self._key = key
+
+    @classmethod
+    def generate(cls, key_size: int = 2048) -> DSAPrivateKey:
+        """Generate a fresh key.
+
+        :param key_size: Modulus length in bits, 2048 or 3072. pycryptodome pairs them with
+            N = 224 / 256 (``cryptography`` generated 2048-bit keys with N = 256).
+        :raises ValueError: For any other size.
+        """
+        if key_size not in (2048, 3072):
+            raise ValueError(f"DSA key generation supports 2048 and 3072 bits, got {key_size}.")
+        return cls(DSA.generate(key_size))
+
+    @classmethod
+    def load(cls, data: bytes, password: str | bytes | None = None) -> DSAPrivateKey:
+        """Load a private key from PKCS#8 bytes, PEM or DER.
+
+        Without ``password`` the data is a plain PKCS#8 ``PRIVATE KEY``; with one it is an
+        ``EncryptedPrivateKeyInfo`` (PEM ``ENCRYPTED PRIVATE KEY`` or DER, PBES2) that is decrypted first.
+        ``TraditionalOpenSSL`` is write-only.
+
+        :raises InvalidKeyData: If the data is malformed, not DSA, inconsistent, encrypted without a
+            password, or the password is wrong.
+        """
+        # ponytail: encrypted keys use the package's PBES2 reader (key_pyasn1_utils); no TraditionalOpenSSL or SSH
+        data = _as_bytes(data)
+        try:
+            if password is None:
+                der = _to_der(data, "PRIVATE KEY")
+            else:
+                der = decrypt_private_key_pkcs8(_to_der(data, "ENCRYPTED PRIVATE KEY"), password)
+            oak = _decode(der, rfc5958.OneAsymmetricKey())
+            p, q, g = _domain(oak["privateKeyAlgorithm"])
+            # RFC 5958 section 2: a DSA private key is a DER INTEGER, the optional public key too.
+            x = _decode(oak["privateKey"].asOctets(), univ.Integer())
+            key = _construct(p, q, g, x=int(x))
+            if oak["publicKey"].isValue:
+                y = _decode(oak["publicKey"].asOctets(), rfc3279.DSAPublicKey())
+                if int(y) != int(key.y):
+                    raise InvalidKeyData("The DSA public key does not match the private key.")
+            return cls(key)
+        except _PARSE_ERRORS as err:
+            raise InvalidKeyData(f"Invalid DSA private key: {err}") from err
+
+    @property
+    def key_size(self) -> int:
+        """Bit length of the prime modulus ``p`` (as ``cryptography`` reports it)."""
+        return int(self._key.p).bit_length()
+
+    @property
+    def x(self) -> int:
+        """Private value."""
+        return int(self._key.x)
+
+    def public_key(self) -> DSAPublicKey:
+        """Return the matching public key."""
+        return DSAPublicKey(self._key.public_key())
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is a DSA private key with the same numbers."""
+        if not isinstance(other, DSAPrivateKey):
+            return NotImplemented
+        return (self.public_key(), self.x) == (other.public_key(), other.x)
+
+    def __hash__(self) -> int:
+        """Hash on the public key; the private value is not hashed, as an int hash reveals ``x`` modulo 2**61 - 1."""
+        return hash(self.public_key())
+
+    def sign(self, data: bytes, hash_alg: HashAlg = "sha256") -> bytes:
+        """Sign ``data`` and return a DER-encoded ``Dss-Sig-Value``.
+
+        Signing is limited to SHA-256 and to keys of at least 2048 bits; pycryptodome
+        also refuses a key whose (L, N) pair FIPS 186-3 does not list (for example 4096
+        bits). :meth:`DSAPublicKey.verify` still accepts the other FIPS 186-4 hashes and
+        any loaded key with a 1024- to 4096-bit p and a 160-, 224- or 256-bit q, so signatures from other
+        implementations can be checked.
+
+        :raises ValueError: If ``hash_alg`` is not SHA-256 or the key cannot sign.
+        :raises TypeError: If ``data`` is not bytes-like.
+        """
+        name = _hash_name(hash_alg)
+        if name != "sha256":
+            raise ValueError(f"DSA signing supports only sha256, got {name!r}")
+        if self.key_size < 2048:
+            raise ValueError("DSA signing needs a key of at least 2048 bits.")
+        digest = _to_pycryptodome_hash(hash_alg, data)
+        return DSS.new(self._key, "fips-186-3", encoding="der").sign(digest)
+
+    def private_bytes(
+        self,
+        encoding: Encoding = Encoding.PEM,
+        format: PrivateFormat = PrivateFormat.PKCS8,
+        encryption_algorithm: KeySerializationEncryption = NoEncryption(),
+    ) -> bytes:
+        """Serialise the private key (PKCS#8 or ``TraditionalOpenSSL``, DER or PEM).
+
+        Encryption (``BestAvailableEncryption``) is supported for PKCS#8 PEM only
+        and uses the package's PBES2 writer, matching every other key type.
+
+        :raises ValueError: For unsupported format / encoding / encryption combinations.
+        """
+        if format not in (PrivateFormat.PKCS8, PrivateFormat.TraditionalOpenSSL):
+            raise ValueError(f"Unsupported format for DSA private key: {format}")
+        pkcs8 = format == PrivateFormat.PKCS8
+        # Fail closed: an unknown encryption type must never fall through to plaintext output.
+        if not isinstance(encryption_algorithm, (NoEncryption, BestAvailableEncryption)):
+            raise ValueError(f"Unsupported encryption for DSA private key: {encryption_algorithm!r}")
+        encrypted = not isinstance(encryption_algorithm, NoEncryption)
+        if encrypted and not (encoding == Encoding.PEM and pkcs8):
+            raise ValueError("Encryption is only supported for PKCS8 PEM encoding.")
+
+        if encoding == Encoding.DER:
+            return self._key.export_key(format="DER", pkcs8=pkcs8)
+        if encoding == Encoding.PEM:
+            if isinstance(encryption_algorithm, BestAvailableEncryption):
+                return encrypt_private_key_pkcs8_pem(
+                    private_key_der=self._key.export_key(format="DER", pkcs8=True),
+                    password=encryption_algorithm.password,
+                )
+            return _pem_with_newline(self._key.export_key(format="PEM", pkcs8=pkcs8))
+        raise ValueError(f"Unsupported encoding: {encoding}")
