@@ -43,6 +43,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   truncated public key) instead of the `ValueError` of `pyhsslms`, as the HSS
   key constructors already did. A truncated HSS private key, which `pyhsslms`
   parses into a different key without an error, is now rejected as well.
+- Decrypting an encrypted PKCS#8 key (`load_private_key_from_file`) refuses a
+  PBKDF2 iteration count outside 1 to 10,000,000 and a `keyLength` other than
+  32 with a `ValueError` before any key derivation, so a crafted file cannot
+  make loading run for a time the attacker chooses.
 
 ## Not supported
 
