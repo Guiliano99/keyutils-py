@@ -673,6 +673,8 @@ KEY_CLASS_MAPPING = {
     "X25519PublicKey": "x25519",
     "X448PrivateKey": "x448",
     "X448PublicKey": "x448",
+    "DHPrivateKey": "dh",
+    "DHPublicKey": "dh",
 }
 
 

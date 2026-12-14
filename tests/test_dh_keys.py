@@ -5,7 +5,11 @@
 
 import base64
 import os
+import subprocess
+import sys
 import unittest
+import warnings
+from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import (
@@ -16,6 +20,7 @@ from cryptography.hazmat.primitives.serialization import (
     PrivateFormat,
     PublicFormat,
 )
+from cryptography.utils import CryptographyDeprecationWarning
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958, rfc8018
@@ -23,8 +28,9 @@ from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958, rfc8018
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import encrypt_private_key_pkcs8
-from keyutils_py.keys.trad_keys import DHPrivateKey, DHPublicKey
+from keyutils_py.keyutils import get_key_name, prepare_spki
 from keyutils_py.oids import dh_key_agreement
+from keyutils_py.types import DHPrivateKey, DHPublicKey
 
 PASSWORD = "11111"
 FIXTURES = ("dh-ffdhe2048", "dhx-2048-256")
@@ -589,6 +595,180 @@ class TestDHKeys(unittest.TestCase):
         spki["subjectPublicKey"] = univ.BitString.fromOctetString(encoder.encode(univ.Integer(3)))
         with self.assertRaisesRegex(InvalidKeyData, "without parameters"):
             DHPublicKey.load(encoder.encode(spki))
+
+
+class TestDHGeneration(unittest.TestCase):
+    """Generation and the wiring of DH keys."""
+
+    def test_length_selects_rfc7919_group(self):
+        """
+        GIVEN each RFC 7919 size.
+        WHEN generating by length only,
+        THEN that group with a full-range x.
+        """
+        ffdhe2048_p = DHPublicKey.load(_read("public-key-dh-ffdhe2048.pem")).p
+        for length in (2048, 3072, 4096, 6144, 8192):
+            with self.subTest(length=length):
+                key = DHPrivateKey.generate(key_size=length)
+                self.assertIsInstance(key, DHPrivateKey)
+                self.assertEqual(key.key_size, length)
+                self.assertEqual(key.g, 2)
+                self.assertEqual(key.q, (key.p - 1) // 2)
+                self.assertTrue(1 <= key.x <= key.q - 1)
+                self.assertGreater(key.x.bit_length(), key.q.bit_length() - 64)  # not a shortened exponent
+                self.assertEqual(key.y, pow(2, key.x, key.p))
+                if length == 2048:
+                    self.assertEqual(key.p, ffdhe2048_p)
+
+    def test_unsupported_length_raises_value_error(self):
+        """
+        GIVEN a size without an RFC 7919 group.
+        WHEN generating,
+        THEN ValueError.
+        """
+        for length in (512, 1024, 2047):
+            with self.subTest(length=length), self.assertRaises(ValueError):
+                DHPrivateKey.generate(key_size=length)
+        with self.assertRaises(ValueError):
+            DHPrivateKey.generate(key_size=2048, g=5)
+
+    def test_explicit_p_below_512_bits_raises_value_error(self):
+        """
+        GIVEN an explicit p below 512 bits.
+        WHEN generating,
+        THEN ValueError; at 512 bits it is accepted.
+        """
+        for p in (3, 2**256 - 1, 2**511 - 1):
+            with self.subTest(bits=p.bit_length()), self.assertRaisesRegex(ValueError, "512"):
+                DHPrivateKey.generate(p=p, g=2)
+        self.assertEqual(DHPrivateKey.generate(p=2**512 - 1, g=2).key_size, 512)
+
+    def test_explicit_p_and_g_are_checked_before_x_is_drawn(self):
+        """
+        GIVEN an oversized p or an invalid g.
+        WHEN generating,
+        THEN InvalidKeyData, with no number drawn.
+        """
+        attempts = {
+            "oversized p": {"p": 2**8193 - 1, "g": 2},
+            "g = 1": {"p": 2**512 - 1, "g": 1},
+            "even p": {"p": 2**512, "g": 2},
+        }
+        for name, params in attempts.items():
+            with self.subTest(case=name), mock.patch("secrets.randbelow", side_effect=AssertionError("drawn")):
+                with self.assertRaises(InvalidKeyData):
+                    DHPrivateKey.generate(**params)
+
+    def test_explicit_p_and_g(self):
+        """
+        GIVEN explicit p and g.
+        WHEN generating,
+        THEN they are kept, q is unset and x is in range.
+        """
+        dhx = DHPrivateKey.load(_read("private-key-dhx-2048-256.pem"))
+        key = DHPrivateKey.generate(p=dhx.p, g=dhx.g)
+        self.assertEqual((key.p, key.g), (dhx.p, dhx.g))
+        self.assertIsNone(key.q)
+        self.assertTrue(2 <= key.x <= key.p - 2)
+        self.assertGreater(key.x.bit_length(), key.p.bit_length() - 64)  # not a shortened exponent
+        self.assertEqual(key.y, pow(key.g, key.x, key.p))
+        spki, _ = decoder.decode(
+            key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo),
+            rfc5280.SubjectPublicKeyInfo(),
+        )
+        self.assertEqual(spki["algorithm"]["algorithm"], dh_key_agreement)
+
+    def test_secret_scalar(self):
+        """
+        GIVEN p and a secret scalar.
+        WHEN generating,
+        THEN x is that scalar; without p, ValueError.
+        """
+        p = DHPublicKey.load(_read("public-key-dh-ffdhe2048.pem")).p
+        key = DHPrivateKey.generate(p=p, g=2, secret_scalar=12345)
+        self.assertEqual(key.x, 12345)
+        self.assertEqual(key.y, pow(2, 12345, p))
+        with self.assertRaises(ValueError):
+            DHPrivateKey.generate(secret_scalar=12345)
+
+    def test_generated_key_round_trip(self):
+        """
+        GIVEN a generated key.
+        WHEN written encrypted and reloaded,
+        THEN equal, q kept, dhpublicnumber.
+        """
+        key = DHPrivateKey.generate(key_size=2048)
+        data = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(b"pw"))
+        reloaded = DHPrivateKey.load(data, password="pw")
+        self.assertEqual(reloaded, key)
+        self.assertEqual(reloaded.q, key.q)
+        spki, _ = decoder.decode(
+            key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo),
+            rfc5280.SubjectPublicKeyInfo(),
+        )
+        self.assertEqual(spki["algorithm"]["algorithm"], rfc3279.dhpublicnumber)
+
+    def test_get_key_name(self):
+        """
+        GIVEN a DH key.
+        WHEN naming it,
+        THEN dh for the private and the public key.
+        """
+        key = DHPrivateKey.generate(key_size=2048)
+        self.assertEqual(get_key_name(key), "dh")
+        self.assertEqual(get_key_name(key.public_key()), "dh")
+
+    def test_prepare_spki(self):
+        """
+        GIVEN a DH public key.
+        WHEN preparing its SPKI,
+        THEN it encodes to the key's own SPKI.
+        """
+        public = DHPrivateKey.generate(key_size=2048).public_key()
+        self.assertEqual(
+            encoder.encode(prepare_spki(public)), public.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        )
+
+    def test_prepare_spki_from_private_key(self):
+        """
+        GIVEN a DH private key.
+        WHEN preparing its SPKI,
+        THEN it equals the SPKI of the public key.
+        """
+        key = DHPrivateKey.generate(key_size=2048)
+        self.assertEqual(encoder.encode(prepare_spki(key)), encoder.encode(prepare_spki(key.public_key())))
+
+    def test_dh_paths_emit_no_ffdh_deprecation_warning(self):
+        """
+        GIVEN the FFDH deprecation as an error.
+        WHEN using the DH paths,
+        THEN nothing is raised.
+        """
+        pem = _read("private-key-dh-ffdhe2048.pem")
+        public = _read("public-key-dh-ffdhe2048.pem")
+        with warnings.catch_warnings():
+            warnings.filterwarnings("error", category=CryptographyDeprecationWarning, message="Diffie-Hellman")
+            key = DHPrivateKey.generate(key_size=2048)
+            key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(b"pw"))
+            DHPrivateKey.load(pem)
+            DHPublicKey.load(public)
+            get_key_name(key)
+            prepare_spki(key.public_key())
+
+    def test_import_emits_no_ffdh_deprecation_warning(self):
+        """
+        GIVEN the FFDH deprecation as an error.
+        WHEN importing the package,
+        THEN the import succeeds.
+        """
+        code = (
+            "import warnings\n"
+            "from cryptography.utils import CryptographyDeprecationWarning\n"
+            "warnings.filterwarnings('error', category=CryptographyDeprecationWarning, message='Diffie-Hellman')\n"
+            "import keyutils_py, keyutils_py.types\n"
+        )
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

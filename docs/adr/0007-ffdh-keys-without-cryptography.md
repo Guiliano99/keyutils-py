@@ -19,7 +19,9 @@ and PKCS #8 are coded with pyasn1, as PEM or DER, plain or encrypted (the PBES2 
 written when `q` is known, `dhKeyAgreement` otherwise, which is what OpenSSL 3.5 writes
 for DHX and DH keys; re-encoding OpenSSL's files is byte-identical. The serialisation
 methods take `cryptography`'s `Encoding`, `PrivateFormat`, `PublicFormat` and encryption
-enums, which are not deprecated, so call shapes stay the same.
+enums, which are not deprecated, so call shapes stay the same. Ruff rule TID251 bans
+imports of `cryptography.hazmat.primitives.asymmetric.dh` and of its Rust binding
+`cryptography.hazmat.bindings._rust.openssl.dh`.
 
 ## Checked
 
@@ -49,6 +51,21 @@ by every loader in this package.
 Loading costs CPU: an 8192-bit key needs two (public) or three (private) modular
 exponentiations with an exponent of that size, measured at about 2 s and 3 s, so callers must
 rate-limit untrusted input.
+
+## Generation
+
+Without `p`, the key uses the RFC 7919 group of the requested size (`g = 2`,
+`q = (p - 1) / 2`) and draws `x` with `secrets`, over the full range `1 <= x <= q - 1`
+(RFC 7919 Section 5.2 allows shorter exponents). No safe prime is generated.
+
+An explicit `p` must have at least 512 bits (`ValueError`, as `cryptography` demanded) and, like
+a loaded `p`, is not tested for primality: `cryptography` rejected a composite `p`, this code
+does not.
+
+With explicit `p` and `g`, `q` is unknown: `x` is drawn from `2 <= x <= p - 2` and the key
+is written as `dhKeyAgreement`. If `p` and `g` belong to an X9.42 group that OpenSSL knows,
+`openssl pkey -check` can reject such a key because `x >= q`; pass `secret_scalar` to
+choose `x`.
 
 ## Limits
 

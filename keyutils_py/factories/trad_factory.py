@@ -12,13 +12,13 @@
 from dataclasses import dataclass
 from typing import ClassVar, Dict, List, Optional, Tuple, Type
 
-from cryptography.hazmat.primitives.asymmetric import dh, ec, ed448, ed25519, rsa, x448, x25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x448, x25519
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280, rfc5480, rfc5958
 
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
 from keyutils_py.oids import DSA_OID_2_NAME, get_curve_instance
-from keyutils_py.types import DSAPrivateKey, DSAPublicKey, PrivateKey, PublicKey, TradPrivateKey
+from keyutils_py.types import DHPrivateKey, DSAPrivateKey, DSAPublicKey, PrivateKey, PublicKey, TradPrivateKey
 from keyutils_py.utils import encode_to_der
 
 
@@ -163,23 +163,12 @@ class TradKeyFactory(AbstractKeyFactory):
         g: int = 2,
         secret_scalar: Optional[int] = None,
         length: int = 2048,
-    ) -> dh.DHPrivateKey:
-        """Generate a Diffie-Hellman private key."""
-        if p is None:
-            parameters = dh.generate_parameters(generator=g, key_size=length)
-        else:
-            parameters = dh.DHParameterNumbers(p, g).parameters()
+    ) -> DHPrivateKey:
+        """Generate a Diffie-Hellman private key.
 
-        if secret_scalar is not None:
-            if p is None:
-                raise ValueError("`p` must be provided when using `secret_scalar`.")
-            public_number = pow(g, secret_scalar, p)
-            return dh.DHPrivateNumbers(
-                x=secret_scalar,
-                public_numbers=dh.DHPublicNumbers(public_number, parameters.parameter_numbers()),
-            ).private_key()
-
-        return parameters.generate_private_key()
+        Without ``p``, ``length`` selects the RFC 7919 group of that size (``g`` must be 2).
+        """
+        return DHPrivateKey.generate(key_size=length, p=p, g=g, secret_scalar=secret_scalar)
 
     @staticmethod
     def generate_trad_key(algorithm: str = "rsa", **params) -> TradPrivateKey:
