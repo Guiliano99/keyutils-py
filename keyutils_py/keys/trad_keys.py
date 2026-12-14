@@ -56,7 +56,7 @@ __all__ = ["DSAPrivateKey", "DSAPublicKey"]
 HashAlg = Union[str, hashes.HashAlgorithm]
 
 MAX_DSA_KEY_BITS = 4096
-"""Largest ``p`` (and any other component) accepted when loading a key."""
+"""Largest ``p`` (and any other component) accepted when loading or wrapping a key."""
 
 # ArithmeticError: pycryptodome divides by q while checking the key, so q = 0 raises ZeroDivisionError.
 _PARSE_ERRORS = (BadAsn1Data, PyAsn1Error, ValueError, TypeError, IndexError, ArithmeticError)
@@ -65,7 +65,7 @@ _BYTES_LIKE = (bytes, bytearray, memoryview)
 
 _DSA_Q_BITS = (160, 224, 256)
 
-# Below this a modulus can be factored or its discrete logarithm taken, so signatures could be forged.
+# Below this the discrete logarithm modulo p is within reach, so signatures could be forged.
 _MIN_VERIFY_P_BITS = 1024
 
 # The hashes FIPS 186-4 approves for DSA.
