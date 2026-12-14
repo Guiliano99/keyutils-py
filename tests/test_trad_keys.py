@@ -497,7 +497,7 @@ class TestMalformed(unittest.TestCase):
         for y in (1, self.p - 1, 2):
             with self.subTest(y=y):
                 with self.assertRaises(InvalidKeyData):
-                    DSAPublicKey(DSA.construct((y, self.g, self.p, self.q)))
+                    DSAPublicKey(DSA.construct((y, self.g, self.p, self.q), consistency_check=False))
                 with self.assertRaises(InvalidKeyData):
                     DSAPrivateKey(DSA.construct((y, self.g, self.p, self.q, 5), consistency_check=False))
         # A private value that is out of range or does not belong to y is refused as well.
