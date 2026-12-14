@@ -336,7 +336,7 @@ class TestMalformed(unittest.TestCase):
         for y in (1, self.p - 1, 2):
             with self.subTest(y=y):
                 with self.assertRaises(InvalidKeyData):
-                    DSAPublicKey(DSA.construct((y, self.g, self.p, self.q)))
+                    DSAPublicKey(DSA.construct((y, self.g, self.p, self.q), consistency_check=False))
         big = 2**MAX_DSA_KEY_BITS + 1
         for name, numbers in (("p", (2, 2, big, 3)), ("q", (2, 2, 23, big)), ("g", (2, big, 23, 3)), ("y", (big, 2, 23, 3))):
             with self.subTest(component=name):
