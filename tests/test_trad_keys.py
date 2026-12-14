@@ -332,13 +332,18 @@ class TestMalformed(unittest.TestCase):
                 self.assertLess(time.monotonic() - start, 0.5)
 
     def test_unchecked_pycryptodome_key_refused(self):
-        """GIVEN a pycryptodome key with y = 1, y = p - 1, y outside the subgroup, or a 4097-bit p / WHEN wrapped / THEN InvalidKeyData."""
+        """GIVEN a pycryptodome key with y = 1, y = p - 1, y outside the subgroup, or a 4097-bit component / WHEN wrapped / THEN InvalidKeyData."""
         for y in (1, self.p - 1, 2):
             with self.subTest(y=y):
                 with self.assertRaises(InvalidKeyData):
                     DSAPublicKey(DSA.construct((y, self.g, self.p, self.q), consistency_check=False))
         big = 2**MAX_DSA_KEY_BITS + 1
-        for name, numbers in (("p", (2, 2, big, 3)), ("q", (2, 2, 23, big)), ("g", (2, big, 23, 3)), ("y", (big, 2, 23, 3))):
+        for name, numbers in (
+            ("p", (2, 2, big, 3)),
+            ("q", (2, 2, 23, big)),
+            ("g", (2, big, 23, 3)),
+            ("y", (big, 2, 23, 3)),
+        ):
             with self.subTest(component=name):
                 with self.assertRaisesRegex(InvalidKeyData, "larger than 4096 bits"):
                     DSAPublicKey(DSA.construct(numbers, consistency_check=False))
