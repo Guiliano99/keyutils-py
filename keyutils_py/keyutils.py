@@ -94,7 +94,7 @@ from keyutils_py.oids import (
     may_return_oid_to_name,
     sha_alg_name_to_oid,
 )
-from keyutils_py.types import DSAPrivateKey, DSAPublicKey, PrivateKey, PublicKey
+from keyutils_py.types import DSAPrivateKey, PrivateKey, PublicKey
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
@@ -428,8 +428,8 @@ def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
         return PQKeyFactory.from_one_asym_key(one_asym_key)
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.from_one_asym_key(one_asym_key)
-    if oid == rfc5480.id_dsa:
-        return DSAPrivateKey.load(encode_to_der(one_asym_key))
+    if TradKeyFactory.is_wrapped_oid(oid):
+        return TradKeyFactory.load_private_key_from_one_asym_key(one_asym_key)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 
 
@@ -470,8 +470,8 @@ def load_public_key_from_file(filepath: str):
         return PQKeyFactory.load_public_key_from_spki(spki)
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.load_hybrid_public_key_from_spki(spki)
-    if oid == rfc5480.id_dsa:
-        return DSAPublicKey.load(der)
+    if TradKeyFactory.is_wrapped_oid(oid):
+        return TradKeyFactory.load_public_key_from_spki(spki)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 
 

@@ -72,6 +72,12 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 - `verify_signature` verifies DSA signatures (it raised `NotImplementedError`).
 - `load_private_key_from_file` and `load_public_key_from_file` load DSA keys.
+- `TradKeyFactory.load_public_key_from_spki` and
+  `TradKeyFactory.load_private_key_from_one_asym_key` load DSA keys;
+  `load_private_key_from_file`, `load_public_key_from_file` and `compute_ecdh`
+  use them. For other traditional key types both methods still raise
+  `NotImplementedError`. A DSA `OneAsymmetricKey` with a version other than 0
+  or 1, or with a public key in version 0, raises `InvalidKeyData`.
 - `compute_ecdh` no longer hands the key of a DSA certificate to
   `cryptography`; it raises its usual "does not carry an ECDH public key"
   `ValueError`, or `InvalidKeyData` if the DSA key in the certificate is

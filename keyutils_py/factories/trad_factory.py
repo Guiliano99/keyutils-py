@@ -9,18 +9,34 @@
 
 """Factory for generating traditional (RSA/DSA/EC/EdDSA/DH) private keys."""
 
-from typing import List, Optional
+from typing import ClassVar, Dict, List, Optional, Tuple, Type
 
 from cryptography.hazmat.primitives.asymmetric import dh, ec, ed448, ed25519, rsa, x448, x25519
-from pyasn1_alt_modules import rfc5280
+from pyasn1.type import univ
+from pyasn1_alt_modules import rfc5280, rfc5480, rfc5958
 
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
 from keyutils_py.oids import get_curve_instance
-from keyutils_py.types import DSAPrivateKey, PrivateKey, PublicKey, TradPrivateKey
+from keyutils_py.types import DSAPrivateKey, DSAPublicKey, PrivateKey, PublicKey, TradPrivateKey
+from keyutils_py.utils import encode_to_der
 
 
 class TradKeyFactory(AbstractKeyFactory):
-    """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys."""
+    """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys.
+
+    Keys of the algorithms in ``_WRAPPED_KEY_CLASSES`` (only DSA so far) are the ``keyutils_py`` wrapper classes and
+    load through this factory; the other traditional keys are not loaded here.
+    """
+
+    # Algorithm OID -> (public key class, private key class), each with a ``load(der)`` classmethod.
+    _WRAPPED_KEY_CLASSES: ClassVar[Dict[univ.ObjectIdentifier, Tuple[Type, Type]]] = {
+        rfc5480.id_dsa: (DSAPublicKey, DSAPrivateKey),
+    }
+
+    @staticmethod
+    def is_wrapped_oid(oid: univ.ObjectIdentifier) -> bool:
+        """Return ``True`` if keys of the algorithm ``oid`` load through this factory (DSA)."""
+        return oid in TradKeyFactory._WRAPPED_KEY_CLASSES
 
     @staticmethod
     def supported_algorithms() -> List[str]:
@@ -44,24 +60,34 @@ class TradKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def load_public_key_from_spki(spki: rfc5280.SubjectPublicKeyInfo) -> PublicKey:
-        """Not implemented for traditional keys.
+        """Load a DSA public key from a ``SubjectPublicKeyInfo``.
 
         :param spki: The ``SubjectPublicKeyInfo`` to decode.
-        :raises NotImplementedError: Always; use ``cryptography`` directly instead.
+        :raises InvalidKeyData: If the DSA key is malformed or inconsistent.
+        :raises NotImplementedError: For any other algorithm; RSA, EC, EdDSA, X25519 and X448 keys are not
+            loaded here, use ``cryptography`` directly.
         """
-        raise NotImplementedError(
-            "Traditional public key loading from SPKI is not implemented in this package. "
-            "Use the cryptography library directly."
-        )
+        TradKeyFactory._raise_if_not_wrapped(spki["algorithm"])
+        public_key_class = TradKeyFactory._WRAPPED_KEY_CLASSES[spki["algorithm"]["algorithm"]][0]
+        return public_key_class.load(encode_to_der(spki))
 
     @staticmethod
     def validate_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> None:
-        """Not implemented for traditional keys.
+        """Check that ``alg_id`` names an algorithm that loads through this factory (DSA).
 
         :param alg_id: Algorithm identifier to validate.
-        :raises NotImplementedError: Always.
+        :raises NotImplementedError: For any other algorithm.
         """
-        raise NotImplementedError("Traditional AlgorithmIdentifier validation is not implemented in this package.")
+        TradKeyFactory._raise_if_not_wrapped(alg_id)
+
+    @staticmethod
+    def _raise_if_not_wrapped(alg_id: rfc5280.AlgorithmIdentifier) -> None:
+        if not TradKeyFactory.is_wrapped_oid(alg_id["algorithm"]):
+            raise NotImplementedError(
+                f"Loading keys of the algorithm {alg_id['algorithm']} is not implemented in this package: "
+                "only DSA keys are loaded, not RSA, EC, EdDSA, X25519, X448 or DH keys. "
+                "Use the cryptography library directly."
+            )
 
     @classmethod
     def _load_private_key_from_pkcs8(
@@ -70,9 +96,14 @@ class TradKeyFactory(AbstractKeyFactory):
         private_key_bytes: bytes,
         public_key_bytes: Optional[bytes] = None,
     ) -> PrivateKey:
-        raise NotImplementedError(
-            "Traditional PKCS#8 key loading is not implemented in this package. Use the cryptography library directly."
-        )
+        # The wrapper parses the whole PKCS#8 structure, so rebuild it from the parts.
+        one_asym_key = rfc5958.OneAsymmetricKey()
+        one_asym_key["version"] = 0 if public_key_bytes is None else 1
+        one_asym_key["privateKeyAlgorithm"] = alg_id
+        one_asym_key["privateKey"] = private_key_bytes
+        AbstractKeyFactory._set_public_key_in_one_asym_key(one_asym_key, public_key_bytes)
+        private_key_class = cls._WRAPPED_KEY_CLASSES[alg_id["algorithm"]][1]
+        return private_key_class.load(encode_to_der(one_asym_key))
 
     # ------------------------------------------------------------------
     # Key generation

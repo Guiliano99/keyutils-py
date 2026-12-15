@@ -17,7 +17,7 @@ from Crypto.Signature import DSS
 from Crypto.Util import number
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
 from cryptography.utils import CryptographyDeprecationWarning
 from keyutils_py.compute import (
@@ -30,7 +30,7 @@ from keyutils_py.compute import (
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import BadAlg, InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
-from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS, DSAPrivateKey, DSAPublicKey
+from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS
 from keyutils_py.keyutils import (
     get_key_name,
     load_private_key_from_file,
@@ -39,6 +39,7 @@ from keyutils_py.keyutils import (
     prepare_spki,
 )
 from keyutils_py.security import estimate_key_security_strength
+from keyutils_py.types import DSAPrivateKey, DSAPublicKey
 from keyutils_py.utils import decode_pem_string, encode_to_der, try_decode_pyasn1
 from pyasn1.type import tag, univ
 from pyasn1_alt_modules import rfc3279, rfc5208, rfc5280, rfc5480, rfc5958, rfc8018, rfc9480
@@ -651,6 +652,66 @@ class TestGenerate(unittest.TestCase):
             with self.subTest(bits=bits):
                 with self.assertRaises(ValueError):
                     DSAPrivateKey.generate(bits)
+
+
+def _write_pem(directory: str, name: str, der: bytes, label: str) -> str:
+    """Write ``der`` as a PEM file with the block ``label`` and return its path."""
+    path = os.path.join(directory, name)
+    with open(path, "w", encoding="ascii") as fh:
+        fh.write(f"-----BEGIN {label}-----\n{base64.encodebytes(der).decode('ascii')}-----END {label}-----\n")
+    return path
+
+
+class TestLoadCraftedFiles(unittest.TestCase):
+    """The file loaders hand DSA keys to the factory, which applies the PKCS#8 version rules and refuses other keys."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Collect the numbers of the fixture key once."""
+        key = _fixture_key()
+        pub = key.public_key()
+        cls.p, cls.q, cls.g, cls.y, cls.x = pub.p, pub.q, pub.g, pub.y, key.x
+
+    def _load_private(self, y: int | None = None, version: int | None = None) -> DSAPrivateKey:
+        """Load a PKCS#8 file of the fixture key with public value ``y`` and, if given, a replaced version."""
+        one_asym_key, _ = try_decode_pyasn1(_pkcs8(self.p, self.q, self.g, self.x, y), rfc5958.OneAsymmetricKey())
+        if version is not None:
+            one_asym_key["version"] = version
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_pem(tmp, "dsa.pem", encode_to_der(one_asym_key), "PRIVATE KEY")
+            return load_private_key_from_file(path, password=None)
+
+    def test_load_private_key_with_matching_public_key(self):
+        """GIVEN a version 1 PKCS#8 file with the matching public key / WHEN loaded / THEN the fixture key."""
+        key = self._load_private(self.y)
+        self.assertIsInstance(key, DSAPrivateKey)
+        self.assertEqual(key.x, self.x)
+        self.assertEqual(key.public_key(), _fixture_key().public_key())
+
+    def test_load_private_key_with_other_public_key_refused(self):
+        """GIVEN a version 1 PKCS#8 file with another public key / WHEN loaded / THEN InvalidKeyData."""
+        with self.assertRaisesRegex(InvalidKeyData, "does not match"):
+            self._load_private(self.y + 1)
+
+    def test_pkcs8_version_rules(self):
+        """GIVEN version 2, or version 0 with a public key / WHEN loaded / THEN InvalidKeyData."""
+        for name, y, version in (("version 2", None, 2), ("public key in version 0", self.y, 0)):
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(InvalidKeyData, "PKCS#8 version"):
+                    self._load_private(y, version)
+
+    def test_other_traditional_keys_not_implemented(self):
+        """GIVEN RSA and EC key files / WHEN loaded as private and public key / THEN NotImplementedError."""
+        for key in (rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP256R1())):
+            private_der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, serialization.NoEncryption())
+            public_der = key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+            with self.subTest(key=type(key).__name__), tempfile.TemporaryDirectory() as tmp:
+                private_path = _write_pem(tmp, "key.pem", private_der, "PRIVATE KEY")
+                public_path = _write_pem(tmp, "key.pub.pem", public_der, "PUBLIC KEY")
+                with self.assertRaisesRegex(NotImplementedError, "Other traditional keys"):
+                    load_private_key_from_file(private_path, password=None)
+                with self.assertRaisesRegex(NotImplementedError, "Other traditional keys"):
+                    load_public_key_from_file(public_path)
 
 
 class TestWiring(unittest.TestCase):

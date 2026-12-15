@@ -33,7 +33,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa, x448, x25519
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc4055, rfc5480, rfc8017, rfc9480, rfc9481
+from pyasn1_alt_modules import rfc4055, rfc8017, rfc9480, rfc9481
 
 from keyutils_py.data_objects import FixedSHAKE128, FixedSHAKE256
 from keyutils_py.exceptions import (
@@ -44,6 +44,7 @@ from keyutils_py.exceptions import (
     BadSigAlgIDParams,
     InvalidKeyCombination,
 )
+from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.abstract_pq import (
     PQKEMPrivateKey,
     PQKEMPublicKey,
@@ -802,11 +803,10 @@ def _compute_ecdh_with_cofactor(
 def _public_key_from_cert(cert: rfc9480.CMPCertificate) -> Any:
     """Extract and decode the public key from a :class:`CMPCertificate`."""
     spki = cert["tbsCertificate"]["subjectPublicKeyInfo"]
-    der = encode_to_der(spki)
     # cryptography warns about (and will drop) DSA keys, so an id-dsa key never reaches it.
-    if spki["algorithm"]["algorithm"] == rfc5480.id_dsa:
-        return DSAPublicKey.load(der)
-    return serialization.load_der_public_key(der)
+    if TradKeyFactory.is_wrapped_oid(spki["algorithm"]["algorithm"]):
+        return TradKeyFactory.load_public_key_from_spki(spki)
+    return serialization.load_der_public_key(encode_to_der(spki))
 
 
 def compute_ecdh(
