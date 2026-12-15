@@ -25,13 +25,27 @@ RUN python3 -m venv "$VENV_PATH"
 ENV PATH="$VENV_PATH/bin:$PATH"
 
 WORKDIR /app
-COPY pyproject.toml .
+COPY pyproject.toml uv.lock ./
 
 RUN pip3 install uv
 ENV UV_PROJECT_ENVIRONMENT="$VENV_PATH"
-RUN uv sync --extra pq
+RUN uv sync --locked --no-install-project --extra pq
 
-RUN python3 -c "import oqs"  # Trigger the build of liboqs, by importing it
+# Match the binding's native release (Python-only revisions have a fourth component).
+# liboqs 0.17 disables Classic McEliece in its default build.
+ENV OQS_INSTALL_PATH=/root/_oqs
+RUN oqs_tag="$(python3 -c 'from importlib.metadata import version; print(".".join(version("liboqs-python").split(".")[:3]))')" && \
+    git clone --depth 1 --branch "$oqs_tag" https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs && \
+    cmake -S /tmp/liboqs -B /tmp/liboqs/build \
+        -DBUILD_SHARED_LIBS=ON -DOQS_BUILD_ONLY_LIB=ON \
+        -DOQS_ENABLE_SIG_STFL_LMS=ON -DOQS_ENABLE_SIG_STFL_XMSS=ON \
+        -DOQS_HAZARDOUS_EXPERIMENTAL_ENABLE_SIG_STFL_KEY_SIG_GEN=ON \
+        -DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON \
+        -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX="$OQS_INSTALL_PATH" && \
+    cmake --build /tmp/liboqs/build --parallel 4 && \
+    cmake --install /tmp/liboqs/build && \
+    rm -rf /tmp/liboqs && \
+    python3 -c 'import sys; import oqs; assert oqs.oqs_version() == sys.argv[1]; assert "Classic-McEliece-348864" in oqs.get_enabled_kem_mechanisms()' "$oqs_tag"
 
 # Remove unnecessary packages after we're done
 RUN apt-get remove -y cmake git build-essential && \
