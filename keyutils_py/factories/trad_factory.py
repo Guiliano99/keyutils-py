@@ -23,7 +23,7 @@ from keyutils_py.utils import encode_to_der
 
 
 @dataclass(frozen=True)
-class _WrappedAlgorithm:
+class _TradAlgorithm:
     """One algorithm whose keys are the ``keyutils_py`` wrapper classes.
 
     :param name: Algorithm name accepted by :meth:`TradKeyFactory.generate_trad_key`.
@@ -42,28 +42,28 @@ class _WrappedAlgorithm:
 class TradKeyFactory(AbstractKeyFactory):
     """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys.
 
-    Keys of the algorithms in ``_WRAPPED_ALGORITHMS`` (only DSA so far) are the ``keyutils_py`` wrapper classes and
+    Keys of the algorithms in ``_TRAD_ALGORITHMS`` (only DSA so far) are the ``keyutils_py`` wrapper classes and
     load through this factory; the other traditional keys are not loaded here.
     """
 
     # Public key algorithm OID -> the algorithm it names; one entry per wrapped algorithm.
-    _WRAPPED_ALGORITHMS: ClassVar[Dict[univ.ObjectIdentifier, _WrappedAlgorithm]] = {
-        rfc5480.id_dsa: _WrappedAlgorithm("dsa", DSAPublicKey, DSAPrivateKey, tuple(DSA_OID_2_NAME)),
+    _TRAD_ALGORITHMS: ClassVar[Dict[univ.ObjectIdentifier, _TradAlgorithm]] = {
+        rfc5480.id_dsa: _TradAlgorithm("dsa", DSAPublicKey, DSAPrivateKey, tuple(DSA_OID_2_NAME)),
     }
 
     @staticmethod
-    def is_wrapped_oid(oid: univ.ObjectIdentifier) -> bool:
-        """Return ``True`` if keys of the algorithm ``oid`` load through this factory (DSA)."""
-        return oid in TradKeyFactory._WRAPPED_ALGORITHMS
+    def is_trad_oid(oid: univ.ObjectIdentifier) -> bool:
+        """Return ``True`` for key OIDs this factory loads, currently only ``id-dsa``."""
+        return oid in TradKeyFactory._TRAD_ALGORITHMS
 
     @staticmethod
-    def wrapped_algorithm_name(oid: univ.ObjectIdentifier) -> Optional[str]:
+    def trad_algorithm_name(oid: univ.ObjectIdentifier) -> Optional[str]:
         """Return the name of the wrapped algorithm that ``oid`` identifies, or ``None``.
 
         ``oid`` is either the public key algorithm OID or one of the algorithm's signature OIDs; the name can be
         passed to :meth:`generate_trad_key`.
         """
-        for key_oid, algorithm in TradKeyFactory._WRAPPED_ALGORITHMS.items():
+        for key_oid, algorithm in TradKeyFactory._TRAD_ALGORITHMS.items():
             if oid == key_oid or oid in algorithm.signature_oids:
                 return algorithm.name
         return None
@@ -97,8 +97,9 @@ class TradKeyFactory(AbstractKeyFactory):
         :raises NotImplementedError: For any other algorithm; RSA, EC, EdDSA, X25519 and X448 keys are not
             loaded here, use ``cryptography`` directly.
         """
-        TradKeyFactory._raise_if_not_wrapped(spki["algorithm"])
-        public_key_class = TradKeyFactory._WRAPPED_ALGORITHMS[spki["algorithm"]["algorithm"]].public_key_class
+        oid = spki["algorithm"]["algorithm"]
+        TradKeyFactory._require_trad_oid(oid)
+        public_key_class = TradKeyFactory._TRAD_ALGORITHMS[oid].public_key_class
         return public_key_class.load(encode_to_der(spki))
 
     @staticmethod
@@ -108,13 +109,13 @@ class TradKeyFactory(AbstractKeyFactory):
         :param alg_id: Algorithm identifier to validate.
         :raises NotImplementedError: For any other algorithm.
         """
-        TradKeyFactory._raise_if_not_wrapped(alg_id)
+        TradKeyFactory._require_trad_oid(alg_id["algorithm"])
 
     @staticmethod
-    def _raise_if_not_wrapped(alg_id: rfc5280.AlgorithmIdentifier) -> None:
-        if not TradKeyFactory.is_wrapped_oid(alg_id["algorithm"]):
+    def _require_trad_oid(oid: univ.ObjectIdentifier) -> None:
+        if not TradKeyFactory.is_trad_oid(oid):
             raise NotImplementedError(
-                f"Loading keys of the algorithm {alg_id['algorithm']} is not implemented in this package: "
+                f"Loading keys of the algorithm {oid} is not implemented in this package: "
                 "only DSA keys are loaded, not RSA, EC, EdDSA, X25519, X448 or DH keys. "
                 "Use the cryptography library directly."
             )
@@ -132,7 +133,7 @@ class TradKeyFactory(AbstractKeyFactory):
         one_asym_key["privateKeyAlgorithm"] = alg_id
         one_asym_key["privateKey"] = private_key_bytes
         AbstractKeyFactory._set_public_key_in_one_asym_key(one_asym_key, public_key_bytes)
-        private_key_class = cls._WRAPPED_ALGORITHMS[alg_id["algorithm"]].private_key_class
+        private_key_class = cls._TRAD_ALGORITHMS[alg_id["algorithm"]].private_key_class
         return private_key_class.load(encode_to_der(one_asym_key))
 
     # ------------------------------------------------------------------

@@ -68,6 +68,7 @@ from keyutils_py.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncap
 from keyutils_py.oids import (
     COMPOSITE_SIG_OID_TO_NAME,
     CURVE_2_COFACTORS,
+    DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
     PQ_SIG_OID_2_NAME,
     PQ_SIG_PRE_HASH_OID_2_NAME,
@@ -434,17 +435,16 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     """Sign ``data`` using the algorithm described by ``alg_id``.
 
     The OID in ``alg_id`` is validated and matched against ``key``: each key
-    family (RSA-PKCS#1-v1.5, RSASSA-PSS, ECDSA, EdDSA, PQ, stateful-hash and
+    family (RSA-PKCS#1-v1.5, RSASSA-PSS, DSA, ECDSA, EdDSA, PQ, stateful-hash and
     composite) only accepts an algorithm identifier from its own family, so a key
-    paired with a foreign OID is rejected rather than silently mis-signed. DSA
-    keys are rejected: DSA signing is only available through :func:`sign_data`.
+    paired with a foreign OID is rejected rather than silently mis-signed. For DSA,
+    only ``id-dsa-with-sha256`` is supported.
 
     :param key: The signature private key. Must match the ``alg_id`` family.
     :param alg_id: The :class:`AlgorithmIdentifier` selecting the algorithm
         (and, for RSASSA-PSS, carrying its parameters).
     :param data: The message bytes to sign.
-    :raises BadAlg: If the OID is not a supported signature OID, or ``key`` is a
-        DSA key (DSA is not supported here).
+    :raises BadAlg: If the OID is not a supported signature OID or ``key`` is not a signature private key.
     :raises BadSigAlgID: If ``key`` does not match the algorithm identifier
         (including a RSASSA-PSS ``alg_id`` paired with a non-RSA key).
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
@@ -452,10 +452,15 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     name = _resolve_sig_alg_name(alg_id)
     if not isinstance(key, _AllSigPriv):
         raise BadAlg(f"Key is not a signature private key (got {type(key).__name__}).")
-    if isinstance(key, DSAPrivateKey):
-        raise BadAlg("DSA algorithm is not supported.")
-
     oid = alg_id["algorithm"]
+    if isinstance(key, DSAPrivateKey):
+        if oid not in DSA_OID_2_NAME:
+            raise BadSigAlgID(f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not a DSA signature OID.")
+        hash_alg = DSA_OID_2_NAME[oid].split("-", 1)[1]
+        return key.sign(data, hash_alg)
+    if oid in DSA_OID_2_NAME:
+        raise BadSigAlgID(f"DSA alg_id requires a DSA private key (got {type(key).__name__}).")
+
     if oid in RSASSA_PSS_OID_2_NAME:
         if not isinstance(key, rsa.RSAPrivateKey):
             raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA private key (got {type(key).__name__}).")
@@ -511,14 +516,14 @@ def verify_signature_with_alg_id(
 
     The verification counterpart of :func:`sign_with_alg_id`: the OID in
     ``alg_id`` is validated and must belong to the same family as ``public_key``.
-    RSA-SHA1 (``sha1WithRSAEncryption``) and DSA keys are rejected.
+    RSA-SHA1 (``sha1WithRSAEncryption``), DSA signature OIDs and DSA keys are rejected.
 
     :param public_key: The signature public key. Must match the ``alg_id`` family.
     :param alg_id: The :class:`AlgorithmIdentifier` selecting the algorithm.
     :param data: The message bytes the signature is over.
     :param signature: The signature bytes to check.
     :raises BadAlg: If the OID is not a supported signature OID, the OID is
-        RSA-SHA1, or ``public_key`` is a DSA key (DSA is not supported here).
+        RSA-SHA1 or DSA, or ``public_key`` is a DSA key (DSA is not supported here).
     :raises BadSigAlgID: If ``public_key`` does not match the algorithm identifier
         (including a RSASSA-PSS ``alg_id`` paired with a non-RSA key).
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
@@ -527,10 +532,10 @@ def verify_signature_with_alg_id(
     name = _resolve_sig_alg_name(alg_id)
     if not isinstance(public_key, _AllSigPub):
         raise BadAlg(f"Public key is not a signature public key (got {type(public_key).__name__}).")
-    if isinstance(public_key, DSAPublicKey):
+    oid = alg_id["algorithm"]
+    if isinstance(public_key, DSAPublicKey) or oid in DSA_OID_2_NAME:
         raise BadAlg("DSA algorithm is not supported.")
 
-    oid = alg_id["algorithm"]
     if oid in RSASSA_PSS_OID_2_NAME:
         if not isinstance(public_key, rsa.RSAPublicKey):
             raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA public key (got {type(public_key).__name__}).")
@@ -804,7 +809,7 @@ def _public_key_from_cert(cert: rfc9480.CMPCertificate) -> Any:
     """Extract and decode the public key from a :class:`CMPCertificate`."""
     spki = cert["tbsCertificate"]["subjectPublicKeyInfo"]
     # cryptography warns about (and will drop) DSA keys, so an id-dsa key never reaches it.
-    if TradKeyFactory.is_wrapped_oid(spki["algorithm"]["algorithm"]):
+    if TradKeyFactory.is_trad_oid(spki["algorithm"]["algorithm"]):
         return TradKeyFactory.load_public_key_from_spki(spki)
     return serialization.load_der_public_key(encode_to_der(spki))
 

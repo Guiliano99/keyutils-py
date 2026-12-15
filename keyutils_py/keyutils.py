@@ -314,11 +314,11 @@ def _curve_oid_to_name(oid: univ.ObjectIdentifier) -> str:
 def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
     """Generate a DSA / RSA / ECDSA / EdDSA / X25519 / X448 key from an alg_id."""
     oid = alg_id["algorithm"]
-    wrapped_name = TradKeyFactory.wrapped_algorithm_name(oid)
-    if wrapped_name is not None:
+    trad_name = TradKeyFactory.trad_algorithm_name(oid)
+    if trad_name is not None:
         if alg_id["parameters"].isValue:
-            raise BadAlg(f"Generating a {wrapped_name.upper()} key for given domain parameters is not supported.")
-        return TradKeyFactory.generate_trad_key(wrapped_name)
+            raise BadAlg(f"Generating a {trad_name.upper()} key for given domain parameters is not supported.")
+        return TradKeyFactory.generate_trad_key(trad_name)
     if oid == rfc9481.id_Ed25519:
         return TradKeyFactory.generate_trad_key("ed25519")
     if oid == rfc9481.id_Ed448:
@@ -435,7 +435,7 @@ def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
         return PQKeyFactory.from_one_asym_key(one_asym_key)
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.from_one_asym_key(one_asym_key)
-    if TradKeyFactory.is_wrapped_oid(oid):
+    if TradKeyFactory.is_trad_oid(oid):
         return TradKeyFactory.load_private_key_from_one_asym_key(one_asym_key)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 
@@ -477,7 +477,7 @@ def load_public_key_from_file(filepath: str):
         return PQKeyFactory.load_public_key_from_spki(spki)
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.load_hybrid_public_key_from_spki(spki)
-    if TradKeyFactory.is_wrapped_oid(oid):
+    if TradKeyFactory.is_trad_oid(oid):
         return TradKeyFactory.load_public_key_from_spki(spki)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 

@@ -190,13 +190,17 @@ class TestSignVerify(unittest.TestCase):
         with self.assertRaises(InvalidSignature):
             verify_signature(self.key.public_key(), sig, DATA, hash_alg="sha1")  # wrong hash
 
-    def test_sign_with_alg_id_still_rejected(self):
-        """GIVEN an alg_id / WHEN signing or verifying with a DSA key / THEN BadAlg as before."""
+    def test_sign_with_alg_id_verifies_only_through_key_dispatch(self):
+        """
+        GIVEN a DSA signature produced using an AlgorithmIdentifier.
+        WHEN verifying by key or by AlgorithmIdentifier,
+        THEN key-driven verification succeeds and AlgorithmIdentifier-driven verification raises BadAlg.
+        """
         alg_id = prepare_sig_alg_id(self.key, "sha256")
+        signature = sign_with_alg_id(self.key, alg_id, DATA)
+        verify_signature(self.key.public_key(), signature, DATA)
         with self.assertRaises(BadAlg):
-            sign_with_alg_id(self.key, alg_id, DATA)
-        with self.assertRaises(BadAlg):
-            verify_signature_with_alg_id(self.key.public_key(), alg_id, DATA, self.key.sign(DATA))
+            verify_signature_with_alg_id(self.key.public_key(), alg_id, DATA, signature)
 
     def test_unsupported_hash_rejected(self):
         """GIVEN a hash outside SHA-1 / SHA-2 (SHA-224 to SHA-512) / WHEN verifying / THEN ValueError."""
@@ -850,7 +854,11 @@ class TestWiring(unittest.TestCase):
             compute_ecdh(ec.generate_private_key(ec.SECP256R1()), cert)
 
     def test_dsa_paths_emit_no_cryptography_deprecation_warning(self):
-        """GIVEN warnings as errors / WHEN using DSA through the exposed API / THEN no DSA deprecation warning."""
+        """
+        GIVEN DSA deprecation warnings configured as errors.
+        WHEN exercising the public DSA API,
+        THEN no DSA deprecation warning is raised.
+        """
         sig = _read("dsa-2048-sha256.sig")
         with tempfile.TemporaryDirectory() as tmp:
             priv_path = os.path.join(tmp, "dsa.pem")
@@ -869,8 +877,7 @@ class TestWiring(unittest.TestCase):
                 get_key_name(key)
                 estimate_key_security_strength(pub)
                 alg_id = prepare_sig_alg_id(key, "sha256")
-                with self.assertRaises(BadAlg):
-                    sign_with_alg_id(key, alg_id, DATA)
+                verify_signature(pub, sign_with_alg_id(key, alg_id, DATA), DATA)
                 with self.assertRaises(BadAlg):
                     verify_signature_with_alg_id(pub, alg_id, DATA, sig)
                 with self.assertRaises(ValueError):
