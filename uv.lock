@@ -598,7 +598,7 @@ requires-dist = [
     { name = "bitstring", specifier = "==5.0.0" },
     { name = "codespell", marker = "extra == 'dev'", specifier = "==2.4.3" },
     { name = "cryptography", specifier = ">=49.0.0,<51.0.0" },
-    { name = "liboqs-python", marker = "extra == 'pq'", git = "https://github.com/Guiliano99/liboqs-python-stateful-sig.git?rev=build%2Fenable-classic-mceliece" },
+    { name = "liboqs-python", marker = "extra == 'pq'", specifier = ">=0.16.0,<0.18.0" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.7.0" },
     { name = "pyasn1", specifier = ">=0.6.5,<0.7.0" },
     { name = "pyasn1-alt-modules", specifier = ">=0.4.10,<0.5.0" },
@@ -617,7 +617,11 @@ provides-extras = ["pq", "dev"]
 [[package]]
 name = "liboqs-python"
 version = "0.17.0"
-source = { git = "https://github.com/Guiliano99/liboqs-python-stateful-sig.git?rev=build%2Fenable-classic-mceliece#f3250285a3c5cd3ada61d3cf3e01f05f439a5c9d" }
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3c/24/15bfad3bb8cab2d13dad32e99f65dc4e70303993253874b3dcb17795d896/liboqs_python-0.17.0.tar.gz", hash = "sha256:0d425ddd82edf8e11c2924004cd29bf3dae7d336046126f1003af53c28e28b14", size = 92950, upload-time = "2026-12-12T23:50:58.287Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/82/7f/941738064f88baedb11e33d05ff920f547d65b45ddc0b9ce06ca01baf97c/liboqs_python-0.17.0-py3-none-any.whl", hash = "sha256:1a640bdc77ebd8a8bf164b01e4412a19c1a1edaf8011213a5278444031c131fe", size = 23221, upload-time = "2026-12-12T23:50:56.898Z" },
+]
 
 [[package]]
 name = "license-expression"
