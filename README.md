@@ -33,6 +33,12 @@ pip install -e '.[dev]'         # dev tooling
 Without the `pq` extra, OQS-backed entry points raise
 `MissingOQSDependencyError` at the dispatch boundary.
 
+Match the native liboqs release to the Python binding (for example, liboqs
+0.16.0 for liboqs-python 0.16.0.2). For Classic McEliece with liboqs 0.17,
+build liboqs with `-DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON` and point
+`OQS_INSTALL_PATH` to its install prefix; it is disabled by default upstream.
+The project's Docker base image enables it and the stateful signature options.
+
 ## Quick tour
 
 ### 1. Generate, sign, verify

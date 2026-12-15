@@ -1042,12 +1042,13 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
             raise InvalidSignature("HSS Signature verification failed")
 
     def _can_verify_with_ops(self) -> bool:
-        """Return whether ops-backed verification is supported for this key.
+        """Return whether this key matches a supported single-level liboqs LMS mechanism.
 
-        The ops provider only exposes SHA-2 based parameter sets, so SHAKE
-        variants must fall back to the software verifier.
+        The mechanism mapping describes only the root LMS parameters. liboqs 0.17
+        checks the full hierarchy, so use pyhsslms for multilevel keys and for
+        parameter sets without a matching liboqs mechanism.
         """
-        return self.name in LIBOQS_LMS_NAME_BY_ALG and self.levels < 9
+        return self.levels == 1 and self.name in LIBOQS_LMS_NAME_BY_ALG
 
     def get_leaf_index(self, signature: bytes) -> int:
         """Extract the leaf index from the HSS signature."""
