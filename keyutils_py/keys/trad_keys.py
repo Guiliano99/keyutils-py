@@ -191,6 +191,11 @@ class DSAPublicKey:
     def load(cls, data: bytes) -> DSAPublicKey:
         """Load a public key from PEM or DER ``SubjectPublicKeyInfo`` bytes.
 
+        Expect ``id-dsa`` with explicit ``Dss-Parms`` and a DER INTEGER ``y`` in
+        ``subjectPublicKey``. Decode before calling pycryptodome so component
+        sizes can be bounded before primality testing. ``DSA.construct`` performs
+        the backend consistency checks; the wrapper also checks subgroup membership.
+
         :raises InvalidKeyData: If the data is malformed, not DSA, or inconsistent.
         """
         data = _as_bytes(data)
