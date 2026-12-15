@@ -312,8 +312,13 @@ def _curve_oid_to_name(oid: univ.ObjectIdentifier) -> str:
 
 
 def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
-    """Generate an RSA / ECDSA / EdDSA / X25519 / X448 key from an alg_id."""
+    """Generate a DSA / RSA / ECDSA / EdDSA / X25519 / X448 key from an alg_id."""
     oid = alg_id["algorithm"]
+    wrapped_name = TradKeyFactory.wrapped_algorithm_name(oid)
+    if wrapped_name is not None:
+        if alg_id["parameters"].isValue:
+            raise BadAlg(f"Generating a {wrapped_name.upper()} key for given domain parameters is not supported.")
+        return TradKeyFactory.generate_trad_key(wrapped_name)
     if oid == rfc9481.id_Ed25519:
         return TradKeyFactory.generate_trad_key("ed25519")
     if oid == rfc9481.id_Ed448:
@@ -369,7 +374,9 @@ def save_key(
     save_type: str = "seed",
 ) -> None:
     """Write ``key`` to ``path`` as a (optionally encrypted) PEM file."""
-    if not isinstance(key, (PQHashStatefulSigPrivateKey, PQSignaturePrivateKey, PQKEMPrivateKey, HybridPrivateKey)):
+    if not isinstance(
+        key, (PQHashStatefulSigPrivateKey, PQSignaturePrivateKey, PQKEMPrivateKey, HybridPrivateKey, DSAPrivateKey)
+    ):
         raise NotImplementedError(f"{type(key).__name__}: {NOT_IMPLEMENTED_HINT}")
 
     if password:
@@ -385,7 +392,7 @@ def save_key(
             save_type=save_type,
             version=1,
         )
-    elif isinstance(key, PQHashStatefulSigPrivateKey):
+    elif isinstance(key, (PQHashStatefulSigPrivateKey, DSAPrivateKey)):
         del save_type  # ignored
         data = key.private_bytes(
             encoding=serialization.Encoding.PEM,

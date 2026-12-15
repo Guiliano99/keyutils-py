@@ -40,6 +40,14 @@ SPDX-License-Identifier: Apache-2.0 -->
   - Signing with an AlgorithmIdentifier is still not supported for DSA, as
     before.
 
+- `generate_key_based_on_alg_id` generates a DSA key (2048 bit) for `id-dsa`
+  and `id-dsa-with-sha256`. An `AlgorithmIdentifier` that carries domain
+  parameters is refused with `BadAlg`, because the generated key gets its own
+  parameters; other DSA signature OIDs stay unsupported.
+- `save_key` writes a `DSAPrivateKey` as PKCS#8 PEM, encrypted with the same
+  PBES2 scheme and default password as the other key types; `save_type` is
+  ignored. The file loads back with `load_private_key_from_file`.
+
 ## Changed
 
 - FrodoKEM algorithm identifiers now follow

@@ -28,15 +28,18 @@ from keyutils_py.compute import (
     verify_signature_with_alg_id,
 )
 from keyutils_py.data import KEYS_DIR
-from keyutils_py.exceptions import BadAlg, InvalidKeyData
+from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
 from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS
 from keyutils_py.keyutils import (
+    generate_key_based_on_alg_id,
     get_key_name,
     load_private_key_from_file,
     load_public_key_from_file,
+    prepare_alg_id,
     prepare_sig_alg_id,
     prepare_spki,
+    save_key,
 )
 from keyutils_py.security import estimate_key_security_strength
 from keyutils_py.types import DSAPrivateKey, DSAPublicKey
@@ -652,6 +655,105 @@ class TestGenerate(unittest.TestCase):
             with self.subTest(bits=bits):
                 with self.assertRaises(ValueError):
                     DSAPrivateKey.generate(bits)
+
+
+class TestGenerateKeyBasedOnAlgId(unittest.TestCase):
+    """Generating a key from an AlgorithmIdentifier covers DSA."""
+
+    def test_id_dsa_without_parameters(self):
+        """GIVEN id-dsa without parameters / WHEN generating / THEN a fresh 2048-bit DSAPrivateKey each time."""
+        first = generate_key_based_on_alg_id(prepare_alg_id(rfc5480.id_dsa))
+        second = generate_key_based_on_alg_id(prepare_alg_id(rfc5480.id_dsa))
+        self.assertIsInstance(first, DSAPrivateKey)
+        self.assertEqual(first.key_size, 2048)
+        self.assertNotEqual(first, second)
+
+    def test_id_dsa_with_sha256(self):
+        """GIVEN id-dsa-with-sha256 / WHEN generating / THEN a DSAPrivateKey."""
+        key = generate_key_based_on_alg_id(prepare_alg_id(rfc5480.id_dsa_with_sha256))
+        self.assertIsInstance(key, DSAPrivateKey)
+
+    def test_id_dsa_with_parameters_refused(self):
+        """GIVEN id-dsa with domain parameters / WHEN generating / THEN BadAlg, the parameters are not ignored."""
+        key = _fixture_key().public_key()
+        params = _dss_params(key.p, key.q, key.g)
+        with self.assertRaisesRegex(BadAlg, "domain parameters"):
+            generate_key_based_on_alg_id(prepare_alg_id(rfc5480.id_dsa, value=params))
+
+    def test_id_dsa_with_sha256_with_parameters_refused(self):
+        """GIVEN id-dsa-with-sha256 carrying parameters / WHEN generating / THEN BadAlg."""
+        key = _fixture_key().public_key()
+        params = _dss_params(key.p, key.q, key.g)
+        with self.assertRaises(BadAlg):
+            generate_key_based_on_alg_id(prepare_alg_id(rfc5480.id_dsa_with_sha256, value=params))
+
+    def test_other_dsa_signature_oid_refused(self):
+        """GIVEN id-dsa-with-sha1 / WHEN generating / THEN BadAlg as before."""
+        with self.assertRaises(BadAlg):
+            generate_key_based_on_alg_id(prepare_alg_id(rfc3279.id_dsa_with_sha1))
+
+
+class TestSaveKey(unittest.TestCase):
+    """save_key writes a DSA private key that load_private_key_from_file reads back."""
+
+    def setUp(self):
+        """Use the fixture key and a scratch directory."""
+        self.key = _fixture_key()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = os.path.join(self._tmp.name, "dsa.pem")
+
+    def _header(self) -> str:
+        with open(self.path, encoding="ascii") as fh:
+            return fh.readline().strip()
+
+    def test_roundtrip_encrypted(self):
+        """GIVEN a DSA key and a password / WHEN saved and loaded / THEN an equal key, in an encrypted file."""
+        save_key(self.key, self.path, password="secret")
+        self.assertEqual(self._header(), "-----BEGIN ENCRYPTED PRIVATE KEY-----")
+        loaded = load_private_key_from_file(self.path, password="secret")
+        self.assertIsInstance(loaded, DSAPrivateKey)
+        self.assertEqual(loaded, self.key)
+        self.assertEqual(loaded.public_key(), self.key.public_key())
+
+    def test_roundtrip_default_password(self):
+        """GIVEN a DSA key saved with the default password / WHEN loaded with the default / THEN an equal key."""
+        save_key(self.key, self.path)
+        self.assertEqual(self._header(), "-----BEGIN ENCRYPTED PRIVATE KEY-----")
+        self.assertEqual(load_private_key_from_file(self.path), self.key)
+
+    def test_roundtrip_plain(self):
+        """GIVEN a DSA key and no password / WHEN saved and loaded / THEN an equal key, in a plain file."""
+        save_key(self.key, self.path, password=None)
+        self.assertEqual(self._header(), "-----BEGIN PRIVATE KEY-----")
+        loaded = load_private_key_from_file(self.path, password=None)
+        self.assertEqual(loaded, self.key)
+        self.assertEqual(loaded.public_key(), self.key.public_key())
+
+    def test_empty_password_is_plain(self):
+        """GIVEN an empty password / WHEN saved / THEN the file is plain, as for the other key types."""
+        save_key(self.key, self.path, password="")
+        self.assertEqual(self._header(), "-----BEGIN PRIVATE KEY-----")
+
+    def test_encrypted_file_needs_the_password(self):
+        """GIVEN an encrypted file / WHEN loaded without or with a wrong password / THEN it raises."""
+        save_key(self.key, self.path, password="secret")
+        with self.assertRaises(ValueError):
+            load_private_key_from_file(self.path, password=None)
+        # A wrong password fails on the padding, or (in 1 of 256 cases) later on the decoded structure.
+        with self.assertRaises((ValueError, InvalidKeyData, BadAsn1Data)):
+            load_private_key_from_file(self.path, password="wrong")
+
+    def test_save_type_is_ignored(self):
+        """GIVEN any save_type / WHEN saving a DSA key / THEN the key still loads back equal."""
+        save_key(self.key, self.path, password=None, save_type="raw")
+        self.assertEqual(load_private_key_from_file(self.path, password=None), self.key)
+
+    def test_rsa_key_still_not_saved(self):
+        """GIVEN an RSA key / WHEN saved / THEN NotImplementedError and no file."""
+        with self.assertRaises(NotImplementedError):
+            save_key(rsa.generate_private_key(public_exponent=65537, key_size=2048), self.path)
+        self.assertFalse(os.path.exists(self.path))
 
 
 def _write_pem(directory: str, name: str, der: bytes, label: str) -> str:
