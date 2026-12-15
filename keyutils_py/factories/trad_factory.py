@@ -24,19 +24,19 @@ from keyutils_py.utils import encode_to_der
 class TradKeyFactory(AbstractKeyFactory):
     """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys.
 
-    Keys of the algorithms in ``_WRAPPED_KEY_CLASSES`` (only DSA so far) are the ``keyutils_py`` wrapper classes and
+    Keys of the algorithms in ``_TRAD_KEY_CLASSES`` (only DSA so far) are the ``keyutils_py`` wrapper classes and
     load through this factory; the other traditional keys are not loaded here.
     """
 
     # Algorithm OID -> (public key class, private key class), each with a ``load(der)`` classmethod.
-    _WRAPPED_KEY_CLASSES: ClassVar[Dict[univ.ObjectIdentifier, Tuple[Type, Type]]] = {
+    _TRAD_KEY_CLASSES: ClassVar[Dict[univ.ObjectIdentifier, Tuple[Type, Type]]] = {
         rfc5480.id_dsa: (DSAPublicKey, DSAPrivateKey),
     }
 
     @staticmethod
-    def is_wrapped_oid(oid: univ.ObjectIdentifier) -> bool:
-        """Return ``True`` if keys of the algorithm ``oid`` load through this factory (DSA)."""
-        return oid in TradKeyFactory._WRAPPED_KEY_CLASSES
+    def is_trad_oid(oid: univ.ObjectIdentifier) -> bool:
+        """Return ``True`` for key OIDs this factory loads, currently only ``id-dsa``."""
+        return oid in TradKeyFactory._TRAD_KEY_CLASSES
 
     @staticmethod
     def supported_algorithms() -> List[str]:
@@ -67,8 +67,9 @@ class TradKeyFactory(AbstractKeyFactory):
         :raises NotImplementedError: For any other algorithm; RSA, EC, EdDSA, X25519 and X448 keys are not
             loaded here, use ``cryptography`` directly.
         """
-        TradKeyFactory._raise_if_not_wrapped(spki["algorithm"])
-        public_key_class = TradKeyFactory._WRAPPED_KEY_CLASSES[spki["algorithm"]["algorithm"]][0]
+        oid = spki["algorithm"]["algorithm"]
+        TradKeyFactory._require_trad_oid(oid)
+        public_key_class = TradKeyFactory._TRAD_KEY_CLASSES[oid][0]
         return public_key_class.load(encode_to_der(spki))
 
     @staticmethod
@@ -78,13 +79,13 @@ class TradKeyFactory(AbstractKeyFactory):
         :param alg_id: Algorithm identifier to validate.
         :raises NotImplementedError: For any other algorithm.
         """
-        TradKeyFactory._raise_if_not_wrapped(alg_id)
+        TradKeyFactory._require_trad_oid(alg_id["algorithm"])
 
     @staticmethod
-    def _raise_if_not_wrapped(alg_id: rfc5280.AlgorithmIdentifier) -> None:
-        if not TradKeyFactory.is_wrapped_oid(alg_id["algorithm"]):
+    def _require_trad_oid(oid: univ.ObjectIdentifier) -> None:
+        if not TradKeyFactory.is_trad_oid(oid):
             raise NotImplementedError(
-                f"Loading keys of the algorithm {alg_id['algorithm']} is not implemented in this package: "
+                f"Loading keys of the algorithm {oid} is not implemented in this package: "
                 "only DSA keys are loaded, not RSA, EC, EdDSA, X25519, X448 or DH keys. "
                 "Use the cryptography library directly."
             )
@@ -102,7 +103,7 @@ class TradKeyFactory(AbstractKeyFactory):
         one_asym_key["privateKeyAlgorithm"] = alg_id
         one_asym_key["privateKey"] = private_key_bytes
         AbstractKeyFactory._set_public_key_in_one_asym_key(one_asym_key, public_key_bytes)
-        private_key_class = cls._WRAPPED_KEY_CLASSES[alg_id["algorithm"]][1]
+        private_key_class = cls._TRAD_KEY_CLASSES[alg_id["algorithm"]][1]
         return private_key_class.load(encode_to_der(one_asym_key))
 
     # ------------------------------------------------------------------

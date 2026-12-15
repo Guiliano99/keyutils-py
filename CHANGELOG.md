@@ -37,8 +37,8 @@ SPDX-License-Identifier: Apache-2.0 -->
     that is out of range or does not match. `verify` raises `TypeError` for a
     signature or data that is not bytes-like, and so does `sign` for data.
     Checked locally with `cryptography` 51 (the CI pins 50).
-  - Signing with an AlgorithmIdentifier is still not supported for DSA, as
-    before.
+  - `sign_with_alg_id` accepts DSA with `id-dsa-with-sha256` and absent
+    parameters. `verify_signature_with_alg_id` still rejects DSA.
 
 ## Changed
 

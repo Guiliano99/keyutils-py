@@ -226,7 +226,7 @@ class TestGenericDispatch(unittest.TestCase):
 
 
 class TestDsaSign(unittest.TestCase):
-    """DSA signs via sign_data and verifies via the wrapper; the AlgorithmIdentifier paths reject it.
+    """DSA signs via sign_data or sign_with_alg_id and verifies via the wrapper.
 
     The public ``generate_key`` does not cover traditional-only keys, so the DSA
     key is generated through ``TradKeyFactory`` (the trad key-generation entry).
@@ -239,6 +239,16 @@ class TestDsaSign(unittest.TestCase):
         key = TradKeyFactory.generate_trad_key("dsa")
         assert isinstance(key, DSAPrivateKey)
         cls.key = key
+
+    def test_is_trad_oid_matches_key_loading_registry(self):
+        """
+        GIVEN key and signature OIDs.
+        WHEN checking loader support,
+        THEN only id-dsa is recognized.
+        """
+        self.assertTrue(TradKeyFactory.is_trad_oid(rfc5480.id_dsa))
+        self.assertFalse(TradKeyFactory.is_trad_oid(rfc5480.id_dsa_with_sha256))
+        self.assertFalse(TradKeyFactory.is_trad_oid(rfc8017.rsaEncryption))
 
     def test_sign_data_native_verify(self):
         """GIVEN a generated DSA key / WHEN sign_data / THEN the wrapper's cryptography-shaped verify accepts it."""
@@ -267,19 +277,68 @@ class TestDsaSign(unittest.TestCase):
         self.assertFalse(alg_id["parameters"].isValue)  # DSA parameters are absent (RFC 5758)
         validate_sig_alg_id(alg_id)  # recognised and valid (no exception)
 
-    def test_sign_with_alg_id_rejects_dsa(self):
-        """GIVEN a DSA key + its prepare_sig_alg_id output / WHEN sign_with_alg_id / THEN BadAlg (unsupported)."""
+    def test_sign_with_alg_id_dsa_sha256(self):
+        """
+        GIVEN a DSA key and id-dsa-with-sha256.
+        WHEN signing with the AlgorithmIdentifier,
+        THEN the wrapper verifies the signature with SHA-256.
+        """
+        alg_id = prepare_sig_alg_id(self.key)
+        msg = b"DSA with a signature AlgorithmIdentifier"
+        signature = sign_with_alg_id(self.key, alg_id, msg)
+        self.key.public_key().verify(signature, msg, hashes.SHA256())
+
+    def test_sign_with_alg_id_dsa_key_rejects_foreign_oid(self):
+        """
+        GIVEN a DSA key and an ECDSA signature OID.
+        WHEN signing,
+        THEN BadSigAlgID is raised.
+        """
+        with self.assertRaises(BadSigAlgID):
+            sign_with_alg_id(self.key, _alg_id(rfc9481.ecdsa_with_SHA256), b"data")
+
+    def test_sign_with_alg_id_dsa_oid_rejects_foreign_key(self):
+        """
+        GIVEN a DSA signature OID and an EC key.
+        WHEN signing,
+        THEN BadSigAlgID is raised.
+        """
+        key = ec.generate_private_key(ec.SECP256R1())
+        with self.assertRaises(BadSigAlgID):
+            sign_with_alg_id(key, prepare_sig_alg_id(self.key), b"data")
+
+    def test_sign_with_alg_id_dsa_rejects_parameters(self):
+        """
+        GIVEN id-dsa-with-sha256 with NULL parameters.
+        WHEN signing,
+        THEN BadSigAlgIDParams is raised.
+        """
+        with self.assertRaises(BadSigAlgIDParams):
+            sign_with_alg_id(self.key, _alg_id(rfc5480.id_dsa_with_sha256, univ.Null("")), b"data")
+
+    def test_verify_with_alg_id_rejects_dsa(self):
+        """
+        GIVEN a valid DSA signature.
+        WHEN verifying by AlgorithmIdentifier,
+        THEN BadAlg is raised.
+        """
+        msg = b"DSA AlgorithmIdentifier verification remains unsupported"
+        signature = sign_data(msg, self.key)
         alg_id = prepare_sig_alg_id(self.key)
         with self.assertRaises(BadAlg) as cm:
-            sign_with_alg_id(self.key, alg_id, b"data")
+            verify_signature_with_alg_id(self.key.public_key(), alg_id, msg, signature)
         self.assertIn("DSA algorithm is not supported", str(cm.exception))
 
-    def test_verify_with_alg_id_rejects_dsa_consistently(self):
-        """GIVEN a DSA public key / WHEN verify_signature_with_alg_id / THEN the SAME BadAlg as the sign path."""
-        alg_id = prepare_sig_alg_id(self.key)
-        with self.assertRaises(BadAlg) as cm:
-            verify_signature_with_alg_id(self.key.public_key(), alg_id, b"data", b"\x00")
-        self.assertIn("DSA algorithm is not supported", str(cm.exception))
+    def test_verify_with_alg_id_rejects_dsa_oid_with_foreign_key(self):
+        """
+        GIVEN a DSA signature OID and an EC key.
+        WHEN verifying by AlgorithmIdentifier,
+        THEN BadAlg is raised.
+        """
+        key = ec.generate_private_key(ec.SECP256R1())
+        msg = b"data"
+        with self.assertRaises(BadAlg):
+            verify_signature_with_alg_id(key.public_key(), prepare_sig_alg_id(self.key), msg, sign_data(msg, key))
 
 
 if __name__ == "__main__":
