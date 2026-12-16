@@ -41,6 +41,20 @@ class TestHSSSigning(unittest.TestCase):
         sig = key.sign(msg)
         key.public_key().verify(msg, sig)
 
+    def test_verify_refuses_bytes_after_the_signature(self):
+        """
+        GIVEN a valid HSS signature followed by one more byte.
+        WHEN verifying it (RFC 8554, Algorithm 6a: a signature has exactly one length),
+        THEN should the verification fail.
+        """
+        for alg_name, levels in ((self.SHA256_ALG, 2), (self.SHAKE_ALG, 1), (self.SHAKE_ALG, 2)):
+            with self.subTest(alg_name=alg_name, levels=levels):
+                key = HSSPrivateKey(alg_name, levels=levels)
+                msg = b"trailing bytes"
+                sig = key.sign(msg)
+                with self.assertRaises(InvalidSignature):
+                    key.public_key().verify(msg, sig + b"\x00")
+
     def test_sign_and_verify_mixed_hash(self):
         """
         GIVEN an HSS key with mixed hash algorithms.

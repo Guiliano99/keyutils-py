@@ -228,6 +228,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Fixed
 
+- `HSSPublicKey.verify` raises `InvalidSignature` for a signature that is followed by further bytes (RFC 8554,
+  Algorithm 6a). The `pyhsslms` path, used for SHAKE keys, ignored them.
 - ML-DSA verification (`MLDSAPublicKey.verify`) raises `InvalidSignature` for a signature of the wrong length. The
   pre-hash (HashML-DSA) path accepted a signature with trailing bytes and raised `IndexError` for a short or empty one.
 - Generating a composite key by name raises `InvalidKeyCombination` for a combination that is not allowed,
