@@ -64,6 +64,24 @@ SPDX-License-Identifier: Apache-2.0 -->
 - Multilevel HSS signatures use the HSS verifier in `pyhsslms` instead of
   a single-level liboqs LMS mechanism, which rejects them in liboqs 0.17.
 
+- DH keys no longer use `cryptography`'s FFDH API, deprecated in `cryptography` 50.0.0.
+  `DHPrivateKey` and `DHPublicKey` (`keyutils_py.keys.trad_keys`, exported by
+  `keyutils_py.types`) hold `p`, `g`, `q`, `x` and `y` and read and write
+  SubjectPublicKeyInfo and PKCS #8 (PEM or DER, plain or encrypted) with
+  `dhpublicnumber` when `q` is known and PKCS #3 `dhKeyAgreement` otherwise;
+  loaded values are checked (ADR 0007); `get_key_name` returns `dh` for them.
+  Breaking: the new classes have none of `cryptography`'s `exchange()`,
+  `private_numbers()`, `public_numbers()` and `parameters()` (nothing in the package
+  uses them), and `cryptography` DH objects no longer match the
+  `DHPrivateKey` / `DHPublicKey` aliases of `keyutils_py.types`.
+- `generate_dh_key` / `generate_trad_key("dh", length=...)` without `p` uses the
+  RFC 7919 group of that size (2048, 3072, 4096, 6144 or 8192 bits) instead of
+  generating a safe prime; other sizes, and `g` other than 2 without `p`, raise
+  `ValueError`. With an explicit `p`, at least 512 bits are required as before, but the
+  primality of `p` is no longer checked (`cryptography` rejected a composite `p`).
+- Ruff rule TID251 bans imports of `cryptography.hazmat.primitives.asymmetric.dh` and of
+  its Rust binding `cryptography.hazmat.bindings._rust.openssl.dh`.
+
 - FrodoKEM algorithm identifiers now follow
   [draft-ietf-lamps-frodokem-certificates-00](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-00.txt)
   (ISO/IEC 18033-2 KEM arc `1.0.18033.2.2.7`) instead of the former ad-hoc
