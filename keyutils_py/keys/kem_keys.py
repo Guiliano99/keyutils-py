@@ -39,7 +39,8 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mlkem_priv,
     build_native_mlkem_pub,
 )
-from keyutils_py.keys.abstract_pq import PQKEMPrivateKey, PQKEMPublicKey
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
+from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
 from keyutils_py.utils import oqs
 
 VALID_MCELIECE_OPTIONS = {
@@ -206,6 +207,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         if self._seed is None:
             raise ValueError("Private key seed is not available.")
         return self._seed
+
+    def _export_private_key(self) -> bytes:
+        return encode_ml_private_key_choice(self._seed, self._private_key_bytes)
 
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""

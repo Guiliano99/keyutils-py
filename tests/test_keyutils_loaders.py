@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from keyutils_py import (
     generate_key,
+    load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_spki,
     prepare_spki,
@@ -27,6 +28,18 @@ ALGORITHMS = (
     "hss_lms_sha256_m32_h5_lmots_sha256_n32_w8",
     "composite-sig-ml-dsa-44-ed25519",
     "xwing",
+)
+
+ML_ALGORITHMS = (
+    "ml-dsa-44",
+    "ml-dsa-65",
+    "ml-dsa-87",
+    "ml-dsa-44-sha512",
+    "ml-dsa-65-sha512",
+    "ml-dsa-87-sha512",
+    "ml-kem-512",
+    "ml-kem-768",
+    "ml-kem-1024",
 )
 
 
@@ -62,6 +75,55 @@ def _without_public_key(structure, content: bytes) -> rfc5958.OneAsymmetricKey:
     new["privateKeyAlgorithm"]["algorithm"] = structure["privateKeyAlgorithm"]["algorithm"]
     new["privateKey"] = univ.OctetString(content)
     return new
+
+
+class TestPrivateBytesRoundTrip(unittest.TestCase):
+    def _private_key_of_reloadable(self, key) -> bytes:
+        """Load every ``private_bytes`` output of ``key`` again and return the ``privateKey`` octets."""
+        pkcs8 = serialization.PrivateFormat.PKCS8
+        der = key.private_bytes(serialization.Encoding.DER, pkcs8, serialization.NoEncryption())
+        loaded = [load_private_key_from_one_asym_key(der)]
+        with tempfile.TemporaryDirectory() as tmp:
+            for password in (None, "secret"):
+                encryption = (
+                    serialization.NoEncryption()
+                    if password is None
+                    else serialization.BestAvailableEncryption(password.encode())
+                )
+                path = os.path.join(tmp, "key.pem")
+                with open(path, "wb") as file:
+                    file.write(key.private_bytes(serialization.Encoding.PEM, pkcs8, encryption))
+                loaded.append(load_private_key_from_file(path, password=password))
+
+        for other in loaded:
+            self.assertIs(type(other), type(key))
+            self.assertEqual(_spki_der(other.public_key()), _spki_der(key.public_key()))
+        structure, _ = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
+        return structure["privateKey"].asOctets()
+
+    def test_ml_key_with_seed_writes_the_seed_choice(self):
+        """GIVEN ML-DSA and ML-KEM private keys that have a seed.
+        WHEN each is written with private_bytes as DER, PEM and encrypted PEM and loaded again.
+        THEN every load gives the same key and privateKey is the seed [0] alternative.
+        """
+        for alg in ML_ALGORITHMS:
+            with self.subTest(alg=alg):
+                key = generate_key(alg)
+                seed = key.private_numbers()
+                self.assertEqual(self._private_key_of_reloadable(key), bytes([0x80, len(seed)]) + seed)
+
+    def test_ml_key_without_seed_writes_the_expanded_key_choice(self):
+        """GIVEN ML-DSA and ML-KEM private keys that were loaded without a seed.
+        WHEN each is written with private_bytes as DER, PEM and encrypted PEM and loaded again.
+        THEN every load gives the same key and privateKey is the expandedKey alternative.
+        """
+        for alg in ML_ALGORITHMS:
+            with self.subTest(alg=alg):
+                seeded = generate_key(alg)
+                expanded = seeded.private_bytes_raw()
+                key = type(seeded).from_private_bytes(data=expanded, name=seeded.name)
+                content = self._private_key_of_reloadable(key)
+                self.assertEqual(content, encode_to_der(univ.OctetString(expanded)))
 
 
 class TestLoadPrivateKeyFromOneAsymKey(unittest.TestCase):

@@ -21,6 +21,8 @@ from cryptography.hazmat.primitives.asymmetric.x448 import X448PrivateKey, X448P
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 
 from keyutils_py.keys.abstract_pq import (
+    PQKEMPrivateKey,
+    PQKEMPublicKey,
     PQSignaturePrivateKey,
     PQSignaturePublicKey,
 )
@@ -103,4 +105,8 @@ __all__ = [
     "HybridKEMPublicKey",
     "DSAPrivateKey",
     "DSAPublicKey",
+    "PQKEMPrivateKey",
+    "PQKEMPublicKey",
+    "PQSignaturePrivateKey",
+    "PQSignaturePublicKey",
 ]
