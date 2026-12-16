@@ -80,7 +80,7 @@ To add a traditional algorithm, do these in order:
 
   ```python
   from keyutils_py.types import PrivateKey, RSAPrivateKey, DSAPublicKey  # right
-  from keyutils_py.keys.trad_keys import DSAPublicKey                    # wrong: defining module
+  from keyutils_py.keys.trad_keys import DSAPublicKey  # wrong: defining module
   from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey  # wrong: cryptography
   ```
 
