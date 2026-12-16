@@ -94,7 +94,7 @@ from keyutils_py.oids import (
     may_return_oid_to_name,
     sha_alg_name_to_oid,
 )
-from keyutils_py.types import DSAPrivateKey, PrivateKey, PublicKey
+from keyutils_py.types import DHPrivateKey, DSAPrivateKey, PrivateKey, PublicKey
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
@@ -375,7 +375,15 @@ def save_key(
 ) -> None:
     """Write ``key`` to ``path`` as a (optionally encrypted) PEM file."""
     if not isinstance(
-        key, (PQHashStatefulSigPrivateKey, PQSignaturePrivateKey, PQKEMPrivateKey, HybridPrivateKey, DSAPrivateKey)
+        key,
+        (
+            PQHashStatefulSigPrivateKey,
+            PQSignaturePrivateKey,
+            PQKEMPrivateKey,
+            HybridPrivateKey,
+            DHPrivateKey,
+            DSAPrivateKey,
+        ),
     ):
         raise NotImplementedError(f"{type(key).__name__}: {NOT_IMPLEMENTED_HINT}")
 
@@ -392,7 +400,7 @@ def save_key(
             save_type=save_type,
             version=1,
         )
-    elif isinstance(key, (PQHashStatefulSigPrivateKey, DSAPrivateKey)):
+    elif isinstance(key, (PQHashStatefulSigPrivateKey, DHPrivateKey, DSAPrivateKey)):
         del save_type  # ignored
         data = key.private_bytes(
             encoding=serialization.Encoding.PEM,
@@ -634,6 +642,7 @@ def _is_private_key(key: object) -> bool:
         key,
         (
             RSAPrivateKey,
+            DHPrivateKey,
             DSAPrivateKey,
             ec.EllipticCurvePrivateKey,
             ed25519.Ed25519PrivateKey,

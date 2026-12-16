@@ -123,8 +123,9 @@ NOT_IMPLEMENTED_HINT = (
     "PQ stateful-hash (HSS / LMS / XMSS / XMSSMT), hybrid keys "
     "(composite-sig / composite-kem / chempat / xwing). DSA keys are loaded from "
     "files, saved with save_key, generated from an AlgorithmIdentifier and used by "
-    "sign_data and verify_signature, but generate_key does not create them. Other "
-    "traditional keys are not supported here."
+    "sign_data and verify_signature. DH keys are loaded from files, saved with "
+    "save_key, but not generated, neither from an AlgorithmIdentifier nor by "
+    "generate_key. Other traditional keys are not supported here."
 )
 
 _OQS_REQUIRED_PREFIXES = ("falcon-", "mceliece-", "frodokem-")

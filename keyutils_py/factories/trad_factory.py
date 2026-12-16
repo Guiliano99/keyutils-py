@@ -12,13 +12,21 @@
 from dataclasses import dataclass
 from typing import ClassVar, Dict, List, Optional, Tuple, Type
 
-from cryptography.hazmat.primitives.asymmetric import dh, ec, ed448, ed25519, rsa, x448, x25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x448, x25519
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280, rfc5480, rfc5958
+from pyasn1_alt_modules import rfc3279, rfc5280, rfc5480, rfc5958
 
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
-from keyutils_py.oids import DSA_OID_2_NAME, get_curve_instance
-from keyutils_py.types import DSAPrivateKey, DSAPublicKey, PrivateKey, PublicKey, TradPrivateKey
+from keyutils_py.oids import DSA_OID_2_NAME, dh_key_agreement, get_curve_instance
+from keyutils_py.types import (
+    DHPrivateKey,
+    DHPublicKey,
+    DSAPrivateKey,
+    DSAPublicKey,
+    PrivateKey,
+    PublicKey,
+    TradPrivateKey,
+)
 from keyutils_py.utils import encode_to_der
 
 
@@ -31,40 +39,45 @@ class _TradAlgorithm:
     :param private_key_class: Private key class, with a ``load(der)`` classmethod.
     :param signature_oids: Signature algorithm OIDs that identify a key of this algorithm when generating by
         ``AlgorithmIdentifier``.
+    :param from_alg_id: Whether a key is generated from an ``AlgorithmIdentifier`` of this algorithm.
     """
 
     name: str
     public_key_class: Type
     private_key_class: Type
     signature_oids: Tuple[univ.ObjectIdentifier, ...] = ()
+    from_alg_id: bool = True
 
 
 class TradKeyFactory(AbstractKeyFactory):
     """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys.
 
-    Keys of the algorithms in ``_TRAD_ALGORITHMS`` (only DSA so far) are the ``keyutils_py`` wrapper classes and
+    Keys of the algorithms in ``_TRAD_ALGORITHMS`` (DSA and DH) are the ``keyutils_py`` wrapper classes and
     load through this factory; the other traditional keys are not loaded here.
     """
 
-    # Public key algorithm OID -> the algorithm it names; one entry per wrapped algorithm.
+    # Public key algorithm OID -> the algorithm it names; DH has two (X9.42 and PKCS #3).
     _TRAD_ALGORITHMS: ClassVar[Dict[univ.ObjectIdentifier, _TradAlgorithm]] = {
         rfc5480.id_dsa: _TradAlgorithm("dsa", DSAPublicKey, DSAPrivateKey, tuple(DSA_OID_2_NAME)),
+        rfc3279.dhpublicnumber: _TradAlgorithm("dh", DHPublicKey, DHPrivateKey, from_alg_id=False),
+        dh_key_agreement: _TradAlgorithm("dh", DHPublicKey, DHPrivateKey, from_alg_id=False),
     }
 
     @staticmethod
     def is_trad_oid(oid: univ.ObjectIdentifier) -> bool:
-        """Return ``True`` for key OIDs this factory loads, currently only ``id-dsa``."""
+        """Return ``True`` for key OIDs this factory loads, ``id-dsa`` and the two DH OIDs."""
         return oid in TradKeyFactory._TRAD_ALGORITHMS
 
     @staticmethod
     def trad_algorithm_name(oid: univ.ObjectIdentifier) -> Optional[str]:
-        """Return the name of the wrapped algorithm that ``oid`` identifies, or ``None``.
+        """Return the name of the wrapped algorithm to generate for ``oid``, or ``None``.
 
         ``oid`` is either the public key algorithm OID or one of the algorithm's signature OIDs; the name can be
-        passed to :meth:`generate_trad_key`.
+        passed to :meth:`generate_trad_key`. DH keys are not generated from an ``AlgorithmIdentifier``, so the
+        DH OIDs give ``None``.
         """
         for key_oid, algorithm in TradKeyFactory._TRAD_ALGORITHMS.items():
-            if oid == key_oid or oid in algorithm.signature_oids:
+            if algorithm.from_alg_id and (oid == key_oid or oid in algorithm.signature_oids):
                 return algorithm.name
         return None
 
@@ -90,10 +103,10 @@ class TradKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def load_public_key_from_spki(spki: rfc5280.SubjectPublicKeyInfo) -> PublicKey:
-        """Load a DSA public key from a ``SubjectPublicKeyInfo``.
+        """Load a DSA or DH public key from a ``SubjectPublicKeyInfo``.
 
         :param spki: The ``SubjectPublicKeyInfo`` to decode.
-        :raises InvalidKeyData: If the DSA key is malformed or inconsistent.
+        :raises InvalidKeyData: If the key is malformed or inconsistent.
         :raises NotImplementedError: For any other algorithm; RSA, EC, EdDSA, X25519 and X448 keys are not
             loaded here, use ``cryptography`` directly.
         """
@@ -104,7 +117,7 @@ class TradKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def validate_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> None:
-        """Check that ``alg_id`` names an algorithm that loads through this factory (DSA).
+        """Check that ``alg_id`` names an algorithm that loads through this factory (DSA or DH).
 
         :param alg_id: Algorithm identifier to validate.
         :raises NotImplementedError: For any other algorithm.
@@ -116,7 +129,7 @@ class TradKeyFactory(AbstractKeyFactory):
         if not TradKeyFactory.is_trad_oid(oid):
             raise NotImplementedError(
                 f"Loading keys of the algorithm {oid} is not implemented in this package: "
-                "only DSA keys are loaded, not RSA, EC, EdDSA, X25519, X448 or DH keys. "
+                "only DSA and DH keys are loaded, not RSA, EC, EdDSA, X25519 or X448 keys. "
                 "Use the cryptography library directly."
             )
 
@@ -163,23 +176,12 @@ class TradKeyFactory(AbstractKeyFactory):
         g: int = 2,
         secret_scalar: Optional[int] = None,
         length: int = 2048,
-    ) -> dh.DHPrivateKey:
-        """Generate a Diffie-Hellman private key."""
-        if p is None:
-            parameters = dh.generate_parameters(generator=g, key_size=length)
-        else:
-            parameters = dh.DHParameterNumbers(p, g).parameters()
+    ) -> DHPrivateKey:
+        """Generate a Diffie-Hellman private key.
 
-        if secret_scalar is not None:
-            if p is None:
-                raise ValueError("`p` must be provided when using `secret_scalar`.")
-            public_number = pow(g, secret_scalar, p)
-            return dh.DHPrivateNumbers(
-                x=secret_scalar,
-                public_numbers=dh.DHPublicNumbers(public_number, parameters.parameter_numbers()),
-            ).private_key()
-
-        return parameters.generate_private_key()
+        Without ``p``, ``length`` selects the RFC 7919 group of that size (``g`` must be 2).
+        """
+        return DHPrivateKey.generate(key_size=length, p=p, g=g, secret_scalar=secret_scalar)
 
     @staticmethod
     def generate_trad_key(algorithm: str = "rsa", **params) -> TradPrivateKey:

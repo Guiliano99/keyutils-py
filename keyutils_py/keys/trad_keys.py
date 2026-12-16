@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # pylint: disable=redefined-builtin  # ``format`` is cryptography's parameter name
 
-"""Traditional signature keys that ``cryptography`` no longer provides.
+"""Traditional keys that ``cryptography`` no longer provides: DSA and finite-field DH.
+
+DSA
+---
 
 ``cryptography`` deprecated DSA and announced its removal; ``docs/adr/0004-dsa-backed-by-pycryptodome.md``
 records why this package keeps DSA by wrapping pycryptodome (also a dependency
@@ -23,12 +26,27 @@ dispatches on ``dsa.DSAPrivateKey`` / ``dsa.DSAPublicKey`` can dispatch on
 Hash algorithms are named by string (``"sha256"``) like everywhere else in the
 package; a ``cryptography`` :class:`~cryptography.hazmat.primitives.hashes.HashAlgorithm`
 instance is also accepted so callers written against the old class keep working.
+
+Finite-field Diffie-Hellman
+---------------------------
+
+``cryptography`` 50 deprecated FFDH (its ``dh`` types and loading FFDH keys), and
+pycryptodome has no FFDH key class, so the keys are plain integers here: ``p``,
+``g``, the optional subgroup order ``q``, the private value ``x`` and the public
+value ``y = g^x mod p``. SubjectPublicKeyInfo and PKCS #8 are coded with pyasn1:
+``dhpublicnumber`` (RFC 3279 Section 2.3.3) when ``q`` is known, PKCS #3
+``dhKeyAgreement`` otherwise, as OpenSSL writes DHX and DH keys. The
+serialisation methods take ``cryptography``'s ``Encoding`` / ``PrivateFormat`` /
+``PublicFormat`` enums, which are not deprecated. See
+``docs/adr/0007-ffdh-keys-without-cryptography.md`` for what is checked.
 """
 
 from __future__ import annotations
 
 import base64
-from typing import Any, Union
+import secrets
+import textwrap
+from typing import Any, Optional, Tuple, Union
 
 from Crypto.Hash import SHA1, SHA224, SHA256, SHA384, SHA512
 from Crypto.PublicKey import DSA
@@ -44,14 +62,19 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 from pyasn1.error import PyAsn1Error
-from pyasn1.type import univ
+from pyasn1.type import namedtype, univ
 from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958
 
+from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
-from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8, encrypt_private_key_pkcs8_pem
-from keyutils_py.utils import try_decode_pyasn1
+from keyutils_py.keys.key_pyasn1_utils import (
+    decrypt_private_key_pkcs8,
+    encrypt_private_key_pkcs8,
+    encrypt_private_key_pkcs8_pem,
+)
+from keyutils_py.oids import dh_key_agreement
 
-__all__ = ["DSAPrivateKey", "DSAPublicKey"]
+__all__ = ["DHPrivateKey", "DHPublicKey", "DSAPrivateKey", "DSAPublicKey"]
 
 HashAlg = Union[str, hashes.HashAlgorithm]
 
@@ -426,3 +449,435 @@ class DSAPrivateKey:
                 )
             return _pem_with_newline(self._key.export_key(format="PEM", pkcs8=pkcs8))
         raise ValueError(f"Unsupported encoding: {encoding}")
+
+
+# Largest modulus accepted, checked before any arithmetic (the largest RFC 7919 group).
+_MAX_P_BITS = 8192
+
+
+# ponytail: PKCS #3 DHParameter defined here, pyasn1-alt-modules has no PKCS #3 module; use its class if one appears.
+class DHParameter(univ.Sequence):
+    """PKCS #3 ``DHParameter``: prime, base and the optional private value length."""
+
+    componentType = namedtype.NamedTypes(
+        namedtype.NamedType("prime", univ.Integer()),
+        namedtype.NamedType("base", univ.Integer()),
+        namedtype.OptionalNamedType("privateValueLength", univ.Integer()),
+    )
+
+
+# Smallest explicit modulus generate() accepts, the floor of cryptography's DH parameters.
+_MIN_EXPLICIT_P_BITS = 512
+
+# RFC 7919 Appendix A: the ffdhe groups by bit length; g = 2 and q = (p - 1) // 2 for each.
+_RFC7919_PRIMES = {
+    2048: int(
+        "FFFFFFFFFFFFFFFFADF85458A2BB4A9AAFDC5620273D3CF1D8B9C583CE2D3695A9E13641146433FBCC939DCE249B3EF9"
+        "7D2FE363630C75D8F681B202AEC4617AD3DF1ED5D5FD65612433F51F5F066ED0856365553DED1AF3B557135E7F57C935"
+        "984F0C70E0E68B77E2A689DAF3EFE8721DF158A136ADE73530ACCA4F483A797ABC0AB182B324FB61D108A94BB2C8E3FB"
+        "B96ADAB760D7F4681D4F42A3DE394DF4AE56EDE76372BB190B07A7C8EE0A6D709E02FCE1CDF7E2ECC03404CD28342F61"
+        "9172FE9CE98583FF8E4F1232EEF28183C3FE3B1B4C6FAD733BB5FCBC2EC22005C58EF1837D1683B2C6F34A26C1B2EFFA"
+        "886B423861285C97FFFFFFFFFFFFFFFF",
+        16,
+    ),
+    3072: int(
+        "FFFFFFFFFFFFFFFFADF85458A2BB4A9AAFDC5620273D3CF1D8B9C583CE2D3695A9E13641146433FBCC939DCE249B3EF9"
+        "7D2FE363630C75D8F681B202AEC4617AD3DF1ED5D5FD65612433F51F5F066ED0856365553DED1AF3B557135E7F57C935"
+        "984F0C70E0E68B77E2A689DAF3EFE8721DF158A136ADE73530ACCA4F483A797ABC0AB182B324FB61D108A94BB2C8E3FB"
+        "B96ADAB760D7F4681D4F42A3DE394DF4AE56EDE76372BB190B07A7C8EE0A6D709E02FCE1CDF7E2ECC03404CD28342F61"
+        "9172FE9CE98583FF8E4F1232EEF28183C3FE3B1B4C6FAD733BB5FCBC2EC22005C58EF1837D1683B2C6F34A26C1B2EFFA"
+        "886B4238611FCFDCDE355B3B6519035BBC34F4DEF99C023861B46FC9D6E6C9077AD91D2691F7F7EE598CB0FAC186D91C"
+        "AEFE130985139270B4130C93BC437944F4FD4452E2D74DD364F2E21E71F54BFF5CAE82AB9C9DF69EE86D2BC522363A0D"
+        "ABC521979B0DEADA1DBF9A42D5C4484E0ABCD06BFA53DDEF3C1B20EE3FD59D7C25E41D2B66C62E37FFFFFFFFFFFFFFFF",
+        16,
+    ),
+    4096: int(
+        "FFFFFFFFFFFFFFFFADF85458A2BB4A9AAFDC5620273D3CF1D8B9C583CE2D3695A9E13641146433FBCC939DCE249B3EF9"
+        "7D2FE363630C75D8F681B202AEC4617AD3DF1ED5D5FD65612433F51F5F066ED0856365553DED1AF3B557135E7F57C935"
+        "984F0C70E0E68B77E2A689DAF3EFE8721DF158A136ADE73530ACCA4F483A797ABC0AB182B324FB61D108A94BB2C8E3FB"
+        "B96ADAB760D7F4681D4F42A3DE394DF4AE56EDE76372BB190B07A7C8EE0A6D709E02FCE1CDF7E2ECC03404CD28342F61"
+        "9172FE9CE98583FF8E4F1232EEF28183C3FE3B1B4C6FAD733BB5FCBC2EC22005C58EF1837D1683B2C6F34A26C1B2EFFA"
+        "886B4238611FCFDCDE355B3B6519035BBC34F4DEF99C023861B46FC9D6E6C9077AD91D2691F7F7EE598CB0FAC186D91C"
+        "AEFE130985139270B4130C93BC437944F4FD4452E2D74DD364F2E21E71F54BFF5CAE82AB9C9DF69EE86D2BC522363A0D"
+        "ABC521979B0DEADA1DBF9A42D5C4484E0ABCD06BFA53DDEF3C1B20EE3FD59D7C25E41D2B669E1EF16E6F52C3164DF4FB"
+        "7930E9E4E58857B6AC7D5F42D69F6D187763CF1D5503400487F55BA57E31CC7A7135C886EFB4318AED6A1E012D9E6832"
+        "A907600A918130C46DC778F971AD0038092999A333CB8B7A1A1DB93D7140003C2A4ECEA9F98D0ACC0A8291CDCEC97DCF"
+        "8EC9B55A7F88A46B4DB5A851F44182E1C68A007E5E655F6AFFFFFFFFFFFFFFFF",
+        16,
+    ),
+    6144: int(
+        "FFFFFFFFFFFFFFFFADF85458A2BB4A9AAFDC5620273D3CF1D8B9C583CE2D3695A9E13641146433FBCC939DCE249B3EF9"
+        "7D2FE363630C75D8F681B202AEC4617AD3DF1ED5D5FD65612433F51F5F066ED0856365553DED1AF3B557135E7F57C935"
+        "984F0C70E0E68B77E2A689DAF3EFE8721DF158A136ADE73530ACCA4F483A797ABC0AB182B324FB61D108A94BB2C8E3FB"
+        "B96ADAB760D7F4681D4F42A3DE394DF4AE56EDE76372BB190B07A7C8EE0A6D709E02FCE1CDF7E2ECC03404CD28342F61"
+        "9172FE9CE98583FF8E4F1232EEF28183C3FE3B1B4C6FAD733BB5FCBC2EC22005C58EF1837D1683B2C6F34A26C1B2EFFA"
+        "886B4238611FCFDCDE355B3B6519035BBC34F4DEF99C023861B46FC9D6E6C9077AD91D2691F7F7EE598CB0FAC186D91C"
+        "AEFE130985139270B4130C93BC437944F4FD4452E2D74DD364F2E21E71F54BFF5CAE82AB9C9DF69EE86D2BC522363A0D"
+        "ABC521979B0DEADA1DBF9A42D5C4484E0ABCD06BFA53DDEF3C1B20EE3FD59D7C25E41D2B669E1EF16E6F52C3164DF4FB"
+        "7930E9E4E58857B6AC7D5F42D69F6D187763CF1D5503400487F55BA57E31CC7A7135C886EFB4318AED6A1E012D9E6832"
+        "A907600A918130C46DC778F971AD0038092999A333CB8B7A1A1DB93D7140003C2A4ECEA9F98D0ACC0A8291CDCEC97DCF"
+        "8EC9B55A7F88A46B4DB5A851F44182E1C68A007E5E0DD9020BFD64B645036C7A4E677D2C38532A3A23BA4442CAF53EA6"
+        "3BB454329B7624C8917BDD64B1C0FD4CB38E8C334C701C3ACDAD0657FCCFEC719B1F5C3E4E46041F388147FB4CFDB477"
+        "A52471F7A9A96910B855322EDB6340D8A00EF092350511E30ABEC1FFF9E3A26E7FB29F8C183023C3587E38DA0077D9B4"
+        "763E4E4B94B2BBC194C6651E77CAF992EEAAC0232A281BF6B3A739C1226116820AE8DB5847A67CBEF9C9091B462D538C"
+        "D72B03746AE77F5E62292C311562A846505DC82DB854338AE49F5235C95B91178CCF2DD5CACEF403EC9D1810C6272B04"
+        "5B3B71F9DC6B80D63FDD4A8E9ADB1E6962A69526D43161C1A41D570D7938DAD4A40E329CD0E40E65FFFFFFFFFFFFFFFF",
+        16,
+    ),
+    8192: int(
+        "FFFFFFFFFFFFFFFFADF85458A2BB4A9AAFDC5620273D3CF1D8B9C583CE2D3695A9E13641146433FBCC939DCE249B3EF9"
+        "7D2FE363630C75D8F681B202AEC4617AD3DF1ED5D5FD65612433F51F5F066ED0856365553DED1AF3B557135E7F57C935"
+        "984F0C70E0E68B77E2A689DAF3EFE8721DF158A136ADE73530ACCA4F483A797ABC0AB182B324FB61D108A94BB2C8E3FB"
+        "B96ADAB760D7F4681D4F42A3DE394DF4AE56EDE76372BB190B07A7C8EE0A6D709E02FCE1CDF7E2ECC03404CD28342F61"
+        "9172FE9CE98583FF8E4F1232EEF28183C3FE3B1B4C6FAD733BB5FCBC2EC22005C58EF1837D1683B2C6F34A26C1B2EFFA"
+        "886B4238611FCFDCDE355B3B6519035BBC34F4DEF99C023861B46FC9D6E6C9077AD91D2691F7F7EE598CB0FAC186D91C"
+        "AEFE130985139270B4130C93BC437944F4FD4452E2D74DD364F2E21E71F54BFF5CAE82AB9C9DF69EE86D2BC522363A0D"
+        "ABC521979B0DEADA1DBF9A42D5C4484E0ABCD06BFA53DDEF3C1B20EE3FD59D7C25E41D2B669E1EF16E6F52C3164DF4FB"
+        "7930E9E4E58857B6AC7D5F42D69F6D187763CF1D5503400487F55BA57E31CC7A7135C886EFB4318AED6A1E012D9E6832"
+        "A907600A918130C46DC778F971AD0038092999A333CB8B7A1A1DB93D7140003C2A4ECEA9F98D0ACC0A8291CDCEC97DCF"
+        "8EC9B55A7F88A46B4DB5A851F44182E1C68A007E5E0DD9020BFD64B645036C7A4E677D2C38532A3A23BA4442CAF53EA6"
+        "3BB454329B7624C8917BDD64B1C0FD4CB38E8C334C701C3ACDAD0657FCCFEC719B1F5C3E4E46041F388147FB4CFDB477"
+        "A52471F7A9A96910B855322EDB6340D8A00EF092350511E30ABEC1FFF9E3A26E7FB29F8C183023C3587E38DA0077D9B4"
+        "763E4E4B94B2BBC194C6651E77CAF992EEAAC0232A281BF6B3A739C1226116820AE8DB5847A67CBEF9C9091B462D538C"
+        "D72B03746AE77F5E62292C311562A846505DC82DB854338AE49F5235C95B91178CCF2DD5CACEF403EC9D1810C6272B04"
+        "5B3B71F9DC6B80D63FDD4A8E9ADB1E6962A69526D43161C1A41D570D7938DAD4A40E329CCFF46AAA36AD004CF600C838"
+        "1E425A31D951AE64FDB23FCEC9509D43687FEB69EDD1CC5E0B8CC3BDF64B10EF86B63142A3AB8829555B2F747C932665"
+        "CB2C0F1CC01BD70229388839D2AF05E454504AC78B7582822846C0BA35C35F5C59160CC046FD8251541FC68C9C86B022"
+        "BB7099876A460E7451A8A93109703FEE1C217E6C3826E52C51AA691E0E423CFC99E9E31650C1217B624816CDAD9A95F9"
+        "D5B8019488D9C0A0A1FE3075A577E23183F81D4A3F2FA4571EFC8CE0BA8A4FE8B6855DFE72B0A66EDED2FBABFBE58A30"
+        "FAFABE1C5D71A87E2F741EF8C1FE86FEA6BBFDE530677F0D97D11D49F7A8443D0822E506A9F4614E011E2A94838FF88C"
+        "D68C8BB7C5C6424CFFFFFFFFFFFFFFFF",
+        16,
+    ),
+}
+
+
+def _check_domain(p: int, g: int, q: Optional[int]) -> None:
+    """Refuse an oversized ``p`` first, then out-of-range ``g`` and ``q``.
+
+    ponytail: p and q are not tested for primality, and p has no minimum size.
+    """
+    if p.bit_length() > _MAX_P_BITS:
+        raise InvalidKeyData(f"DH modulus p has {p.bit_length()} bits; at most {_MAX_P_BITS} are accepted.")
+    if p % 2 == 0:
+        raise InvalidKeyData("DH modulus p must be odd.")
+    if not 1 < g < p - 1:
+        raise InvalidKeyData("DH generator g must satisfy 1 < g < p - 1.")
+    if q is not None and (not 1 < q <= (p - 1) // 2 or (p - 1) % q):
+        raise InvalidKeyData("DH subgroup order q must divide p - 1 and satisfy 1 < q <= (p - 1) / 2.")
+
+
+def _require_bytes(data: object) -> None:
+    """Raise InvalidKeyData unless ``data`` is ``bytes``."""
+    if not isinstance(data, bytes):
+        raise InvalidKeyData(f"DH key data must be bytes, not {type(data).__name__}.")
+
+
+def _pem(label: str, der: bytes) -> bytes:
+    """Armour ``der`` as PEM with 64-character lines, as OpenSSL writes it."""
+    body = "\n".join(textwrap.wrap(base64.b64encode(der).decode("ascii"), 64))
+    return f"-----BEGIN {label}-----\n{body}\n-----END {label}-----\n".encode("ascii")
+
+
+def _decode_int(data: bytes, spec: univ.Integer) -> int:
+    """Decode a DER INTEGER of type ``spec`` with nothing after it."""
+    value, rest = try_decode_pyasn1(data, spec)
+    if rest:
+        raise InvalidKeyData("Trailing data after the DH INTEGER.")
+    return int(value)
+
+
+def _alg_id(p: int, g: int, q: Optional[int]) -> rfc5280.AlgorithmIdentifier:
+    """Return ``dhpublicnumber`` with DomainParameters if ``q`` is known, else ``dhKeyAgreement``."""
+    alg_id = rfc5280.AlgorithmIdentifier()
+    if q is None:
+        params = DHParameter()
+        params["prime"] = p
+        params["base"] = g
+        alg_id["algorithm"] = dh_key_agreement
+    else:
+        params = rfc3279.DomainParameters()
+        params["p"] = p
+        params["g"] = g
+        params["q"] = q
+        alg_id["algorithm"] = rfc3279.dhpublicnumber
+    alg_id["parameters"] = univ.Any(encode_to_der(params))
+    return alg_id
+
+
+def _parse_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Tuple[int, int, Optional[int]]:
+    """Return ``(p, g, q)`` of a DH AlgorithmIdentifier; ``q`` is None for PKCS #3.
+
+    ponytail: j, validationParms and privateValueLength are read but not used.
+    """
+    oid = alg_id["algorithm"]
+    if not alg_id["parameters"].isValue:
+        raise InvalidKeyData("DH AlgorithmIdentifier without parameters.")
+    if oid == rfc3279.dhpublicnumber:
+        params, _ = try_decode_pyasn1(alg_id["parameters"], rfc3279.DomainParameters())  # Any holds one TLV: no rest
+        return int(params["p"]), int(params["g"]), int(params["q"])
+    if oid == dh_key_agreement:
+        params, _ = try_decode_pyasn1(alg_id["parameters"], DHParameter())  # Any holds one TLV: no rest
+        return int(params["prime"]), int(params["base"]), None
+    raise InvalidKeyData(f"Not a DH key algorithm: {oid}.")
+
+
+class DHPublicKey:
+    """Finite-field DH public key: ``p``, ``g``, optional ``q`` and ``y``.
+
+    The subgroup check ``y^q mod p == 1`` only holds against a ``q`` that is trusted: a key read from
+    untrusted data carries its own ``q``, which can be forged. Key-agreement code must compare ``(p, g, q)``
+    with its own domain parameters before it uses ``y``.
+    """
+
+    def __init__(self, p: int, g: int, y: int, q: Optional[int] = None) -> None:
+        """Check and hold the public numbers.
+
+        :raises InvalidKeyData: If ``p`` has more than 8192 bits, a value is out of
+            range, or ``q`` is known and ``g^q mod p != 1`` or ``y^q mod p != 1``.
+        """
+        _check_domain(p, g, q)
+        if q is not None and pow(g, q, p) != 1:
+            raise InvalidKeyData("DH generator g does not have order q.")
+        if not 1 < y < p - 1:
+            raise InvalidKeyData("DH public value y must satisfy 1 < y < p - 1.")
+        if q is not None and pow(y, q, p) != 1:
+            raise InvalidKeyData("DH public value y is not in the subgroup of order q.")
+        self._p, self._g, self._q, self._y = p, g, q, y
+
+    @classmethod
+    def load(cls, data: bytes) -> DHPublicKey:
+        """Load a PEM or DER SubjectPublicKeyInfo (``dhpublicnumber`` or ``dhKeyAgreement``).
+
+        ``q`` comes from the data and is not trusted: compare ``(p, g, q)`` with the expected domain parameters.
+
+        :raises InvalidKeyData: For malformed input, input that is not ``bytes``, or another key type.
+        """
+        _require_bytes(data)
+        # ponytail: pyasn1 also accepts non-minimal (BER) encodings, as every loader in this package does.
+        try:
+            spki, rest = try_decode_pyasn1(_to_der(data, "PUBLIC KEY"), rfc5280.SubjectPublicKeyInfo())
+            if rest:
+                raise InvalidKeyData("Trailing data after SubjectPublicKeyInfo.")
+            p, g, q = _parse_alg_id(spki["algorithm"])
+            y = _decode_int(spki["subjectPublicKey"].asOctets(), rfc3279.DHPublicKey())
+        except (ValueError, OverflowError, BadAsn1Data, PyAsn1Error) as err:
+            raise InvalidKeyData(f"Malformed DH public key: {err}") from err
+        return cls(p, g, y, q)
+
+    @property
+    def key_size(self) -> int:
+        """Bit length of ``p``."""
+        return self._p.bit_length()
+
+    @property
+    def p(self) -> int:
+        """Prime modulus."""
+        return self._p
+
+    @property
+    def g(self) -> int:
+        """Generator."""
+        return self._g
+
+    @property
+    def q(self) -> Optional[int]:
+        """Subgroup order, or None for a PKCS #3 key."""
+        return self._q
+
+    @property
+    def y(self) -> int:
+        """Public value ``g^x mod p``."""
+        return self._y
+
+    def public_bytes(
+        self,
+        encoding: Encoding = Encoding.PEM,
+        format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
+    ) -> bytes:
+        """Serialise as SubjectPublicKeyInfo (DER or PEM).
+
+        :raises ValueError: For another format or encoding.
+        """
+        if format != PublicFormat.SubjectPublicKeyInfo:
+            raise ValueError(f"Unsupported format for a DH public key: {format}")
+        spki = rfc5280.SubjectPublicKeyInfo()
+        spki["algorithm"] = _alg_id(self._p, self._g, self._q)
+        spki["subjectPublicKey"] = univ.BitString.fromOctetString(encode_to_der(rfc3279.DHPublicKey(self._y)))
+        der = encode_to_der(spki)
+        if encoding == Encoding.DER:
+            return der
+        if encoding == Encoding.PEM:
+            return _pem("PUBLIC KEY", der)
+        raise ValueError(f"Unsupported encoding: {encoding}")
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is a DH public key with the same p, g, q and y."""
+        if not isinstance(other, DHPublicKey):
+            return NotImplemented
+        return (self.p, self.g, self.q, self.y) == (other.p, other.g, other.q, other.y)
+
+    def __hash__(self) -> int:
+        """Hash on p, g, q and y."""
+        return hash((self.p, self.g, self.q, self.y))
+
+
+class DHPrivateKey:
+    """Finite-field DH private key: ``p``, ``g``, optional ``q``, ``x`` and ``y = g^x mod p``."""
+
+    def __init__(self, p: int, g: int, x: int, q: Optional[int] = None, y: Optional[int] = None) -> None:
+        """Check the numbers and derive the public key.
+
+        :param y: The public value if the encoding carries one; it must equal ``g^x mod p``.
+        :raises InvalidKeyData: If ``p`` has more than 8192 bits, a value is out of range,
+            or ``q`` is known and ``g^q mod p != 1``.
+        """
+        _check_domain(p, g, q)
+        if not 0 < x < p - 1 or (q is not None and x >= q):
+            raise InvalidKeyData("DH private value x is out of range.")
+        public_y = pow(g, x, p)
+        if y is not None and y != public_y:
+            raise InvalidKeyData("DH public value does not match the private value.")
+        self._x = x
+        self._public_key = DHPublicKey(p, g, public_y, q)
+
+    @classmethod
+    def generate(
+        cls, key_size: int = 2048, p: Optional[int] = None, g: int = 2, secret_scalar: Optional[int] = None
+    ) -> DHPrivateKey:
+        """Generate a key from explicit ``p`` and ``g``, or from the RFC 7919 group of ``key_size`` bits.
+
+        ponytail: the exponent is drawn over the full range, RFC 7919 Section 5.2 allows shorter ones.
+
+        :param key_size: 2048, 3072, 4096, 6144 or 8192; only used without ``p``.
+        :param secret_scalar: The private value to use; requires ``p``.
+        :raises ValueError: For ``secret_scalar`` without ``p``, an explicit ``p`` below 512 bits, or a size or
+            ``g`` that no RFC 7919 group has.
+        :raises InvalidKeyData: If the numbers are out of range.
+        """
+        q: Optional[int] = None
+        if p is None:
+            if secret_scalar is not None:
+                raise ValueError("`p` must be provided when using `secret_scalar`.")
+            if key_size not in _RFC7919_PRIMES or g != 2:
+                raise ValueError(
+                    "Without p, key_size must be 2048, 3072, 4096, 6144 or 8192 and g must be 2 (RFC 7919)."
+                )
+            p = _RFC7919_PRIMES[key_size]
+            q = (p - 1) // 2
+        elif p.bit_length() < _MIN_EXPLICIT_P_BITS:
+            raise ValueError(f"An explicit p must have at least {_MIN_EXPLICIT_P_BITS} bits.")
+        # ponytail: the primality of an explicit p is not checked, as for a loaded key.
+        _check_domain(p, g, q)  # refuses an oversized p before randbelow draws a number of its size
+        if secret_scalar is not None:
+            x = secret_scalar
+        elif q is not None:
+            x = 1 + secrets.randbelow(q - 1)  # 1 <= x <= q - 1
+        else:
+            x = 2 + secrets.randbelow(p - 3)  # 2 <= x <= p - 2
+        return cls(p, g, x, q=q)
+
+    @classmethod
+    def load(cls, data: bytes, password: str | bytes | None = None) -> DHPrivateKey:
+        """Load a PEM or DER PKCS #8 key; with ``password``, an encrypted one (PBES2).
+
+        Without ``password`` the PEM label must be ``PRIVATE KEY``, with it ``ENCRYPTED PRIVATE KEY``, so an
+        encrypted file needs its password and a password with a plain file is an error. ``p``, ``g`` and ``q``
+        come from the data: compare them with the expected domain parameters.
+
+        :raises InvalidKeyData: For malformed input, ``data`` that is not ``bytes``, a password that is
+            neither ``str`` nor ``bytes``, another key type or a wrong password.
+        """
+        _require_bytes(data)
+        if password is not None and not isinstance(password, (str, bytes)):
+            raise InvalidKeyData(f"The password must be str or bytes, not {type(password).__name__}.")
+        try:
+            if password is None:
+                der = _to_der(data, "PRIVATE KEY")
+            else:
+                der = decrypt_private_key_pkcs8(_to_der(data, "ENCRYPTED PRIVATE KEY"), password)
+            one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
+            if rest:
+                raise InvalidKeyData("Trailing data after OneAsymmetricKey.")
+            version = int(one_asym_key["version"])
+            has_public = one_asym_key["publicKey"].isValue
+            if version not in (0, 1) or (has_public and version == 0):
+                raise InvalidKeyData(f"Unsupported PKCS #8 version {version} for this content.")
+            p, g, q = _parse_alg_id(one_asym_key["privateKeyAlgorithm"])
+            x = _decode_int(one_asym_key["privateKey"].asOctets(), univ.Integer())
+            y = _decode_int(one_asym_key["publicKey"].asOctets(), rfc3279.DHPublicKey()) if has_public else None
+        except (ValueError, OverflowError, BadAsn1Data, PyAsn1Error) as err:
+            raise InvalidKeyData(f"Malformed DH private key: {err}") from err
+        return cls(p, g, x, q, y)
+
+    @property
+    def key_size(self) -> int:
+        """Bit length of ``p``."""
+        return self._public_key.key_size
+
+    @property
+    def p(self) -> int:
+        """Prime modulus."""
+        return self._public_key.p
+
+    @property
+    def g(self) -> int:
+        """Generator."""
+        return self._public_key.g
+
+    @property
+    def q(self) -> Optional[int]:
+        """Subgroup order, or None for a PKCS #3 key."""
+        return self._public_key.q
+
+    @property
+    def x(self) -> int:
+        """Private value."""
+        return self._x
+
+    @property
+    def y(self) -> int:
+        """Public value ``g^x mod p``."""
+        return self._public_key.y
+
+    def public_key(self) -> DHPublicKey:
+        """Return the matching public key."""
+        return self._public_key
+
+    def private_bytes(
+        self,
+        encoding: Encoding = Encoding.PEM,
+        format: PrivateFormat = PrivateFormat.PKCS8,
+        encryption_algorithm: KeySerializationEncryption = NoEncryption(),
+    ) -> bytes:
+        """Serialise as PKCS #8 version 0 (DER or PEM), encrypted with the package's PBES2 writer if asked.
+
+        :raises ValueError: For another format, encoding or encryption object; never writes plaintext then.
+        """
+        if format != PrivateFormat.PKCS8:
+            raise ValueError(f"Unsupported format for a DH private key: {format}")
+        # Fail closed: an unknown encryption type must never fall through to plaintext output.
+        if not isinstance(encryption_algorithm, (NoEncryption, BestAvailableEncryption)):
+            raise ValueError(f"Unsupported encryption for a DH private key: {encryption_algorithm!r}")
+        if encoding not in (Encoding.DER, Encoding.PEM):
+            raise ValueError(f"Unsupported encoding: {encoding}")
+        one_asym_key = rfc5958.OneAsymmetricKey()
+        one_asym_key["version"] = 0
+        one_asym_key["privateKeyAlgorithm"] = _alg_id(self.p, self.g, self.q)
+        one_asym_key["privateKey"] = encode_to_der(univ.Integer(self._x))
+        der = encode_to_der(one_asym_key)
+        if isinstance(encryption_algorithm, BestAvailableEncryption):
+            if encoding == Encoding.PEM:
+                return encrypt_private_key_pkcs8_pem(der, encryption_algorithm.password)
+            return encrypt_private_key_pkcs8(der, encryption_algorithm.password)
+        return der if encoding == Encoding.DER else _pem("PRIVATE KEY", der)
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is a DH private key with the same p, g, q and x."""
+        if not isinstance(other, DHPrivateKey):
+            return NotImplemented
+        return (self.p, self.g, self.q, self.x) == (other.p, other.g, other.q, other.x)
+
+    def __hash__(self) -> int:
+        """Hash the public key, so that the private value never enters the hash."""
+        return hash(self._public_key)

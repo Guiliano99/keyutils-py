@@ -7,10 +7,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
+  `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
+  `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
 - Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
-  post-quantum, stateful-hash, hybrid and DSA keys that the file loaders support; other keys raise `NotImplementedError`.
+  post-quantum, stateful-hash, hybrid, DSA and DH keys that the file loaders support; other keys raise `NotImplementedError`.
   `load_public_key_from_file` now uses `load_public_key_from_spki`.
 - DSA wrapper classes `DSAPrivateKey` and `DSAPublicKey` in
   `keyutils_py/keys/trad_keys.py`, backed by `pycryptodome`. They replace the
@@ -63,6 +66,24 @@ SPDX-License-Identifier: Apache-2.0 -->
   native release with stateful signatures and Classic McEliece enabled.
 - Multilevel HSS signatures use the HSS verifier in `pyhsslms` instead of
   a single-level liboqs LMS mechanism, which rejects them in liboqs 0.17.
+
+- DH keys no longer use `cryptography`'s FFDH API, deprecated in `cryptography` 50.0.0.
+  `DHPrivateKey` and `DHPublicKey` (`keyutils_py.keys.trad_keys`, exported by
+  `keyutils_py.types`) hold `p`, `g`, `q`, `x` and `y` and read and write
+  SubjectPublicKeyInfo and PKCS #8 (PEM or DER, plain or encrypted) with
+  `dhpublicnumber` when `q` is known and PKCS #3 `dhKeyAgreement` otherwise;
+  loaded values are checked (ADR 0007); `get_key_name` returns `dh` for them.
+  Breaking: the new classes have none of `cryptography`'s `exchange()`,
+  `private_numbers()`, `public_numbers()` and `parameters()` (nothing in the package
+  uses them), and `cryptography` DH objects no longer match the
+  `DHPrivateKey` / `DHPublicKey` aliases of `keyutils_py.types`.
+- `generate_dh_key` / `generate_trad_key("dh", length=...)` without `p` uses the
+  RFC 7919 group of that size (2048, 3072, 4096, 6144 or 8192 bits) instead of
+  generating a safe prime; other sizes, and `g` other than 2 without `p`, raise
+  `ValueError`. With an explicit `p`, at least 512 bits are required as before, but the
+  primality of `p` is no longer checked (`cryptography` rejected a composite `p`).
+- Ruff rule TID251 bans imports of `cryptography.hazmat.primitives.asymmetric.dh` and of
+  its Rust binding `cryptography.hazmat.bindings._rust.openssl.dh`.
 
 - FrodoKEM algorithm identifiers now follow
   [draft-ietf-lamps-frodokem-certificates-00](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-00.txt)
@@ -125,13 +146,12 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `TradKeyFactory.load_public_key_from_spki` and
   `TradKeyFactory.load_private_key_from_one_asym_key` load DSA keys;
   `load_private_key_from_file`, `load_public_key_from_file` and `compute_ecdh`
-  use them. For other traditional key types both methods still raise
-  `NotImplementedError`. A DSA `OneAsymmetricKey` with a version other than 0
+  use them. Apart from DSA and DH, both methods still raise
+  `NotImplementedError` for traditional keys. A DSA `OneAsymmetricKey` with a version other than 0
   or 1, or with a public key in version 0, raises `InvalidKeyData`.
-- `compute_ecdh` no longer hands the key of a DSA certificate to
+- `compute_ecdh` no longer hands the key of a DSA or DH certificate to
   `cryptography`; it raises its usual "does not carry an ECDH public key"
-  `ValueError`, or `InvalidKeyData` if the DSA key in the certificate is
-  malformed.
+  `ValueError`, or `InvalidKeyData` if that key is malformed.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.

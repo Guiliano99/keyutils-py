@@ -32,6 +32,8 @@ select = [
 [lint.flake8-tidy-imports.banned-api]
 "cryptography.hazmat.primitives.asymmetric.dsa".msg = "cryptography deprecated DSA; use keyutils_py.keys.trad_keys.DSAPrivateKey / DSAPublicKey."
 "cryptography.hazmat.bindings._rust.openssl.dsa".msg = "cryptography deprecated DSA; use keyutils_py.keys.trad_keys.DSAPrivateKey / DSAPublicKey."
+"cryptography.hazmat.primitives.asymmetric.dh".msg = "FFDH is deprecated in cryptography; use keyutils_py.keys.trad_keys.DHPrivateKey / DHPublicKey."
+"cryptography.hazmat.bindings._rust.openssl.dh".msg = "FFDH is deprecated in cryptography; use keyutils_py.keys.trad_keys.DHPrivateKey / DHPublicKey."
 
 [lint.isort]
 known-first-party = ["src"]
