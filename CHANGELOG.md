@@ -55,6 +55,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `load_public_key_from_spki` refuses a hybrid SPKI (composite signature, composite KEM, Chempat, X-Wing) with
   parameters, as it already did for a post-quantum key: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
   Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3). `InvalidKeyData`. Such an SPKI was loaded before.
+- The composite signature (ECDSA) and composite KEM (ECDH) public-key loaders refuse a compressed EC point, in an SPKI
+  and in the `publicKey` of a `OneAsymmetricKey`: RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-14
+  Section 4 ask for the uncompressed point with the leading octet 0x04. `InvalidKeyData`.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
