@@ -15,9 +15,9 @@ and hybrid (composite, Chempat, X-Wing) keys, and signs, verifies, encapsulates 
 with them. `compute.py` also accepts some traditional keys made by `cryptography`; which types
 differs per function, so read the function before you rely on it. DSA keys must be the pycryptodome
 classes of `keys/trad_keys.py`: a `cryptography` DSA key is refused. `generate_key` raises
-`NotImplementedError` for a traditional algorithm name and `save_key` for a traditional key. The
-file loaders load only DSA among the traditional keys (Rule 1). It is the key layer that test suites
-use to check real implementations. It is not a production crypto library:
+`NotImplementedError` for a traditional algorithm name. Among the traditional keys the file loaders
+load only DSA and `save_key` writes only a DSA private key (Rule 1). It is the key layer that test
+suites use to check real implementations. It is not a production crypto library:
 
 - Negative testing is a first-class use: `manipulate_sig_based_on_key` and
   `modify_pq_stateful_sig_private_key` (`keyutils.py`) produce invalid material on purpose. Do not
@@ -53,10 +53,11 @@ rejected in review.
   X448, DH), `PQKeyFactory`, `PQStatefulSigFactory`, `HybridKeyFactory`. Each generates a key by
   name. `PQKeyFactory`, `PQStatefulSigFactory` and `HybridKeyFactory` also load a key from a
   `SubjectPublicKeyInfo` or a `OneAsymmetricKey` (`HybridKeyFactory` reads a `OneAsymmetricKey` with
-  `from_one_asym_key`). `TradKeyFactory` loads the algorithms of its table `_TRAD_KEY_CLASSES` (OID
-  to public and private class; it holds `id-dsa` only) the same way, and its loaders raise
-  `NotImplementedError` for any other OID. `TradKeyFactory.is_trad_oid` tells the callers which keys
-  it loads.
+  `from_one_asym_key`). `TradKeyFactory` loads the algorithms of its table `_TRAD_ALGORITHMS` (key
+  OID to a `_TradAlgorithm`: name, public and private class, signature OIDs; it holds `id-dsa` only)
+  the same way, and its loaders raise `NotImplementedError` for any other OID.
+  `TradKeyFactory.is_trad_oid` tells the callers which keys it loads, and `trad_algorithm_name`
+  names the algorithm of a key or signature OID.
 - `keyutils.py`, `compute.py` and `security.py` MUST call the factory. They MUST NOT get a new
   `if oid == <one algorithm>` branch that loads or generates a key. The file loaders of
   `keyutils.py` and `_public_key_from_cert` of `compute.py` ask `TradKeyFactory.is_trad_oid` and
@@ -66,9 +67,11 @@ rejected in review.
   loaders and key modules still raise `ValueError` or `BadAsn1Data`.
 - `keys/trad_keys.py` has two classes, the pycryptodome-backed `DSAPrivateKey` and `DSAPublicKey`,
   each with `load` (`DSAPrivateKey` also has `generate`). `types.py` exports them, the table
-  `_TRAD_KEY_CLASSES` of `TradKeyFactory` maps `id-dsa` to them, and
+  `_TRAD_ALGORITHMS` of `TradKeyFactory` maps `id-dsa` to them, and
   `TradKeyFactory.generate_trad_key("dsa")` calls `DSAPrivateKey.generate`. The file loaders return
-  them for a DSA key. `generate_key` and `save_key` do not handle DSA keys.
+  them for a DSA key. `_generate_trad_key_from_alg_id` generates a DSA key from an
+  `AlgorithmIdentifier` without parameters, and `save_key` writes a `DSAPrivateKey`. `generate_key`
+  does not create DSA keys.
 - RSA, EC, EdDSA, X25519 and X448 keys are NOT loaded from files by the package, by decision: the
   file loaders raise `NotImplementedError` with `NOT_IMPLEMENTED_HINT`. Do not add that loading and
   do not fall back to `cryptography` for them. Only an explicit task to load one of these types
@@ -85,14 +88,15 @@ To add a traditional algorithm, do these in order:
    `verify_signature_with_alg_id` from `SignKey` and `VerifyKey`. For any other algorithm, add it to
    `TradPrivateKey` and `TradPublicKey`.
 3. `TradKeyFactory`: add the algorithm to `generate_trad_key` and `supported_algorithms`, and, if
-   the package loads the type, its key OID with the public and private class to
-   `_TRAD_KEY_CLASSES` (`is_trad_oid` and the loaders read the table). Generation by
-   `AlgorithmIdentifier` goes through `_generate_trad_key_from_alg_id` in `keyutils.py`, which has
-   no DSA branch.
+   the package loads the type, a `_TradAlgorithm` entry under its key OID to `_TRAD_ALGORITHMS`
+   (`is_trad_oid`, `trad_algorithm_name` and the loaders read the table). Generation by
+   `AlgorithmIdentifier` goes through `_generate_trad_key_from_alg_id` in `keyutils.py`, which asks
+   `trad_algorithm_name` first, so a table entry is generated without a new branch.
 4. `keyutils.py`: add the private class to the hand-kept tuple in `_is_private_key` (`prepare_spki`
-   needs it). `save_key` accepts only PQ, stateful hash-based and hybrid keys. `compute.py` and
-   `security.py` dispatch with `isinstance`: add the class to `sign_data` and `verify_signature`
-   (and to `sign_with_alg_id` and `verify_signature_with_alg_id` if it has signature OIDs), and to
+   needs it). `save_key` accepts only PQ, stateful hash-based, hybrid and DSA private keys: add the
+   class there if the package saves it. `compute.py` and `security.py` dispatch with `isinstance`:
+   add the class to `sign_data` and `verify_signature` (and to `sign_with_alg_id` and
+   `verify_signature_with_alg_id` if it has signature OIDs), and to
    `estimate_key_security_strength`.
 5. A test and a `CHANGELOG.md` entry (see the sections below).
 
@@ -182,11 +186,11 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 ## Tests use the public API
 
 - A test calls the exposed API of the package (`keyutils_py.generate_key`, `save_key`,
-  `load_private_key_from_file`, `prepare_spki`, ...). That API is what the test suites consume, so
-  a test of it is the contract. It does not reach every key class: `generate_key` and `save_key`
-  do not handle the DSA keys of `keys/trad_keys.py`. A test makes one with `DSAPrivateKey.generate`
-  (imported from `keyutils_py.types`) or takes a fixture of `keyutils_py/data/`, and loads it with
-  the file loaders.
+  `load_private_key_from_file`, `prepare_spki`, ...). That API is what the test suites consume, so a
+  test of it is the contract. It does not reach every key class: `generate_key` does not create the
+  DSA keys of `keys/trad_keys.py`. A test makes one with `DSAPrivateKey.generate` (imported from
+  `keyutils_py.types`) or takes a fixture of `keyutils_py/data/`, saves it with `save_key` and loads
+  it with the file loaders.
 - A test must not call a factory class (`keyutils_py.factories.*`) or a private `_helper` to get
   around a missing public function. If the public function is missing on the base, change the
   base (its own PR) and keep the test as it is; do not rewrite the test to an internal call.

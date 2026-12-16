@@ -44,6 +44,14 @@ SPDX-License-Identifier: Apache-2.0 -->
   - `sign_with_alg_id` accepts DSA with `id-dsa-with-sha256` and absent
     parameters. `verify_signature_with_alg_id` still rejects DSA.
 
+- `generate_key_based_on_alg_id` generates a DSA key (2048 bit) for `id-dsa`
+  and `id-dsa-with-sha256`. An `AlgorithmIdentifier` that carries domain
+  parameters is refused with `BadAlg`, because the generated key gets its own
+  parameters; other DSA signature OIDs stay unsupported.
+- `save_key` writes a `DSAPrivateKey` as PKCS#8 PEM, encrypted with the same
+  PBES2 scheme and default password as the other key types; `save_type` is
+  ignored. The file loads back with `load_private_key_from_file`.
+
 ## Changed
 
 - `pycryptodome` 4.7.0 or newer (below 5) is now required. Older releases accept
