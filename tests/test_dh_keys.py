@@ -641,7 +641,8 @@ class TestDHGeneration(unittest.TestCase):
         for p in (3, 2**256 - 1, 2**511 - 1):
             with self.subTest(bits=p.bit_length()), self.assertRaisesRegex(ValueError, "512"):
                 DHPrivateKey.generate(p=p, g=2)
-        self.assertEqual(DHPrivateKey.generate(p=2**512 - 1, g=2).key_size, 512)
+        # 2 has order 512 modulo 2**512 - 1, so a random x would give y = 1 once in about 512 runs.
+        self.assertEqual(DHPrivateKey.generate(p=2**512 - 1, g=2, secret_scalar=2).key_size, 512)
 
     def test_explicit_p_and_g_are_checked_before_x_is_drawn(self):
         """
