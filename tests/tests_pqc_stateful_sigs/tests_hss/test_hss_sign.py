@@ -121,17 +121,18 @@ class TestHSSSigning(unittest.TestCase):
             key.public_key().verify(msg, bytes(sig))
 
 
-    def test_sign_and_verify_oqs_multi_level(self):
+    def test_sign_and_verify_multilevel_through_exhaustion(self):
         """
-        GIVEN an HSS key and valid signatures.
-        WHEN signing and verifying the message,
-        THEN should the signature be valid.
+        GIVEN a two-level HSS key.
+        WHEN signing and verifying a message for every available signature,
+        THEN each signature verifies and no signatures remain.
         """
         key = HSSPrivateKey("hss_lms_sha256_m32_h5_lmots_sha256_n32_w1", levels=2)
-        m = b"OQS Signature verification"
-        for x in range(key.max_sig_size):
-            sig = key.sign(m)
-            key.public_key().verify(m, sig)
+        message = b"Multilevel HSS signature verification"
+        for _ in range(key.max_sig_size):
+            signature = key.sign(message)
+            key.public_key().verify(message, signature)
+        self.assertEqual(key.sigs_remaining, 0)
 
 
 if __name__ == "__main__":
