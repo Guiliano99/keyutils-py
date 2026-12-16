@@ -328,7 +328,11 @@ class TestNewTraditionalKey(unittest.TestCase):
         cls.key = load_private_key_from_file(FIXTURE, password=None)
 
     def test_generate_by_alg_id(self):
-        """GIVEN key and signature OIDs / WHEN generating / THEN the new class, else BadAlg."""
+        """GIVEN the key OID and a signature OID.
+
+        WHEN a key is generated from each.
+        THEN the key OID gives the new class and the signature OID raises BadAlg.
+        """
         for oid in (KEY_OID, SIG_OID):
             key = generate_key_based_on_alg_id(prepare_alg_id(oid))
             self.assertIsInstance(key, DSAPrivateKey)
@@ -339,7 +343,11 @@ class TestNewTraditionalKey(unittest.TestCase):
             generate_key_based_on_alg_id(prepare_alg_id(KEY_OID, value=univ.Null("")))
 
     def test_load_save_name_strength(self):
-        """GIVEN a fixture / WHEN saved, reloaded, named, rated / THEN equal keys, values."""
+        """GIVEN a private key loaded from a fixture.
+
+        WHEN it is saved, reloaded, named and rated.
+        THEN both loads give equal keys, names and strengths.
+        """
         self.assertIsInstance(load_public_key_from_file(PUBLIC), DSAPublicKey)
         self.assertEqual(load_public_key_from_file(PUBLIC), self.key.public_key())
         with tempfile.TemporaryDirectory() as tmp:
@@ -355,7 +363,11 @@ class TestNewTraditionalKey(unittest.TestCase):
         self.assertEqual(prepare_spki(self.key)["algorithm"]["algorithm"], KEY_OID)
 
     def test_sign_verify_and_alg_id_binding(self):
-        """GIVEN a key / WHEN tampered, foreign OID or key, NULL params / THEN refused."""
+        """GIVEN a private key and a signature.
+
+        WHEN the signature is altered or a foreign OID, key or NULL parameter is used.
+        THEN each call raises its specific error.
+        """
         pub, signature = self.key.public_key(), sign_data(DATA, self.key)
         verify_signature(pub, signature, DATA)
         with self.assertRaises(InvalidSignature):
