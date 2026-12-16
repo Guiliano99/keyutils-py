@@ -59,8 +59,8 @@ class TestHSSKeys(unittest.TestCase):
         """
         algorithms = PQStatefulSigFactory.get_algorithms_by_family()["hss"]
         self.assertIn(self.SHA256_ALG, algorithms)
-        generated = PQStatefulSigFactory.generate_pq_stateful_key(self.SHA256_ALG, length=2)
-        self._ensure_hss_private_key(generated)
+        generated = PQStatefulSigFactory.generate_pq_stateful_key(self.SHA256_ALG, levels=2)
+        self.assertEqual(self._ensure_hss_private_key(generated).public_key().levels, 2)
 
     def test_can_verify_with_ops_requires_sha2(self):
         """
@@ -72,6 +72,15 @@ class TestHSSKeys(unittest.TestCase):
         self.assertTrue(sha2_key.public_key()._can_verify_with_ops())
         shake_key: HSSPrivateKey = self._ensure_hss_private_key(generate_key(self.SHAKE_ALG))
         self.assertFalse(shake_key.public_key()._can_verify_with_ops())
+
+    def test_multilevel_hss_does_not_use_single_level_lms_verifier(self):
+        """
+        GIVEN a two-level HSS key with a SHA-256 parameter set supported by liboqs.
+        WHEN selecting a verifier for the HSS key,
+        THEN a single-level LMS verifier is not selected.
+        """
+        key = HSSPrivateKey(self.SHA256_ALG, levels=2)
+        self.assertFalse(key.public_key()._can_verify_with_ops())
 
     def test_load_hss_key_from_file(self):
         """
