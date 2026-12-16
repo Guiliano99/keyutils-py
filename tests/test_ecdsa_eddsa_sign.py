@@ -157,6 +157,24 @@ class TestStrictOidKeyBinding(unittest.TestCase):
         with self.assertRaises(BadSigAlgID):
             sign_with_alg_id(key, _alg_id(rfc9481.id_Ed448), b"data")
 
+    def test_verify_ed25519_key_with_ed448_oid_raises(self):
+        """GIVEN an Ed25519 public key and an Ed448 signature OID
+        WHEN verifying with that AlgorithmIdentifier
+        THEN raise BadSigAlgID rather than an invalid-signature error.
+        """
+        public_key = ed25519.Ed25519PrivateKey.generate().public_key()
+        with self.assertRaises(BadSigAlgID):
+            verify_signature_with_alg_id(public_key, _alg_id(rfc9481.id_Ed448), b"data", b"\x00")
+
+    def test_verify_ed448_key_with_ed25519_oid_raises(self):
+        """GIVEN an Ed448 public key and an Ed25519 signature OID
+        WHEN verifying with that AlgorithmIdentifier
+        THEN raise BadSigAlgID rather than an invalid-signature error.
+        """
+        public_key = ed448.Ed448PrivateKey.generate().public_key()
+        with self.assertRaises(BadSigAlgID):
+            verify_signature_with_alg_id(public_key, _alg_id(rfc9481.id_Ed25519), b"data", b"\x00")
+
     def test_verify_ec_key_with_rsa_oid_raises(self):
         """GIVEN an EC public key + an RSA OID / WHEN verifying / THEN BadSigAlgID."""
         key = ec.generate_private_key(ec.SECP256R1())
