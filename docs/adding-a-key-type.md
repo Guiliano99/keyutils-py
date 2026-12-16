@@ -252,6 +252,7 @@ new family changes two tests that pin the family listings: `test_pq_keys` and `t
 | `generate_key_based_on_alg_id` (K) | `isinstance` per OID; bad OID `BadAlg` | `test_trad_keys` |
 | `save_key` (P) | round trip, with and without password | `test_trad_keys` |
 | `load_*_key_from_file` (P) | `isinstance`; cut file `InvalidKeyData` | `test_trad_keys` |
+| `load_public_key_from_spki`, `load_private_key_from_one_asym_key` (P) | `isinstance` (private: DER of a `save_key` file); cut DER `InvalidKeyData`; traditional: `_TRAD_ALGORITHMS` only | `test_keyutils_loaders` |
 | `prepare_spki` (P) | OID, parameters per spec, reload equal | `test_rsa_pss` |
 | `get_key_name` (P) | equal name for both halves | `test_dispatch` |
 | `estimate_key_security_strength` (P) | value for both halves | `test_security_utils` |
@@ -407,11 +408,11 @@ or `compute_encaps` and `compute_decaps`, or the leaf index of a stateful key. I
 ## 7. The traps
 
 - The alg-id functions check the OID only for a key class with its own branch. Any other class
-  falls through to `key.sign` and `public_key.verify`, so a foreign OID passes. PQ, stateful and
-  composite-sig keys do that today: fix it once for all of them, in a PR of its own (3b). A new
-  traditional class has the same hole until it gets its branch (3a item 8). Detect, for a
-  traditional class: `sign_with_alg_id(new_key, prepare_alg_id(<other family OID>), data)` MUST
-  raise `BadSigAlgID`.
+  falls through to `key.sign` and `public_key.verify`, so a foreign OID passes. PQ and stateful
+  keys do that today (composite-sig keys have their own branch): fix it once for all of them, in a
+  PR of its own (3b). A new traditional class has the same hole until it gets its branch (3a item
+  8). Detect, for a traditional class:
+  `sign_with_alg_id(new_key, prepare_alg_id(<other family OID>), data)` MUST raise `BadSigAlgID`.
 - `get_pq_alg_name` (called by the hybrid paths only) matches by substring over
   `PQ_NAME_2_OID`: a new name containing an old one (`ml-dsa-44-sha512`) can resolve to the old
   one. Detect: `save_key` a Chempat or composite key with the new name, load it, assert the
