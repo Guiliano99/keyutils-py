@@ -15,10 +15,23 @@ from typing import Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
+from pyasn1.type import tag, univ
 
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import KEMPrivateKey, KEMPublicKey, PQPrivateKey, PQPublicKey
-from keyutils_py.utils import oqs
+from keyutils_py.utils import encode_to_der, oqs
+
+
+def encode_ml_private_key_choice(seed: Optional[bytes], expanded_key: Optional[bytes]) -> bytes:
+    """Encode the ``privateKey`` content of an ML-DSA or ML-KEM key (RFC 9881 and RFC 9935, Section 6).
+
+    :param seed: Written as the ``seed [0]`` alternative when the key has one.
+    :param expanded_key: Written as the ``expandedKey`` alternative otherwise.
+    """
+    if seed is None:
+        return encode_to_der(univ.OctetString(expanded_key))
+    seed_tag = tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 0)
+    return encode_to_der(univ.OctetString(seed).subtype(implicitTag=seed_tag))
 
 
 class PQSignaturePublicKey(PQPublicKey, ABC):
