@@ -256,13 +256,13 @@ new family changes two tests that pin the family listings: `test_pq_keys` and `t
 | `get_key_name` (P) | equal name for both halves | `test_dispatch` |
 | `estimate_key_security_strength` (P) | value for both halves | `test_security_utils` |
 | `sign_data`, `verify_signature` (P) | round trip; tampered: error | `test_ml_dsa_sign_verify` |
-| `*_with_alg_id` (P) | round trip; foreign OID raises (trad) | `test_ecdsa_eddsa_sign` |
+| `*_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises (trad) | `test_trad_keys` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
 | `prepare_sig_alg_id` (K) | OID per hash; passes `validate_sig_alg_id` | `test_ecdsa_eddsa_sign` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |
 | `compute_ecdh` (P) | agreement keys: equal secrets | `test_dispatch` |
 | `manipulate_sig_based_on_key` (P) | verify raises `InvalidSignature` | skeleton, section 5 |
-| `get_supported_pq_*algorithms` (K) | new names under their family | `test_pq_keys` |
+| `get_supported_pq_*algorithms` (K) | new names under their family | `test_pq_keys`, `test_smoke` |
 | `load_pq_stfl_keys_from_dir` (K) | values are `isinstance` | `test_smoke` |
 | `modify_pq_stateful_sig_private_key` (K) | `sigs_remaining` set | `test_exhaust_stfl_keys` |
 | `MissingOQSDependencyError` (P) | raised for liboqs-only names | `test_pq_keys` |
@@ -394,16 +394,21 @@ or `compute_encaps` and `compute_decaps`, or the leaf index of a stateful key. I
 
 ## 7. The traps
 
-- The alg-id functions fall through to `key.sign` and `public_key.verify` for a class without a
-  branch, so a foreign OID can pass. Detect: `sign_with_alg_id(new_key,
-  prepare_alg_id(<other family OID>), data)` MUST raise (3b, 3d).
+- The alg-id functions check the OID only for a key class with its own branch. Any other class
+  falls through to `key.sign` and `public_key.verify`, so a foreign OID passes. PQ, stateful and
+  composite-sig keys do that today: fix it once for all of them, in a PR of its own (3b). A new
+  traditional class has the same hole until it gets its branch (3a item 8). Detect, for a
+  traditional class: `sign_with_alg_id(new_key, prepare_alg_id(<other family OID>), data)` MUST
+  raise `BadSigAlgID`.
 - `get_pq_alg_name` (called by the hybrid paths only) matches by substring over
   `PQ_NAME_2_OID`: a new name containing an old one (`ml-dsa-44-sha512`) can resolve to the old
   one. Detect: `save_key` a Chempat or composite key with the new name, load it, assert the
   `.name` of its PQ component.
 - `nist_level` of the PQ base classes reads liboqs data, and the suite always has liboqs.
-  Detect: patch `oqs` to `None` in `keyutils_py.keys.abstract_pq` and in your key module, then
-  call `estimate_key_security_strength`.
+  Detect: patch `oqs` to `None` in `keyutils_py.keys.abstract_pq` and in your key module, THEN
+  generate or load the key and call `estimate_key_security_strength`; a key object made before
+  the patch keeps its liboqs handle. ML-DSA and SLH-DSA keys fail this today, so do not copy
+  them here: define `nist_level` yourself (3b).
 - A liboqs-only name missing from the gate fails late. Detect: in `setUp` set
   `keyutils_py.utils.OQS_AVAILABLE = False`, restore it in `tearDown`, call `generate_key`.
 
