@@ -7,6 +7,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- `pycryptodome` 4.7.0 or newer (below 5) is now required. Older releases accept
+  DSA public values that allow forged signatures, such as `y = 1`, and ECC keys
+  whose public point is the point at infinity.
 - The `pq` extra uses upstream `liboqs-python` releases from `0.16.0` up to,
   but not including, `0.18.0`. The Docker base image builds the matching
   native release with stateful signatures and Classic McEliece enabled.
