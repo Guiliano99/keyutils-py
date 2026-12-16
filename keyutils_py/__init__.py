@@ -20,7 +20,9 @@ Public top-level surface (most callers stop here)::
         validate_sig_alg_id,  # keyutils
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
+        load_private_key_from_one_asym_key,  # keyutils
         load_public_key_from_file,  # keyutils
+        load_public_key_from_spki,  # keyutils
         compute_encaps,
         compute_decaps,  # compute
         compute_ecdh,  # compute
@@ -70,7 +72,9 @@ from keyutils_py.keyutils import (
     generate_key,
     get_key_name,
     load_private_key_from_file,
+    load_private_key_from_one_asym_key,
     load_public_key_from_file,
+    load_public_key_from_spki,
     manipulate_sig_based_on_key,
     prepare_spki,
     save_key,
@@ -83,7 +87,9 @@ __all__ = [
     "generate_key",
     "save_key",
     "load_private_key_from_file",
+    "load_private_key_from_one_asym_key",
     "load_public_key_from_file",
+    "load_public_key_from_spki",
     # Signatures
     "sign_data",
     "verify_signature",
