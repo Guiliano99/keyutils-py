@@ -39,7 +39,8 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mlkem_priv,
     build_native_mlkem_pub,
 )
-from keyutils_py.keys.abstract_pq import PQKEMPrivateKey, PQKEMPublicKey, encode_ml_private_key_choice
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
+from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
 from keyutils_py.utils import oqs
 
 VALID_MCELIECE_OPTIONS = {

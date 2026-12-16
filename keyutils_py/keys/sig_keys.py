@@ -44,12 +44,9 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mldsa_priv,
     build_native_mldsa_pub,
 )
-from keyutils_py.keys.abstract_pq import (
-    PQSignaturePrivateKey,
-    PQSignaturePublicKey,
-    encode_ml_private_key_choice,
-)
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
 from keyutils_py.oids import SLH_DSA_PRE_HASH_NAME_2_OID, compute_hash, sha_alg_name_to_oid
+from keyutils_py.types import PQSignaturePrivateKey, PQSignaturePublicKey
 from keyutils_py.utils import encode_to_der, oqs
 
 FALCON_NAMES = ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
