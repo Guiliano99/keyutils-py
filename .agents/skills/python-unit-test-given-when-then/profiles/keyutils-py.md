@@ -52,10 +52,10 @@ make unit_tests
 reuse lint
 ```
 
-A new test file starts with the two header comment lines that `AGENTS.md` ("Repository rules") describes: a copyright
-line with the plain year and no company name, and the Apache-2.0 license line. Do not copy the company copyright line
-of the older test files: it is only for taken-over files. `reuse lint` fails without the header, because
-`REUSE.toml` has no annotation for `tests/`.
+A new test file starts with two header comment lines: a copyright line with the plain year and no company name
+(`AGENTS.md`, "Repository rules") and the Apache-2.0 license identifier line, as in `tests/test_trad_keys.py`. Do not
+copy the company copyright line of the older test files: it is only for taken-over files. `reuse lint` fails without
+the header, because `REUSE.toml` has no annotation for `tests/`.
 
 The checker needs at least one path (exit 2 without). A path is a `.py` file or a folder, searched recursively. It
 exits 0 when clean, and 1 on a violation or when none of the paths holds a `.py` file; a path without `.py` files next

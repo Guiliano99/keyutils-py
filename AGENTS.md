@@ -58,11 +58,11 @@ rejected in review.
 - The key class parses and validates, and the factory picks the class from the OID. A malformed key
   must raise `InvalidKeyData` (a `KeyUtilsError`, not a `ValueError`). Not all paths do yet: some
   loaders and key modules still raise `ValueError` or `BadAsn1Data`.
-- `keys/trad_keys.py` has one class, the pycryptodome-backed public key `DSAPublicKey` with
-  `DSAPublicKey.load`. No factory calls it, and `load_public_key_from_file` raises
-  `NotImplementedError` for a DSA key. DSA private keys, DSA generation
-  (`TradKeyFactory.generate_trad_key("dsa")`) and the `DSAPublicKey` of `types.py` come from
-  `cryptography`. `TradKeyFactory` has no per-algorithm table.
+- `keys/trad_keys.py` has two classes, the pycryptodome-backed `DSAPrivateKey` and `DSAPublicKey`,
+  each with `load` (`DSAPrivateKey` also has `generate`). No factory and no other module of the
+  package uses them, and the file loaders raise `NotImplementedError` for a DSA key. DSA generation
+  (`TradKeyFactory.generate_trad_key("dsa")`) and the `DSAPrivateKey` and `DSAPublicKey` of
+  `types.py` come from `cryptography`. `TradKeyFactory` has no per-algorithm table.
 - RSA, EC, EdDSA, X25519 and X448 keys are NOT loaded from files by the package, by decision: the
   file loaders raise `NotImplementedError` with `NOT_IMPLEMENTED_HINT`. Do not add that loading and
   do not fall back to `cryptography` for them. Only an explicit task to load one of these types
@@ -74,9 +74,10 @@ To add a traditional algorithm, do these in order:
 1. The private and public key classes in `keys/trad_keys.py`, each with `load` (parse, validate,
    raise `InvalidKeyData`) and, if the package generates the type, `generate`.
 2. `types.py`: import the class and add it to `__all__`. For a signature algorithm, add it to the
-   `TradSignKey` and `TradVerifyKey` unions: `sign_with_alg_id` and `verify_signature_with_alg_id`
-   accept only members of `SignKey` and `VerifyKey`, which are built from them. For any other
-   algorithm, add it to `TradPrivateKey` and `TradPublicKey`.
+   `TradSignKey` and `TradVerifyKey` unions: they feed `TradPrivateKey`, `TradPublicKey`, `SignKey`
+   and `VerifyKey`, and `compute.py` builds the `isinstance` tuples of `sign_with_alg_id` and
+   `verify_signature_with_alg_id` from `SignKey` and `VerifyKey`. For any other algorithm, add it to
+   `TradPrivateKey` and `TradPublicKey`.
 3. `TradKeyFactory`: add the algorithm to `generate_trad_key` and `supported_algorithms`.
    Generation by `AlgorithmIdentifier` goes through `_generate_trad_key_from_alg_id` in
    `keyutils.py`. The factory's loaders raise `NotImplementedError`.
@@ -112,9 +113,9 @@ To add a traditional algorithm, do these in order:
   `types.py`. Find the list with `grep '^from keyutils_py.keys' keyutils_py/types.py` (only lines
   that start in column 0 count; lines indented under `if TYPE_CHECKING:` are not imported at run
   time). That is `keys/abstract_pq.py`, `keys/abstract_stateful_hash_sig.py`,
-  `keys/abstract_wrapper_keys.py`. `keys/trad_keys.py` is not in the list: it imports no other
-  `keys/` module. In those modules import the class from the module that defines it, and do not use
-  an alias that `types.py` defines (`PrivateKey`, `PublicKey`, `TradPrivateKey`): name the class
+  `keys/abstract_wrapper_keys.py`. `keys/trad_keys.py` is not in the list: `types.py` does not
+  import it. In those modules import the class from the module that defines it, and do not use an
+  alias that `types.py` defines (`PrivateKey`, `PublicKey`, `TradPrivateKey`): name the class
   itself, for example `WrapperPrivateKey` (an abstract base class in
   `keys/abstract_wrapper_keys.py`). Every `keys/` module that is not in the list may import from
   `types.py`.
@@ -130,8 +131,9 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   `isinstance` and never call a factory.
 - `factories/hybrid_factory.py`, the hybrid key modules, `keyutils.py`, `compute.py`, `security.py`
   and most tests still import key classes from `keys/*` and `cryptography`, and `pq_factory.py` and
-  `pq_stfl_factory.py` from `keys/*` (`trad_factory.py` names `dh.DHPrivateKey` through the
-  `cryptography` module).
+  `pq_stfl_factory.py` from `keys/*` (`trad_factory.py`, `keys/kem_mechanism.py` and
+  `keys/serialize_utils.py` name classes such as `dh.DHPrivateKey` and `rsa.RSAPrivateKey` through
+  the `cryptography` module).
 
 ## Public API
 
@@ -172,9 +174,9 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 
 - A test calls the exposed API of the package (`keyutils_py.generate_key`, `save_key`,
   `load_private_key_from_file`, `prepare_spki`, ...). That API is what the test suites consume, so
-  a test of it is the contract. It does not reach every key class: `DSAPublicKey` of
-  `keys/trad_keys.py` is not loaded by `load_public_key_from_file`, and `tests/test_trad_keys.py`
-  tests it directly.
+  a test of it is the contract. It does not reach every key class: `DSAPrivateKey` and
+  `DSAPublicKey` of `keys/trad_keys.py` are not loaded by the file loaders, and
+  `tests/test_trad_keys.py` tests them directly.
 - A test must not call a factory class (`keyutils_py.factories.*`) or a private `_helper` to get
   around a missing public function. If the public function is missing on the base, change the
   base (its own PR) and keep the test as it is; do not rewrite the test to an internal call.

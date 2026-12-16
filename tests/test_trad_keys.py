@@ -3,6 +3,7 @@
 
 """Tests for the pycryptodome-backed DSA wrapper in ``keyutils_py.keys.trad_keys``."""
 
+import base64
 import os
 import secrets
 import time
@@ -13,15 +14,16 @@ from Crypto.PublicKey import DSA
 from Crypto.Signature import DSS
 from Crypto.Util import number
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import InvalidKeyData
-from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS, DSAPublicKey
-from keyutils_py.utils import encode_to_der, try_decode_pyasn1
-from pyasn1.type import univ
-from pyasn1_alt_modules import rfc3279, rfc5280, rfc5480
+from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
+from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS, DSAPrivateKey, DSAPublicKey
+from keyutils_py.utils import decode_pem_string, encode_to_der, try_decode_pyasn1
+from pyasn1.type import tag, univ
+from pyasn1_alt_modules import rfc3279, rfc5208, rfc5280, rfc5480, rfc5958, rfc8018
 
 KEY_DIR = os.path.join(KEYS_DIR, "trad_keys")
 DATA = b"keyutils-py dsa wrapper"  # the message the OpenSSL signature fixtures were made over
@@ -32,8 +34,8 @@ def _read(name: str) -> bytes:
         return fh.read()
 
 
-def _fixture_public_key() -> DSAPublicKey:
-    return DSAPublicKey.load(_read("public-key-dsa-2048.pem"))
+def _fixture_key() -> DSAPrivateKey:
+    return DSAPrivateKey.load(_read("private-key-dsa-2048.pem"))
 
 
 def _dss_params(p: int, q: int, g: int) -> univ.Any:
@@ -65,52 +67,91 @@ def _spki(p: int, q: int, g: int, y: int, with_params: bool = True, oid=rfc5480.
     return encode_to_der(spki)
 
 
+def _pkcs8(p: int, q: int, g: int, x: int, y: int | None = None, with_params: bool = True, oid=rfc5480.id_dsa) -> bytes:
+    """Build a DSA PKCS#8 ``OneAsymmetricKey`` (version 2 when ``y`` is given)."""
+    oak = rfc5958.OneAsymmetricKey()
+    oak["version"] = 1 if y is not None else 0
+    oak["privateKeyAlgorithm"]["algorithm"] = oid
+    if with_params:
+        oak["privateKeyAlgorithm"]["parameters"] = _dss_params(p, q, g)
+    oak["privateKey"] = univ.OctetString(encode_to_der(univ.Integer(x)))
+    if y is not None:
+        oak["publicKey"] = univ.BitString.fromOctetString(encode_to_der(rfc3279.DSAPublicKey(y))).subtype(
+            implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 1)
+        )
+    return encode_to_der(oak)
+
+
 class TestFixtureLoad(unittest.TestCase):
-    """The bundled public keys were written by OpenSSL and must load as-is."""
+    """The bundled keys must load as-is."""
+
+    def test_load_private_key(self):
+        """GIVEN the cryptography-written PKCS#8 PEM / WHEN loaded / THEN a 2048-bit wrapper key."""
+        key = _fixture_key()
+        self.assertIsInstance(key, DSAPrivateKey)
+        self.assertEqual(key.key_size, 2048)
+        self.assertEqual(key.public_key().q.bit_length(), 256)
 
     def test_load_openssl_public_key(self):
-        """GIVEN an OpenSSL-written SPKI PEM / WHEN loaded / THEN a 2048-bit wrapper key with a 256-bit q."""
-        pub = _fixture_public_key()
-        self.assertIsInstance(pub, DSAPublicKey)
-        self.assertEqual(pub.key_size, 2048)
-        self.assertEqual(pub.q.bit_length(), 256)
+        """GIVEN an OpenSSL-written SPKI PEM / WHEN loaded / THEN equals the private key's public key."""
+        pub = DSAPublicKey.load(_read("public-key-dsa-2048.pem"))
+        self.assertEqual(pub, _fixture_key().public_key())
 
 
-class TestVerify(unittest.TestCase):
-    """Verification goes through pycryptodome and accepts both hash spellings."""
+class TestSignVerify(unittest.TestCase):
+    """Sign / verify go through pycryptodome and accept both hash spellings."""
 
-    def test_verify_openssl_signature(self):
-        """GIVEN an OpenSSL SHA-256 signature / WHEN verifying with a str or a cryptography hash / THEN it passes."""
-        pub = _fixture_public_key()
-        pub.verify(_read("dsa-2048-sha256.sig"), DATA)
-        pub.verify(_read("dsa-2048-sha256.sig"), DATA, hashes.SHA256())
+    @classmethod
+    def setUpClass(cls):
+        """Load the fixture key once per class."""
+        cls.key = _fixture_key()
+
+    def test_str_hash(self):
+        """GIVEN ``"sha256"`` / WHEN signing and verifying / THEN verify passes."""
+        sig = self.key.sign(DATA, "sha256")
+        self.key.public_key().verify(sig, DATA, "sha256")
+
+    def test_hash_algorithm_instance(self):
+        """GIVEN ``hashes.SHA256()`` / WHEN signing / THEN the str-named verify accepts it and vice versa."""
+        sig = self.key.sign(DATA, hashes.SHA256())
+        self.key.public_key().verify(sig, DATA, "sha256")
+        self.key.public_key().verify(self.key.sign(DATA), DATA, hashes.SHA256())
 
     def test_tampered_raises_invalid_signature(self):
         """GIVEN a bit-flipped message / WHEN verifying / THEN cryptography's InvalidSignature."""
-        pub = _fixture_public_key()
+        sig = self.key.sign(DATA)
         with self.assertRaises(InvalidSignature):
-            pub.verify(_read("dsa-2048-sha256.sig"), DATA + b"x")
+            self.key.public_key().verify(sig, DATA + b"x")
+
+    def test_unsupported_hash_rejected(self):
+        """GIVEN a hash outside SHA-1 / SHA-2 (SHA-224 to SHA-512) / WHEN verifying / THEN ValueError."""
+        sig = self.key.sign(DATA)
+        for hash_alg in ("shake128", "md5", hashes.SHA3_256(), hashes.SHA512_256()):
+            with self.subTest(hash_alg=hash_alg):
+                with self.assertRaises(ValueError):
+                    self.key.public_key().verify(sig, DATA, hash_alg)
 
     def test_verify_accepts_other_hashes(self):
         """GIVEN OpenSSL signatures with SHA-1/224/256/384/512 / WHEN verifying / THEN they verify."""
-        pub = _fixture_public_key()
+        pub = self.key.public_key()
         for name in ("sha1", "sha224", "sha256", "sha384", "sha512"):
             with self.subTest(hash_alg=name):
                 pub.verify(_read(f"dsa-2048-{name}.sig"), DATA, name)
 
-    def test_unsupported_hash_rejected(self):
-        """GIVEN a hash outside SHA-1 / SHA-2 (SHA-224 to SHA-512) / WHEN verifying / THEN ValueError."""
-        pub = _fixture_public_key()
-        for hash_alg in ("shake128", "md5", hashes.SHA3_256(), hashes.SHA512_256()):
+    def test_signing_only_sha256(self):
+        """GIVEN any hash but SHA-256 / WHEN signing / THEN ValueError."""
+        for hash_alg in ("sha1", "sha224", "sha384", "sha512", hashes.SHA384(), "shake128"):
             with self.subTest(hash_alg=hash_alg):
                 with self.assertRaises(ValueError):
-                    pub.verify(_read("dsa-2048-sha256.sig"), DATA, hash_alg)
+                    self.key.sign(DATA, hash_alg)
 
-    def test_hash_name_must_be_a_string(self):
-        """GIVEN hash_alg None / WHEN verifying / THEN ValueError, not AttributeError."""
-        pub = _fixture_public_key()
+    def test_legacy_key_verifies_but_does_not_sign(self):
+        """GIVEN a 1024-bit OpenSSL key / WHEN used / THEN its SHA-1 signature verifies but it refuses to sign."""
+        key = DSAPrivateKey.load(_read("private-key-dsa-1024.pem"))
+        self.assertEqual(key.key_size, 1024)
+        key.public_key().verify(_read("dsa-1024-sha1.sig"), DATA, "sha1")
         with self.assertRaises(ValueError):
-            pub.verify(b"\x30\x00", DATA, None)  # type: ignore[arg-type]
+            key.sign(DATA)
 
     def test_verify_4096_bit_key(self):
         """GIVEN a 4096-bit OpenSSL key / WHEN verifying its SHA-256 signature / THEN it verifies."""
@@ -167,17 +208,19 @@ class TestVerify(unittest.TestCase):
             DSAPublicKey.load(_spki(p, q, g, y)).verify(sig, DATA)
 
     def test_data_must_be_bytes_like(self):
-        """GIVEN data that is not bytes-like / WHEN verifying / THEN TypeError, never a check against an empty message."""
-        pub = _fixture_public_key()
+        """GIVEN data that is not bytes-like / WHEN signing or verifying / THEN TypeError, never an empty message."""
+        sig = self.key.sign(DATA)
         for data in (None, "keyutils-py dsa wrapper", 5):
             with self.subTest(data=data):
                 with self.assertRaises(TypeError):
-                    pub.verify(_read("dsa-2048-sha256.sig"), data)  # type: ignore[arg-type]
+                    self.key.public_key().verify(sig, data)  # type: ignore[arg-type]
+                with self.assertRaises(TypeError):
+                    self.key.sign(data)  # type: ignore[arg-type]
 
     def test_signature_must_be_bytes_like(self):
         """GIVEN a signature as bytearray or memoryview / WHEN verifying / THEN it verifies; None, str and int are a TypeError."""
-        pub = _fixture_public_key()
-        sig = _read("dsa-2048-sha256.sig")
+        pub = self.key.public_key()
+        sig = self.key.sign(DATA)
         pub.verify(bytearray(sig), DATA)
         pub.verify(memoryview(sig), DATA)
         for bad in (None, "signature", 5):
@@ -185,26 +228,54 @@ class TestVerify(unittest.TestCase):
                 with self.assertRaises(TypeError):
                     pub.verify(bad, DATA)  # type: ignore[arg-type]
 
-    def test_toy_key_cannot_verify(self):
-        """GIVEN a loaded 5-bit key (q = 11) / WHEN any (r, s) is verified / THEN InvalidSignature, never a forgery."""
-        pub = DSAPublicKey.load(_spki(23, 11, 4, pow(4, 3, 23)))
-        for r in range(1, 11):
-            for s in range(1, 11):
-                dss_sig = rfc3279.Dss_Sig_Value()
-                dss_sig["r"] = r
-                dss_sig["s"] = s
-                sig = encode_to_der(dss_sig)
-                with self.subTest(r=r, s=s):
-                    with self.assertRaises(InvalidSignature):
-                        pub.verify(sig, DATA)
-
 
 class TestSerialization(unittest.TestCase):
-    """cryptography-style ``public_bytes`` with DER / PEM round-trips."""
+    """cryptography-style ``*_bytes`` with DER / PEM / encrypted round-trips."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the fixture key once per class."""
+        cls.key = _fixture_key()
+
+    def test_pkcs8_roundtrip(self):
+        """GIVEN PKCS#8 DER and PEM / WHEN reloaded / THEN same private value."""
+        for enc in (Encoding.DER, Encoding.PEM):
+            data = self.key.private_bytes(enc, PrivateFormat.PKCS8, serialization.NoEncryption())
+            self.assertEqual(DSAPrivateKey.load(data).x, self.key.x)
+        self.assertTrue(self.key.private_bytes().endswith(b"-----END PRIVATE KEY-----\n"))
+
+    def test_traditional_openssl_pem(self):
+        """GIVEN TraditionalOpenSSL / WHEN exported / THEN a ``DSA PRIVATE KEY`` block, which is write-only."""
+        data = self.key.private_bytes(Encoding.PEM, PrivateFormat.TraditionalOpenSSL)
+        self.assertTrue(data.startswith(b"-----BEGIN DSA PRIVATE KEY-----"))
+        with self.assertRaises(InvalidKeyData):
+            DSAPrivateKey.load(data)
+
+    def test_encrypted_pem_roundtrip(self):
+        """GIVEN BestAvailableEncryption / WHEN reloaded with the password / THEN same key."""
+        data = self.key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"pw"))
+        self.assertTrue(data.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"))
+        self.assertEqual(DSAPrivateKey.load(data, password=b"pw").x, self.key.x)
+        with self.assertRaises(InvalidKeyData):
+            DSAPrivateKey.load(data)  # no password
+        with self.assertRaises(InvalidKeyData):
+            DSAPrivateKey.load(data, password=b"wrong")
+        with self.assertRaises(ValueError):
+            self.key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"pw"))
+
+    def test_unknown_encryption_fails_closed(self):
+        """GIVEN an unsupported encryption object / WHEN serialising / THEN ValueError, never plaintext."""
+
+        class _Other(serialization.KeySerializationEncryption):
+            pass
+
+        for encoding in (Encoding.PEM, Encoding.DER):
+            with self.assertRaises(ValueError):
+                self.key.private_bytes(encoding, PrivateFormat.PKCS8, _Other())
 
     def test_spki_roundtrip(self):
         """GIVEN SPKI DER and PEM / WHEN reloaded / THEN equal and carries id-dsa."""
-        pub = _fixture_public_key()
+        pub = self.key.public_key()
         der = pub.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
         self.assertEqual(DSAPublicKey.load(der), pub)
         self.assertEqual(DSAPublicKey.load(pub.public_bytes(Encoding.PEM)), pub)
@@ -213,26 +284,41 @@ class TestSerialization(unittest.TestCase):
         self.assertEqual(spki["algorithm"]["algorithm"], rfc5480.id_dsa)
 
     def test_unsupported_encoding_or_format(self):
-        """GIVEN an unsupported encoding or format / WHEN serialising / THEN ValueError."""
-        pub = _fixture_public_key()
+        """GIVEN an unsupported encoding or format / WHEN serialising the public key / THEN ValueError."""
+        pub = self.key.public_key()
         with self.assertRaises(ValueError):
             pub.public_bytes(Encoding.OpenSSH)
         with self.assertRaises(ValueError):
             pub.public_bytes(Encoding.PEM, PublicFormat.PKCS1)
 
     def test_equality(self):
-        """GIVEN two different keys and a reloaded copy / WHEN compared / THEN only the copy is equal, with the same hash."""
-        pub = _fixture_public_key()
+        """GIVEN a reloaded copy and another key / WHEN compared / THEN only the copy is equal, with the same hash."""
+        pub = self.key.public_key()
         other = DSAPublicKey.load(_read("public-key-dsa-4096.pem"))
         copy = DSAPublicKey.load(pub.public_bytes())
         self.assertEqual((pub, hash(pub)), (copy, hash(copy)))
         self.assertNotEqual(pub, other)
         self.assertNotEqual(pub, pub.public_bytes())
 
-    def test_private_pycryptodome_key_refused(self):
-        """GIVEN a private pycryptodome key / WHEN wrapped as DSAPublicKey / THEN ValueError, so public_bytes never exports it."""
+    def test_private_key_hash_leaves_out_the_private_value(self):
+        """GIVEN a private key and a reloaded copy / WHEN hashed / THEN equal keys hash alike, as their public key does."""
+        copy = DSAPrivateKey.load(self.key.private_bytes())
+        self.assertEqual(self.key, copy)
+        self.assertEqual(hash(self.key), hash(copy))
+        self.assertEqual(hash(self.key), hash(self.key.public_key()))  # an int hash of x would reveal x modulo 2**61 - 1
+
+    def test_wrong_kind_of_pycryptodome_key_refused(self):
+        """GIVEN a private key for DSAPublicKey or a public key for DSAPrivateKey / WHEN wrapped / THEN ValueError."""
+        private = DSA.construct((pow(4, 3, 23), 4, 23, 11, 3))
         with self.assertRaises(ValueError):
-            DSAPublicKey(DSA.construct((pow(4, 3, 23), 4, 23, 11, 3)))
+            DSAPublicKey(private)  # public_bytes would otherwise export the private key
+        with self.assertRaises(ValueError):
+            DSAPrivateKey(private.public_key())
+
+    def test_public_cannot_masquerade_as_private(self):
+        """GIVEN a public PEM / WHEN loaded as private / THEN InvalidKeyData."""
+        with self.assertRaises(InvalidKeyData):
+            DSAPrivateKey.load(self.key.public_key().public_bytes())
 
 
 class TestMalformed(unittest.TestCase):
@@ -241,16 +327,20 @@ class TestMalformed(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Collect the numbers of the fixture key once."""
-        pub = _fixture_public_key()
-        cls.p, cls.q, cls.g, cls.y = pub.p, pub.q, pub.g, pub.y
+        key = _fixture_key()
+        pub = key.public_key()
+        cls.p, cls.q, cls.g, cls.y, cls.x = pub.p, pub.q, pub.g, pub.y, key.x
         cls.spki = _spki(cls.p, cls.q, cls.g, cls.y)
+        cls.pkcs8 = _pkcs8(cls.p, cls.q, cls.g, cls.x)
 
-    def test_builder_makes_loadable_key(self):
-        """GIVEN the test builder / WHEN fed the fixture numbers / THEN the key loads (the builder is sound)."""
-        self.assertEqual(DSAPublicKey.load(self.spki), _fixture_public_key())
+    def test_builders_make_loadable_keys(self):
+        """GIVEN the test builders / WHEN fed the fixture numbers / THEN the keys load (builders are sound)."""
+        self.assertEqual(DSAPublicKey.load(self.spki), _fixture_key().public_key())
+        self.assertEqual(DSAPrivateKey.load(self.pkcs8).x, self.x)
+        self.assertEqual(DSAPrivateKey.load(_pkcs8(self.p, self.q, self.g, self.x, self.y)).x, self.x)
 
     def test_malformed_input_is_invalid_key_data(self):
-        """GIVEN broken or inconsistent key bytes / WHEN loaded / THEN InvalidKeyData."""
+        """GIVEN broken or inconsistent key bytes / WHEN loaded as public or private key / THEN InvalidKeyData."""
         ec_spki = (
             ec.generate_private_key(ec.SECP256R1())
             .public_key()
@@ -265,6 +355,7 @@ class TestMalformed(unittest.TestCase):
             "p is zero": _spki(0, self.q, self.g, self.y),
             "p is negative": _spki(-23, self.q, self.g, self.y),
             "q is zero": _spki(self.p, 0, self.g, self.y),
+            "q is zero (private)": _pkcs8(self.p, 0, self.g, self.x),
             "y is one": _spki(self.p, self.q, self.g, 1),
             "y is p - 1 (outside the subgroup)": _spki(self.p, self.q, self.g, self.p - 1),
             "y is p - 1 (order 2)": _spki(23, 2, 22, 22),
@@ -272,12 +363,18 @@ class TestMalformed(unittest.TestCase):
             "wrong algorithm, valid Dss-Parms": _spki(
                 self.p, self.q, self.g, self.y, oid=rfc5480.id_dsa_with_sha256
             ),
+            "wrong algorithm, valid Dss-Parms (private)": _pkcs8(
+                self.p, self.q, self.g, self.x, oid=rfc5480.id_dsa_with_sha256
+            ),
             "not a dsa key": ec_spki,
+            "x equals q": _pkcs8(self.p, self.q, self.g, self.q),
+            "public value does not match": _pkcs8(self.p, self.q, self.g, self.x, self.y + 1),
         }
         for name, data in cases.items():
-            with self.subTest(case=name):
-                with self.assertRaises(InvalidKeyData):
-                    DSAPublicKey.load(data)
+            for loader in (DSAPublicKey.load, DSAPrivateKey.load):
+                with self.subTest(case=name, loader=loader.__qualname__):
+                    with self.assertRaises(InvalidKeyData):
+                        loader(data)
 
     def test_pem_must_be_one_block_with_the_right_label(self):
         """GIVEN PEM with another label, mismatched lines, extra data or non-base64 text / WHEN loaded / THEN InvalidKeyData."""
@@ -296,30 +393,94 @@ class TestMalformed(unittest.TestCase):
                 with self.assertRaises(InvalidKeyData):
                     DSAPublicKey.load(data)
 
+    def test_private_pem_must_be_one_block_with_the_right_label(self):
+        """GIVEN plain or encrypted PEM with another label, extra data or non-base64 text / WHEN loaded / THEN InvalidKeyData."""
+        plain = _read("private-key-dsa-2048.pem")
+        encrypted = _fixture_key().private_bytes(
+            Encoding.PEM, PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"pw")
+        )
+        for name, pem, password, label in (
+            ("plain", plain, None, b"PRIVATE KEY"),
+            ("encrypted", encrypted, b"pw", b"ENCRYPTED PRIVATE KEY"),
+        ):
+            self.assertEqual(DSAPrivateKey.load(pem, password=password).x, self.x)
+            cases = {
+                "wrong BEGIN label": pem.replace(b"BEGIN " + label, b"BEGIN PUBLIC KEY"),
+                "wrong END label": pem.replace(b"END " + label, b"END PUBLIC KEY"),
+                "second block appended": pem + pem,
+                "block of the other kind first": (encrypted if name == "plain" else plain) + pem,
+                "non-base64 character in the body": pem.replace(b"\n", b"\n!\n", 1),
+                "text after END": pem + b"trailing\n",
+            }
+            for case, data in cases.items():
+                with self.subTest(kind=name, case=case):
+                    with self.assertRaises(InvalidKeyData):
+                        DSAPrivateKey.load(data, password=password)
+        with self.assertRaises(InvalidKeyData):  # an encrypted block needs the password, a plain one must not get one
+            DSAPrivateKey.load(encrypted)
+        with self.assertRaises(InvalidKeyData):
+            DSAPrivateKey.load(plain, password=b"pw")
+
+    def test_encrypted_der_loads_with_password(self):
+        """GIVEN an encrypted PKCS#8 in DER form / WHEN loaded with the password / THEN the same key."""
+        pem = _fixture_key().private_bytes(
+            Encoding.PEM, PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"pw")
+        )
+        der = decode_pem_string(pem)
+        self.assertEqual(DSAPrivateKey.load(der, password=b"pw").x, self.x)
+        with self.assertRaises(InvalidKeyData):
+            DSAPrivateKey.load(der, password=b"wrong")
+
     def test_absent_parameters_refused(self):
-        """GIVEN an id-dsa SPKI without domain parameters / WHEN loaded / THEN InvalidKeyData saying so."""
+        """GIVEN an id-dsa SPKI or PKCS#8 without domain parameters / WHEN loaded / THEN InvalidKeyData saying so."""
         with self.assertRaisesRegex(InvalidKeyData, "absent"):
             DSAPublicKey.load(_spki(self.p, self.q, self.g, self.y, with_params=False))
+        with self.assertRaisesRegex(InvalidKeyData, "absent"):
+            DSAPrivateKey.load(_pkcs8(self.p, self.q, self.g, self.x, with_params=False))
 
     def test_non_bytes_input_is_invalid_key_data(self):
         """GIVEN None, str or int instead of bytes / WHEN loaded / THEN InvalidKeyData."""
         for data in (None, "-----BEGIN PUBLIC KEY-----", 5, 2**40):  # an int must be refused before any allocation
-            with self.subTest(data=data):
-                with self.assertRaises(InvalidKeyData):
-                    DSAPublicKey.load(data)  # type: ignore[arg-type]
+            for loader in (DSAPublicKey.load, DSAPrivateKey.load):
+                with self.subTest(data=data, loader=loader.__qualname__):
+                    with self.assertRaises(InvalidKeyData):
+                        loader(data)  # type: ignore[arg-type]
+
+    def test_hash_name_must_be_a_string(self):
+        """GIVEN hash_alg None / WHEN signing or verifying / THEN ValueError, not AttributeError."""
+        key = _fixture_key()
+        with self.assertRaises(ValueError):
+            key.sign(DATA, None)  # type: ignore[arg-type]
+        with self.assertRaises(ValueError):
+            key.public_key().verify(b"\x30\x00", DATA, None)  # type: ignore[arg-type]
+
+    def test_toy_key_cannot_verify(self):
+        """GIVEN a loaded 5-bit key (q = 11) / WHEN any (r, s) is verified / THEN InvalidSignature, never a forgery."""
+        pub = DSAPublicKey.load(_spki(23, 11, 4, pow(4, 3, 23)))
+        for r in range(1, 11):
+            for s in range(1, 11):
+                dss_sig = rfc3279.Dss_Sig_Value()
+                dss_sig["r"] = r
+                dss_sig["s"] = s
+                sig = encode_to_der(dss_sig)
+                with self.subTest(r=r, s=s):
+                    with self.assertRaises(InvalidSignature):
+                        pub.verify(sig, DATA)
 
     def test_oversized_component_refused(self):
-        """GIVEN a p, q, g or y of 4097 bits / WHEN loaded / THEN the size limit refuses it, before any other check."""
+        """GIVEN a p, q, g, y or x of 4097 bits / WHEN loaded / THEN the size limit refuses it first."""
+        # x is bounded too: pow(g, x, p) would otherwise run for seconds on a 122 KiB file.
         big = 2**MAX_DSA_KEY_BITS + 1
-        for name, numbers in (
-            ("p", (big, self.q, self.g, self.y)),
-            ("q", (self.p, big, self.g, self.y)),
-            ("g", (self.p, self.q, big, self.y)),
-            ("y", (self.p, self.q, self.g, big)),
+        for name, loader, data in (
+            ("p", DSAPublicKey.load, _spki(big, self.q, self.g, self.y)),
+            ("q", DSAPublicKey.load, _spki(self.p, big, self.g, self.y)),
+            ("g", DSAPublicKey.load, _spki(self.p, self.q, big, self.y)),
+            ("y", DSAPublicKey.load, _spki(self.p, self.q, self.g, big)),
+            ("x", DSAPrivateKey.load, _pkcs8(self.p, self.q, self.g, big)),
         ):
             with self.subTest(component=name):
                 with self.assertRaisesRegex(InvalidKeyData, "larger than 4096 bits"):
-                    DSAPublicKey.load(_spki(*numbers))
+                    loader(data)
 
     def test_huge_prime_refused_fast(self):
         """GIVEN a huge prime as p or q / WHEN loaded / THEN InvalidKeyData before the slow primality test."""
@@ -332,11 +493,18 @@ class TestMalformed(unittest.TestCase):
                 self.assertLess(time.monotonic() - start, 0.5)
 
     def test_unchecked_pycryptodome_key_refused(self):
-        """GIVEN a pycryptodome key with y = 1, y = p - 1, y outside the subgroup, or a 4097-bit component / WHEN wrapped / THEN InvalidKeyData."""
+        """GIVEN a weak y or a 4097-bit component in a pycryptodome key / WHEN wrapped / THEN InvalidKeyData."""
         for y in (1, self.p - 1, 2):
             with self.subTest(y=y):
                 with self.assertRaises(InvalidKeyData):
                     DSAPublicKey(DSA.construct((y, self.g, self.p, self.q), consistency_check=False))
+                with self.assertRaises(InvalidKeyData):
+                    DSAPrivateKey(DSA.construct((y, self.g, self.p, self.q, 5), consistency_check=False))
+        # A private value that is out of range or does not belong to y is refused as well.
+        for x in (self.x + 1, self.q + self.x):
+            with self.subTest(x=x):
+                with self.assertRaisesRegex(InvalidKeyData, "private value"):
+                    DSAPrivateKey(DSA.construct((self.y, self.g, self.p, self.q, x), consistency_check=False))
         big = 2**MAX_DSA_KEY_BITS + 1
         for name, numbers in (
             ("p", (2, 2, big, 3)),
@@ -347,6 +515,68 @@ class TestMalformed(unittest.TestCase):
             with self.subTest(component=name):
                 with self.assertRaisesRegex(InvalidKeyData, "larger than 4096 bits"):
                     DSAPublicKey(DSA.construct(numbers, consistency_check=False))
+                with self.assertRaisesRegex(InvalidKeyData, "larger than 4096 bits"):
+                    DSAPrivateKey(DSA.construct((*numbers, 2), consistency_check=False))
+
+
+def _tamper_pbkdf2(pem: bytes, iterations=None, key_length=None) -> bytes:
+    """Rewrite the PBKDF2 parameters inside a PBES2 ``ENCRYPTED PRIVATE KEY`` PEM."""
+    enc_pki, _ = try_decode_pyasn1(decode_pem_string(pem), rfc5208.EncryptedPrivateKeyInfo())
+    pbes2, _ = try_decode_pyasn1(enc_pki["encryptionAlgorithm"]["parameters"], rfc8018.PBES2_params())
+    kdf = pbes2["keyDerivationFunc"]
+    params, _ = try_decode_pyasn1(kdf["parameters"], rfc8018.PBKDF2_params())
+    if iterations is not None:
+        params["iterationCount"] = iterations
+    if key_length is not None:
+        params["keyLength"] = key_length
+    kdf["parameters"] = univ.Any(encode_to_der(params))
+    enc_pki["encryptionAlgorithm"]["parameters"] = univ.Any(encode_to_der(pbes2))
+    body = base64.encodebytes(encode_to_der(enc_pki)).decode("ascii")
+    return f"-----BEGIN ENCRYPTED PRIVATE KEY-----\n{body}-----END ENCRYPTED PRIVATE KEY-----\n".encode("ascii")
+
+
+class TestPbkdf2Limits(unittest.TestCase):
+    """Untrusted PBKDF2 parameters must be rejected before any key derivation runs."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Encrypt the fixture key once."""
+        cls.enc = _fixture_key().private_bytes(
+            Encoding.PEM, PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"pw")
+        )
+
+    def test_untampered_file_loads(self):
+        """GIVEN the unmodified encrypted PEM / WHEN loaded / THEN it loads (the helper is sound)."""
+        self.assertEqual(DSAPrivateKey.load(_tamper_pbkdf2(self.enc), password=b"pw").x, _fixture_key().x)
+
+    def test_dsa_load_uses_same_limits(self):
+        """GIVEN a tampered encrypted DSA PEM / WHEN loaded with a password / THEN InvalidKeyData."""
+        bad = _tamper_pbkdf2(self.enc, iterations=MAX_PBKDF2_ITERATIONS + 1)
+        with self.assertRaisesRegex(InvalidKeyData, "iteration count"):
+            DSAPrivateKey.load(bad, password=b"pw")
+        bad = _tamper_pbkdf2(self.enc, key_length=16)
+        with self.assertRaisesRegex(InvalidKeyData, "keyLength"):
+            DSAPrivateKey.load(bad, password=b"pw")
+
+
+class TestGenerate(unittest.TestCase):
+    """Generation goes through pycryptodome and offers only 2048 and 3072 bits."""
+
+    def test_generate_sizes(self):
+        """GIVEN 2048 and 3072 bits / WHEN generating / THEN N is 224 and 256 and the key signs."""
+        for bits, q_bits in ((2048, 224), (3072, 256)):
+            with self.subTest(bits=bits):
+                key = DSAPrivateKey.generate(bits)
+                self.assertEqual(key.key_size, bits)
+                self.assertEqual(key.public_key().q.bit_length(), q_bits)
+                key.public_key().verify(key.sign(DATA), DATA)
+
+    def test_unsupported_size(self):
+        """GIVEN 1024, 1536 or 4096 bits / WHEN generating / THEN ValueError."""
+        for bits in (1024, 1536, 4096):
+            with self.subTest(bits=bits):
+                with self.assertRaises(ValueError):
+                    DSAPrivateKey.generate(bits)
 
 
 if __name__ == "__main__":

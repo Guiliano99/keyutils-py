@@ -89,5 +89,5 @@ says how to set up. The script `scripts/check_pyasn1_facts.py` needs only pyasn1
     (`TestCryptographyInteroperability` in `tests/test_pq_keys.py`; it calls a factory, do not copy that).
   - The liboqs tests (`tests/test_interop_pq_kem_oqs.py`) pass raw key bytes and ciphertexts to liboqs. They build and
     decode no SPKI or OneAsymmetricKey, so they cover no ASN.1 structure.
-- The script exits 0 with "45 of 45 claims hold" and prints `references/output-pyasn1-0.6.5.txt` exactly, except the
-  first line, for pyasn1 0.6.5, the version in `uv.lock`. For another version run it and compare with that file.
+- The script exits 0 with "45 of 45 claims hold" and prints the file in `references/` for the pyasn1 version in
+  `uv.lock` exactly, except the first line. For another version run it and compare with that file.
