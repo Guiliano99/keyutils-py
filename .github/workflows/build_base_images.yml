@@ -20,6 +20,7 @@ on:
     paths:
     - 'data/dockerfiles/Dockerfile.*'
     - 'pyproject.toml'
+    - 'uv.lock'
   workflow_dispatch:
 
 jobs:
