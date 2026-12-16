@@ -602,7 +602,7 @@ requires-dist = [
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.7.0" },
     { name = "pyasn1", specifier = ">=0.6.5,<0.7.0" },
     { name = "pyasn1-alt-modules", specifier = ">=0.4.10,<0.5.0" },
-    { name = "pycryptodome", specifier = ">=4.1.0,<5.0.0" },
+    { name = "pycryptodome", specifier = ">=4.7.0,<5.0.0" },
     { name = "pyhsslms", specifier = "==2.0.1" },
     { name = "pylint", extras = ["spelling"], marker = "extra == 'dev'", specifier = "==4.2.0" },
     { name = "pyright", extras = ["nodejs"], marker = "extra == 'dev'", specifier = "==1.1.414" },

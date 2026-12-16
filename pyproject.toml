@@ -28,7 +28,7 @@ dependencies = [
     "tinyec==0.4.0",
     # Required for RSASSA-PSS-SHAKE128/256 (cryptography has no SHAKE-as-hash)
     # and the FixedSHAKE wrappers in data_objects.py.
-    "pycryptodome>=4.1.0,<5.0.0",
+    "pycryptodome>=4.7.0,<5.0.0",
 ]
 
 [project.optional-dependencies]
