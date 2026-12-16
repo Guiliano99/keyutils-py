@@ -127,6 +127,8 @@ class TestMainAPI(unittest.TestCase):
         for alg_name, key in keys.items():
             with self.subTest(alg_name=alg_name):
                 self.assertTrue(alg_name.startswith("hss"))
+                if key.levels > 8:
+                    self.skipTest("RFC 8554 allows at most 8 HSS levels; this key is for negative tests.")
                 # Round-trip sign with each loaded key (each used once -- safe for fresh fixtures).
                 sig = sign_data(b"check", key)
                 verify_signature(key.public_key(), sig, b"check")

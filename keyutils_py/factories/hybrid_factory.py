@@ -366,6 +366,11 @@ class HybridKeyFactory(AbstractKeyFactory):
         return key
 
     @staticmethod
+    def _has_rsa_size(key: Union[RSAPrivateKey, RSAPublicKey], trad_name: str) -> bool:
+        """Return whether ``key`` has the size in a traditional name such as ``rsa2048-pss``."""
+        return key.key_size == int(trad_name.replace("-pss", "").replace("rsa", ""))
+
+    @staticmethod
     def _load_trad_composite_private_key(trad_name: str, trad_key_bytes: bytes, prefix: str = "Sig"):
         """Load a traditional key for composite sig/kem from raw/DER bytes."""
         try:
@@ -378,6 +383,8 @@ class HybridKeyFactory(AbstractKeyFactory):
                 trad_key = load_der_private_key(trad_key_bytes, password=None)
                 if not isinstance(trad_key, RSAPrivateKey):
                     raise InvalidKeyData(f"Expected RSA private key, got {type(trad_key)}")
+                if not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
+                    raise InvalidKeyData(f"Expected an RSA key for {trad_name}, got {trad_key.key_size} bits.")
                 return trad_key
             raise ValueError(f"Unsupported trad key type for composite {prefix}: {trad_name!r}")
         except (ValueError, InvalidKeyData):
@@ -420,13 +427,28 @@ class HybridKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def from_one_asym_key(one_asym_key: Union[rfc5958.OneAsymmetricKey, bytes]) -> HybridPrivateKey:
-        """Load a hybrid private key from a OneAsymmetricKey structure."""
+        """Load a hybrid private key from a OneAsymmetricKey structure.
+
+        :raises InvalidKeyData: If the algorithm identifier has parameters or the key data is malformed.
+        :raises MismatchingKey: If the public key does not match the private key.
+        :raises BadAlg: If the OID is no hybrid algorithm.
+        """
+        try:
+            return HybridKeyFactory._load_private_key(one_asym_key)
+        except ValueError as exc:
+            raise InvalidKeyData(f"Invalid hybrid private key: {exc}") from exc
+
+    @staticmethod
+    def _load_private_key(one_asym_key: Union[rfc5958.OneAsymmetricKey, bytes]) -> HybridPrivateKey:
+        """Load the key for :meth:`from_one_asym_key`."""
         if isinstance(one_asym_key, bytes):
             one_asym_key = try_decode_pyasn1(one_asym_key, rfc5958.OneAsymmetricKey())[0]
 
         parsed_key: rfc5958.OneAsymmetricKey = one_asym_key  # type: ignore[assignment]
         oid = parsed_key["privateKeyAlgorithm"]["algorithm"]
         alg_oid = str(oid)
+        if parsed_key["privateKeyAlgorithm"]["parameters"].isValue:
+            raise InvalidKeyData(f"The private key parameters MUST be absent for {may_return_oid_to_name(oid)}.")
 
         private_bytes = parsed_key["privateKey"].asOctets()
         public_bytes = parsed_key["publicKey"].asOctets() if parsed_key["publicKey"].isValue else None
@@ -573,6 +595,20 @@ class HybridKeyFactory(AbstractKeyFactory):
     # ------------------------------------------------------------------
 
     @staticmethod
+    def _load_uncompressed_ec_point(curve: ec.EllipticCurve, data: bytes, name: str) -> ec.EllipticCurvePublicKey:
+        """Load the EC key of a composite key, which MUST be an uncompressed point.
+
+        RFC 10073 Section 4 (ECDSA) and draft-ietf-lamps-pq-composite-kem-14 Section 4 (ECDH) ask for the
+        uncompressed X9.62 point with the leading octet 0x04; ``from_encoded_point`` also takes a compressed one.
+
+        :raises InvalidKeyData: If ``data`` does not start with 0x04.
+        :raises ValueError: If the point has the wrong length or is not on the curve (``cryptography``).
+        """
+        if data[:1] != b"\x04":
+            raise InvalidKeyData(f"The EC key of {name} must be an uncompressed point (first octet 0x04).")
+        return ec.EllipticCurvePublicKey.from_encoded_point(curve, data)
+
+    @staticmethod
     def _load_composite_sig_from_spki(oid: univ.ObjectIdentifier, public_key_bytes: bytes) -> CompositeSigPublicKey:
         """Load a CompositeSigPublicKey from raw public-key bytes + OID."""
         orig_name = COMPOSITE_SIG_OID_TO_NAME[oid]
@@ -584,15 +620,16 @@ class HybridKeyFactory(AbstractKeyFactory):
         elif trad_name == "ed25519":
             trad_key = ed25519.Ed25519PublicKey.from_public_bytes(rest)
         elif trad_name.startswith("ecdsa-"):
-            trad_key = ec.EllipticCurvePublicKey.from_encoded_point(
-                CURVE_NAMES_TO_INSTANCES[trad_name.replace("ecdsa-", "")],
-                rest,
+            trad_key = HybridKeyFactory._load_uncompressed_ec_point(
+                CURVE_NAMES_TO_INSTANCES[trad_name.replace("ecdsa-", "")], rest, orig_name
             )
         else:
             _, rest_dec = try_decode_pyasn1(rest, rfc3370.RSAPublicKey())
             if rest_dec:
                 raise InvalidKeyData(f"Unexpected composite-sig traditional key data for {orig_name}")
             trad_key = load_der_public_key(rest)
+            if not isinstance(trad_key, RSAPublicKey) or not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
+                raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {orig_name}.")
 
         if not isinstance(pq_key, MLDSAPublicKey):
             raise InvalidKeyData(f"Expected ML-DSA public key for {orig_name}, got: {type(pq_key)}")
@@ -615,11 +652,13 @@ class HybridKeyFactory(AbstractKeyFactory):
             curve = CURVE_NAMES_TO_INSTANCES.get(curve_name)
             if curve is None:
                 raise InvalidKeyCombination(f"Unsupported ECDH curve: {curve_name}")
-            trad_key = ec.EllipticCurvePublicKey.from_encoded_point(curve, rest)
+            trad_key = HybridKeyFactory._load_uncompressed_ec_point(curve, rest, orig_name)
         elif trad_name.startswith("rsa"):
             trad_key = load_der_public_key(rest)
             if not isinstance(trad_key, RSAPublicKey):
                 raise InvalidKeyCombination(f"Expected RSA public key, got {type(trad_key)}")
+            if not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
+                raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {orig_name}.")
             trad_key = RSAEncapKey(trad_key)
         else:
             raise ValueError(f"Unsupported traditional key type: {trad_name}")
@@ -631,10 +670,27 @@ class HybridKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def load_hybrid_public_key_from_spki(spki: rfc5280.SubjectPublicKeyInfo) -> HybridPublicKey:
-        """Load any hybrid public key from a SubjectPublicKeyInfo structure."""
+        """Load any hybrid public key from a SubjectPublicKeyInfo structure.
+
+        :raises InvalidKeyData: If the SPKI has parameters: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
+            Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3); or if the key data does not have the form of
+            its algorithm.
+        :raises BadAlg: If the OID is no hybrid algorithm.
+        """
+        try:
+            return HybridKeyFactory._load_public_key(spki)
+        except ValueError as exc:
+            raise InvalidKeyData(f"Invalid hybrid public key: {exc}") from exc
+
+    @staticmethod
+    def _load_public_key(spki: rfc5280.SubjectPublicKeyInfo) -> HybridPublicKey:
+        """Load the key for :meth:`load_hybrid_public_key_from_spki`."""
         oid = spki["algorithm"]["algorithm"]
         alg_oid = str(oid)
         pub_bytes = spki["subjectPublicKey"].asOctets()
+
+        if spki["algorithm"]["parameters"].isValue:
+            raise InvalidKeyData(f"The SPKI parameters MUST be absent for {may_return_oid_to_name(oid)}.")
 
         if alg_oid == XWING_OID_STR:
             return XWingPublicKey.from_public_bytes(pub_bytes)
@@ -711,11 +767,14 @@ class HybridKeyFactory(AbstractKeyFactory):
             curve = rest.lstrip("-") if rest else None
 
         trad_key = TradKeyFactory.generate_trad_key(trad_name, curve=curve, length=length)
-        return HybridKeyFactory.generate_hybrid_key(
+        key = HybridKeyFactory.generate_hybrid_key(
             f"composite-{prefix}",
             pq_key=pq_key,
             trad_key=trad_key,  # type: ignore[arg-type]
         )
+        # Raises InvalidKeyCombination for a combination without OID (RSA is checked in its RSASSA-PSS form).
+        key.public_key().get_oid()  # type: ignore[attr-defined]
+        return key
 
     @staticmethod
     def _generate_chempat_key_by_name(algorithm: str) -> HybridPrivateKey:

@@ -152,7 +152,7 @@ The everyday surface lives at the top level:
 
 | Concern | Functions |
 |---|---|
-| Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_public_key_from_file` |
+| Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `validate_sig_alg_id` |
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
