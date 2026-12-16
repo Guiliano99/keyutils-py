@@ -194,7 +194,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   `manipulate_first_byte`. Do not copy these patterns into new tests.
 - Style: `unittest` (no pytest), and a three-line GIVEN/WHEN/THEN docstring per test (see
   `tests/test_ml_kem_encaps.py`). Many test files, among them `tests/test_trad_keys.py`, use a
-  one-line form `"""GIVEN x / WHEN y / THEN z."""` in place of it.
+  one-line form `"""GIVEN x / WHEN y / THEN z."""` that `check_gwt_docstrings.py` rejects.
 - A fix comes with a test that fails without the fix: run it on the base (RED), then with the
   change (GREEN). The code, the test and the `CHANGELOG.md` entry go in one PR.
 - No duplicated or irrelevant tests. A test lives in the repository whose code it tests and is
@@ -209,6 +209,15 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   SEQUENCE OF).
 - A field of a structure is tested with `field.isValue`; an absent field is never `None`.
 - `univ.Boolean` has no `asBoolean()`; decode a Boolean field with `bool(field)`.
+
+## Skills
+
+Skills for AI coding agents are in `.agents/skills/`. Read the `SKILL.md` of a skill and its
+`profiles/keyutils-py.md` before you use it.
+
+| Skill | Use it for |
+|---|---|
+| `.agents/skills/python-unit-test-given-when-then` | GIVEN/WHEN/THEN docstrings; checker `scripts/check_gwt_docstrings.py` |
 
 ## Repository rules
 

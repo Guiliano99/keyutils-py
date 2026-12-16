@@ -1,0 +1,4 @@
+interface:
+  display_name: "Python Unit Tests (Given/When/Then)"
+  short_description: "Write unittest cases with GWT docstrings."
+  default_prompt: "Use $python-unit-test-given-when-then to add deterministic unit tests with GIVEN/WHEN/THEN docstrings."
