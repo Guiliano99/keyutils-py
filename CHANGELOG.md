@@ -42,6 +42,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- The `pq` extra uses upstream `liboqs-python` releases from `0.16.0` up to,
+  but not including, `0.18.0`. The Docker base image builds the matching
+  native release with stateful signatures and Classic McEliece enabled.
+- Multilevel HSS signatures use the HSS verifier in `pyhsslms` instead of
+  a single-level liboqs LMS mechanism, which rejects them in liboqs 0.17.
+
 - FrodoKEM algorithm identifiers now follow
   [draft-ietf-lamps-frodokem-certificates-00](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-00.txt)
   (ISO/IEC 18033-2 KEM arc `1.0.18033.2.2.7`) instead of the former ad-hoc
