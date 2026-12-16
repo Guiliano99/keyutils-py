@@ -136,7 +136,8 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 ## Public API
 
 `__all__` in `keyutils_py/__init__.py` lists it: `generate_key`, `save_key`,
-`load_private_key_from_file`, `load_public_key_from_file`, `prepare_spki`, `get_key_name`,
+`load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`,
+`load_public_key_from_spki`, `prepare_spki`, `get_key_name`,
 `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`,
 `validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`,
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
@@ -183,10 +184,8 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   (through `tests/conftest.py`) or create it with `generate_key` and `save_key`. A test that needs
   a key class for `isinstance` imports it from `keyutils_py.types`; if `types.py` lacks the class,
   add it there first (Rule 2). `InvalidKeyData` comes from `keyutils_py.exceptions`.
-- `load_public_key_from_spki` and `load_private_key_from_one_asym_key` are not in
-  `keyutils_py/__init__.py`: they exist only as factory methods and the private
-  `_load_private_key_from_one_asym_key` in `keyutils.py`. Loader tests for them wait until the
-  public functions exist.
+- `load_public_key_from_spki` and `load_private_key_from_one_asym_key` take DER bytes or a
+  decoded structure, so a test of a crafted structure needs no temporary file.
 - Many existing test files reach into internals.
   `grep -rlE '^\s*from keyutils_py\.(factories|keys)' tests` lists those that import factories or
   key modules. `tests/test_security_utils.py` and `tests/test_helpers.py` also import private `_`

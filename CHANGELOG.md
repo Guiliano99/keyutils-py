@@ -5,6 +5,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+## Added
+
+- `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
+  a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
+  post-quantum, stateful-hash and hybrid keys that the file loaders support; other keys raise `NotImplementedError`.
+  `load_public_key_from_file` now uses `load_public_key_from_spki`.
+
 ## Changed
 
 - The `pq` extra uses upstream `liboqs-python` releases from `0.16.0` up to,

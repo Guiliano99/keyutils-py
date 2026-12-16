@@ -431,6 +431,25 @@ def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 
 
+def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricKey]):
+    """Load a private key from a ``OneAsymmetricKey`` (DER bytes or a decoded structure).
+
+    :raises InvalidKeyData: If DER bytes do not decode to a ``OneAsymmetricKey``.
+    :raises BadAsn1Data: If DER bytes have a remainder.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    if isinstance(data, (bytes, bytearray)):
+        try:
+            one_asym_key, rest = try_decode_pyasn1(bytes(data), rfc5958.OneAsymmetricKey())
+        except Exception as exc:  # noqa: BLE001
+            raise InvalidKeyData("Failed to decode OneAsymmetricKey.") from exc
+        if rest:
+            raise BadAsn1Data("OneAsymmetricKey")
+    else:
+        one_asym_key = data
+    return _load_private_key_from_one_asym_key(one_asym_key)
+
+
 def load_private_key_from_file(filepath: str, password: Optional[str] = "11111"):
     """Load a private key from a PEM file (PKCS#8 or plain)."""
     with open(filepath, "rb") as fh:
@@ -450,15 +469,22 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
     return _load_private_key_from_one_asym_key(one_asym_key)
 
 
-def load_public_key_from_file(filepath: str):
-    """Load a public key from a PEM ``SubjectPublicKeyInfo`` file."""
-    der = load_and_decode_pem_file(filepath)
-    try:
-        spki, rest = try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())
-    except Exception as exc:  # noqa: BLE001
-        raise InvalidKeyData(f"Failed to decode SubjectPublicKeyInfo from {filepath}.") from exc
-    if rest:
-        raise BadAsn1Data("SubjectPublicKeyInfo")
+def load_public_key_from_spki(data: Union[bytes, rfc5280.SubjectPublicKeyInfo]):
+    """Load a public key from a ``SubjectPublicKeyInfo`` (DER bytes or a decoded structure).
+
+    :raises InvalidKeyData: If DER bytes do not decode to a ``SubjectPublicKeyInfo``.
+    :raises BadAsn1Data: If DER bytes have a remainder.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    if isinstance(data, (bytes, bytearray)):
+        try:
+            spki, rest = try_decode_pyasn1(bytes(data), rfc5280.SubjectPublicKeyInfo())
+        except Exception as exc:  # noqa: BLE001
+            raise InvalidKeyData("Failed to decode SubjectPublicKeyInfo.") from exc
+        if rest:
+            raise BadAsn1Data("SubjectPublicKeyInfo")
+    else:
+        spki = data
     oid = spki["algorithm"]["algorithm"]
     if oid in PQ_STATEFUL_HASH_SIG_OID_2_NAME:
         require_oqs_if_needed(PQ_STATEFUL_HASH_SIG_OID_2_NAME[oid])
@@ -469,6 +495,18 @@ def load_public_key_from_file(filepath: str):
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.load_hybrid_public_key_from_spki(spki)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
+
+
+def load_public_key_from_file(filepath: str):
+    """Load a public key from a PEM ``SubjectPublicKeyInfo`` file."""
+    der = load_and_decode_pem_file(filepath)
+    try:
+        spki, rest = try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())
+    except Exception as exc:  # noqa: BLE001
+        raise InvalidKeyData(f"Failed to decode SubjectPublicKeyInfo from {filepath}.") from exc
+    if rest:
+        raise BadAsn1Data("SubjectPublicKeyInfo")
+    return load_public_key_from_spki(spki)
 
 
 def _stateful_hash_filename_to_algorithm(filename: str) -> Optional[str]:
@@ -968,4 +1006,7 @@ __all__ = [
     # Negative-test helpers
     "manipulate_sig_based_on_key",
     "modify_pq_stateful_sig_private_key",
+    # Loading
+    "load_private_key_from_one_asym_key",
+    "load_public_key_from_spki",
 ]
