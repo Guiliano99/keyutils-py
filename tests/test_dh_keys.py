@@ -7,6 +7,7 @@ import base64
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 import warnings
 from unittest import mock
@@ -25,10 +26,17 @@ from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958, rfc8018
 
+from keyutils_py import (
+    load_private_key_from_file,
+    load_private_key_from_one_asym_key,
+    load_public_key_from_file,
+    load_public_key_from_spki,
+    save_key,
+)
 from keyutils_py.data import KEYS_DIR
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import BadAlg, InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import encrypt_private_key_pkcs8
-from keyutils_py.keyutils import get_key_name, prepare_spki
+from keyutils_py.keyutils import generate_key_based_on_alg_id, get_key_name, prepare_alg_id, prepare_spki
 from keyutils_py.oids import dh_key_agreement
 from keyutils_py.types import DHPrivateKey, DHPublicKey
 
@@ -769,6 +777,75 @@ class TestDHGeneration(unittest.TestCase):
         )
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class TestDHLoading(unittest.TestCase):
+    """DH keys through the package loaders and ``save_key``."""
+
+    def test_file_loaders_read_the_openssl_fixtures(self):
+        """
+        GIVEN the DH and DHX key files written by OpenSSL.
+        WHEN loading them with the file loaders,
+        THEN the private key and its public key are DH keys that match.
+        """
+        for name in FIXTURES:
+            public = load_public_key_from_file(os.path.join(KEYS_DIR, "trad_keys", f"public-key-{name}.pem"))
+            self.assertIsInstance(public, DHPublicKey)
+            for suffix in ("", "-encrypted"):
+                with self.subTest(name=name + suffix):
+                    path = os.path.join(KEYS_DIR, "trad_keys", f"private-key-{name}{suffix}.pem")
+                    key = load_private_key_from_file(path, password=PASSWORD if suffix else None)
+                    self.assertIsInstance(key, DHPrivateKey)
+                    self.assertEqual(key.public_key(), public)
+
+    def test_der_loaders_read_both_key_algorithms(self):
+        """
+        GIVEN the DER of a DH and a DHX key pair.
+        WHEN loading it as SubjectPublicKeyInfo and OneAsymmetricKey,
+        THEN DH keys that match are returned.
+        """
+        for name in FIXTURES:
+            with self.subTest(name=name):
+                public = load_public_key_from_spki(_pem_der(_read(f"public-key-{name}.pem")))
+                key = load_private_key_from_one_asym_key(_pem_der(_read(f"private-key-{name}.pem")))
+                self.assertIsInstance(public, DHPublicKey)
+                self.assertIsInstance(key, DHPrivateKey)
+                self.assertEqual(key.public_key(), public)
+
+    def test_cut_der_raises_invalid_key_data(self):
+        """
+        GIVEN DH key DER with the last byte removed.
+        WHEN loading it,
+        THEN InvalidKeyData is raised.
+        """
+        with self.assertRaises(InvalidKeyData):
+            load_public_key_from_spki(_pem_der(_read("public-key-dh-ffdhe2048.pem"))[:-1])
+        with self.assertRaises(InvalidKeyData):
+            load_private_key_from_one_asym_key(_pem_der(_read("private-key-dh-ffdhe2048.pem"))[:-1])
+
+    def test_save_key_round_trip(self):
+        """
+        GIVEN a DH private key.
+        WHEN saving it with and without a password and loading the file,
+        THEN the same key is returned.
+        """
+        key = DHPrivateKey.generate(key_size=2048)
+        with tempfile.TemporaryDirectory() as tmp:
+            for password in (PASSWORD, None):
+                with self.subTest(password=password):
+                    path = os.path.join(tmp, "dh.pem")
+                    save_key(key, path, password=password)
+                    self.assertEqual(load_private_key_from_file(path, password=password), key)
+
+    def test_generate_based_on_alg_id_is_refused(self):
+        """
+        GIVEN a DH key algorithm.
+        WHEN generating a key based on it,
+        THEN BadAlg is raised.
+        """
+        for oid in (rfc3279.dhpublicnumber, dh_key_agreement):
+            with self.subTest(oid=str(oid)), self.assertRaises(BadAlg):
+                generate_key_based_on_alg_id(prepare_alg_id(oid))
 
 
 if __name__ == "__main__":

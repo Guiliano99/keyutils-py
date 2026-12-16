@@ -7,10 +7,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
+  `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
+  `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
 - Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
-  post-quantum, stateful-hash, hybrid and DSA keys that the file loaders support; other keys raise `NotImplementedError`.
+  post-quantum, stateful-hash, hybrid, DSA and DH keys that the file loaders support; other keys raise `NotImplementedError`.
   `load_public_key_from_file` now uses `load_public_key_from_spki`.
 - DSA wrapper classes `DSAPrivateKey` and `DSAPublicKey` in
   `keyutils_py/keys/trad_keys.py`, backed by `pycryptodome`. They replace the
@@ -139,13 +142,12 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `TradKeyFactory.load_public_key_from_spki` and
   `TradKeyFactory.load_private_key_from_one_asym_key` load DSA keys;
   `load_private_key_from_file`, `load_public_key_from_file` and `compute_ecdh`
-  use them. For other traditional key types both methods still raise
-  `NotImplementedError`. A DSA `OneAsymmetricKey` with a version other than 0
+  use them. Apart from DSA and DH, both methods still raise
+  `NotImplementedError` for traditional keys. A DSA `OneAsymmetricKey` with a version other than 0
   or 1, or with a public key in version 0, raises `InvalidKeyData`.
-- `compute_ecdh` no longer hands the key of a DSA certificate to
+- `compute_ecdh` no longer hands the key of a DSA or DH certificate to
   `cryptography`; it raises its usual "does not carry an ECDH public key"
-  `ValueError`, or `InvalidKeyData` if the DSA key in the certificate is
-  malformed.
+  `ValueError`, or `InvalidKeyData` if that key is malformed.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
