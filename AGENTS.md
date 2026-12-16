@@ -78,6 +78,7 @@ rejected in review.
   from a file changes the decision: then add it through `TradKeyFactory` (Rule 1) and name the
   reversed decision in the PR description.
 
+`docs/adding-a-key-type.md` is the full guide for every key family and for a new crypto library.
 To add a traditional algorithm, do these in order:
 
 1. The private and public key classes in `keys/trad_keys.py`, each with `load` (parse, validate,
