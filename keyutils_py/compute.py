@@ -31,7 +31,7 @@ from Crypto.PublicKey import RSA
 from Crypto.Signature import pss
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, padding, rsa, x448, x25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa, x448, x25519
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc8017, rfc9480, rfc9481
 
@@ -44,6 +44,7 @@ from keyutils_py.exceptions import (
     BadSigAlgIDParams,
     InvalidKeyCombination,
 )
+from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.abstract_pq import (
     PQKEMPrivateKey,
     PQKEMPublicKey,
@@ -67,6 +68,7 @@ from keyutils_py.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncap
 from keyutils_py.oids import (
     COMPOSITE_SIG_OID_TO_NAME,
     CURVE_2_COFACTORS,
+    DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
     PQ_SIG_OID_2_NAME,
     PQ_SIG_PRE_HASH_OID_2_NAME,
@@ -79,7 +81,7 @@ from keyutils_py.oids import (
     hash_name_to_instance,
     may_return_oid_to_name,
 )
-from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey, SignKey, VerifyKey
+from keyutils_py.types import DSAPrivateKey, DSAPublicKey, ECDHPrivateKey, ECDHPublicKey, SignKey, VerifyKey
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     encode_to_der,
@@ -299,7 +301,7 @@ def sign_data(data: bytes, key: SignKey, **kwargs) -> bytes:
     * :class:`ec.EllipticCurvePrivateKey` produces an ECDSA signature; the digest
       defaults to ``sha256`` and may be overridden via ``hash_alg``.
     * Ed25519 / Ed448 keys sign the message directly (no ``hash_alg``).
-    * :class:`dsa.DSAPrivateKey` produces a DSA signature; the digest defaults to
+    * :class:`DSAPrivateKey` produces a DSA signature; the digest defaults to
       ``sha256`` and may be overridden via ``hash_alg``.
 
     :param data: The message bytes to sign.
@@ -331,9 +333,8 @@ def sign_data(data: bytes, key: SignKey, **kwargs) -> bytes:
         return key.sign(data, ec.ECDSA(hash_name_to_instance(hash_alg)))
     if isinstance(key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey)):
         return key.sign(data)
-    if isinstance(key, dsa.DSAPrivateKey):
-        hash_alg = kwargs.get("hash_alg") or "sha256"
-        return key.sign(data, hash_name_to_instance(hash_alg))
+    if isinstance(key, DSAPrivateKey):
+        return key.sign(data, kwargs.get("hash_alg") or "sha256")
     raise NotImplementedError(f"{type(key).__name__}: {NOT_IMPLEMENTED_HINT}")
 
 
@@ -347,6 +348,8 @@ def verify_signature(public_key: VerifyKey, signature: bytes, data: bytes, **kwa
     * :class:`ec.EllipticCurvePublicKey` verifies an ECDSA signature; the digest
       defaults to ``sha256`` and may be overridden via ``hash_alg``.
     * Ed25519 / Ed448 keys verify the message directly.
+    * :class:`DSAPublicKey` verifies a DSA signature; the digest defaults to
+      ``sha256`` and may be overridden via ``hash_alg``.
 
     :param public_key: The signature public key selecting the algorithm.
     :param signature: The signature bytes to check.
@@ -380,6 +383,9 @@ def verify_signature(public_key: VerifyKey, signature: bytes, data: bytes, **kwa
         return
     if isinstance(public_key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
         public_key.verify(signature, data)
+        return
+    if isinstance(public_key, DSAPublicKey):
+        public_key.verify(signature, data, kwargs.get("hash_alg") or "sha256")
         return
     raise NotImplementedError(f"{type(public_key).__name__}: {NOT_IMPLEMENTED_HINT}")
 
@@ -447,17 +453,16 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     """Sign ``data`` using the algorithm described by ``alg_id``.
 
     The OID in ``alg_id`` is validated and matched against ``key``: each key
-    family (RSA-PKCS#1-v1.5, RSASSA-PSS, ECDSA, EdDSA, PQ, stateful-hash and
+    family (RSA-PKCS#1-v1.5, RSASSA-PSS, DSA, ECDSA, EdDSA, PQ, stateful-hash and
     composite) only accepts an algorithm identifier from its own family, so a key
-    paired with a foreign OID is rejected rather than silently mis-signed. DSA
-    keys are rejected: DSA signing is only available through :func:`sign_data`.
+    paired with a foreign OID is rejected rather than silently mis-signed. For DSA,
+    only ``id-dsa-with-sha256`` is supported.
 
     :param key: The signature private key. Must match the ``alg_id`` family.
     :param alg_id: The :class:`AlgorithmIdentifier` selecting the algorithm
         (and, for RSASSA-PSS, carrying its parameters).
     :param data: The message bytes to sign.
-    :raises BadAlg: If the OID is not a supported signature OID, or ``key`` is a
-        DSA key (DSA is not supported here).
+    :raises BadAlg: If the OID is not a supported signature OID or ``key`` is not a signature private key.
     :raises BadSigAlgID: If ``key`` does not match the algorithm identifier
         (including a RSASSA-PSS ``alg_id`` paired with a non-RSA key).
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
@@ -465,10 +470,15 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     name = _resolve_sig_alg_name(alg_id)
     if not isinstance(key, _AllSigPriv):
         raise BadAlg(f"Key is not a signature private key (got {type(key).__name__}).")
-    if isinstance(key, dsa.DSAPrivateKey):
-        raise BadAlg("DSA algorithm is not supported.")
-
     oid = alg_id["algorithm"]
+    if isinstance(key, DSAPrivateKey):
+        if oid not in DSA_OID_2_NAME:
+            raise BadSigAlgID(f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not a DSA signature OID.")
+        hash_alg = DSA_OID_2_NAME[oid].split("-", 1)[1]
+        return key.sign(data, hash_alg)
+    if oid in DSA_OID_2_NAME:
+        raise BadSigAlgID(f"DSA alg_id requires a DSA private key (got {type(key).__name__}).")
+
     if oid in RSASSA_PSS_OID_2_NAME:
         if not isinstance(key, rsa.RSAPrivateKey):
             raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA private key (got {type(key).__name__}).")
@@ -524,14 +534,14 @@ def verify_signature_with_alg_id(
 
     The verification counterpart of :func:`sign_with_alg_id`: the OID in
     ``alg_id`` is validated and must belong to the same family as ``public_key``.
-    RSA-SHA1 (``sha1WithRSAEncryption``) and DSA keys are rejected.
+    RSA-SHA1 (``sha1WithRSAEncryption``), DSA signature OIDs and DSA keys are rejected.
 
     :param public_key: The signature public key. Must match the ``alg_id`` family.
     :param alg_id: The :class:`AlgorithmIdentifier` selecting the algorithm.
     :param data: The message bytes the signature is over.
     :param signature: The signature bytes to check.
     :raises BadAlg: If the OID is not a supported signature OID, the OID is
-        RSA-SHA1, or ``public_key`` is a DSA key (DSA is not supported here).
+        RSA-SHA1 or DSA, or ``public_key`` is a DSA key (DSA is not supported here).
     :raises BadSigAlgID: If ``public_key`` does not match the algorithm identifier
         (including a RSASSA-PSS ``alg_id`` paired with a non-RSA key).
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
@@ -540,10 +550,10 @@ def verify_signature_with_alg_id(
     name = _resolve_sig_alg_name(alg_id)
     if not isinstance(public_key, _AllSigPub):
         raise BadAlg(f"Public key is not a signature public key (got {type(public_key).__name__}).")
-    if isinstance(public_key, dsa.DSAPublicKey):
+    oid = alg_id["algorithm"]
+    if isinstance(public_key, DSAPublicKey) or oid in DSA_OID_2_NAME:
         raise BadAlg("DSA algorithm is not supported.")
 
-    oid = alg_id["algorithm"]
     if oid in RSASSA_PSS_OID_2_NAME:
         if not isinstance(public_key, rsa.RSAPublicKey):
             raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA public key (got {type(public_key).__name__}).")
@@ -817,8 +827,10 @@ def _compute_ecdh_with_cofactor(
 def _public_key_from_cert(cert: rfc9480.CMPCertificate) -> Any:
     """Extract and decode the public key from a :class:`CMPCertificate`."""
     spki = cert["tbsCertificate"]["subjectPublicKeyInfo"]
-    der = encode_to_der(spki)
-    return serialization.load_der_public_key(der)
+    # cryptography warns about (and will drop) DSA keys, so an id-dsa key never reaches it.
+    if TradKeyFactory.is_trad_oid(spki["algorithm"]["algorithm"]):
+        return TradKeyFactory.load_public_key_from_spki(spki)
+    return serialization.load_der_public_key(encode_to_der(spki))
 
 
 def compute_ecdh(

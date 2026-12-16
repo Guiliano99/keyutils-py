@@ -62,8 +62,9 @@ as `InvalidKeyData`.
 - `TraditionalOpenSSL` output is write-only: keys are read from PKCS#8 and
   `SubjectPublicKeyInfo`. No SSH key formats.
 - Malformed input raises `InvalidKeyData`, not the library's own errors.
-- DSA is still rejected by the `AlgorithmIdentifier`-driven `sign_with_alg_id` /
-  `verify_signature_with_alg_id` paths, exactly as before.
+- `sign_with_alg_id` accepts `id-dsa-with-sha256` with absent parameters and
+  a DSA private key. `verify_signature_with_alg_id` still rejects DSA; use
+  the wrapper's `verify` or the key-driven `verify_signature` for legacy signatures.
 
 Alternatives rejected: dropping DSA (`id-dsa` keys and `dsa-with-sha256`
 signatures still have to be loaded and checked), and hand-rolling DSA with

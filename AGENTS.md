@@ -13,10 +13,11 @@ disagree, `keyutils_py/__init__.py` and `.github/workflows/check_quality.yml` ar
 `keyutils-py` generates, loads and saves post-quantum, stateful hash-based (HSS/LMS, XMSS, XMSSMT)
 and hybrid (composite, Chempat, X-Wing) keys, and signs, verifies, encapsulates and decapsulates
 with them. `compute.py` also accepts some traditional keys made by `cryptography`; which types
-differs per function, so read the function before you rely on it. `generate_key` raises
-`NotImplementedError` for a traditional algorithm name, and no traditional key is loaded from or
-saved to a file (Rule 1). It is the key layer that test suites use to check real implementations. It
-is not a production crypto library:
+differs per function, so read the function before you rely on it. DSA keys must be the pycryptodome
+classes of `keys/trad_keys.py`: a `cryptography` DSA key is refused. `generate_key` raises
+`NotImplementedError` for a traditional algorithm name and `save_key` for a traditional key. The
+file loaders load only DSA among the traditional keys (Rule 1). It is the key layer that test suites
+use to check real implementations. It is not a production crypto library:
 
 - Negative testing is a first-class use: `manipulate_sig_based_on_key` and
   `modify_pq_stateful_sig_private_key` (`keyutils.py`) produce invalid material on purpose. Do not
@@ -51,18 +52,23 @@ rejected in review.
 - The factories are in `keyutils_py/factories/`: `TradKeyFactory` (RSA, DSA, EC, EdDSA, X25519,
   X448, DH), `PQKeyFactory`, `PQStatefulSigFactory`, `HybridKeyFactory`. Each generates a key by
   name. `PQKeyFactory`, `PQStatefulSigFactory` and `HybridKeyFactory` also load a key from a
-  `SubjectPublicKeyInfo` or a `OneAsymmetricKey` (`HybridKeyFactory` reads a `OneAsymmetricKey`
-  with `from_one_asym_key`). The loaders of `TradKeyFactory` raise `NotImplementedError`.
+  `SubjectPublicKeyInfo` or a `OneAsymmetricKey` (`HybridKeyFactory` reads a `OneAsymmetricKey` with
+  `from_one_asym_key`). `TradKeyFactory` loads the algorithms of its table `_TRAD_KEY_CLASSES` (OID
+  to public and private class; it holds `id-dsa` only) the same way, and its loaders raise
+  `NotImplementedError` for any other OID. `TradKeyFactory.is_trad_oid` tells the callers which keys
+  it loads.
 - `keyutils.py`, `compute.py` and `security.py` MUST call the factory. They MUST NOT get a new
-  `if oid == <one algorithm>` branch that loads or generates a key.
+  `if oid == <one algorithm>` branch that loads or generates a key. The file loaders of
+  `keyutils.py` and `_public_key_from_cert` of `compute.py` ask `TradKeyFactory.is_trad_oid` and
+  call its loaders.
 - The key class parses and validates, and the factory picks the class from the OID. A malformed key
   must raise `InvalidKeyData` (a `KeyUtilsError`, not a `ValueError`). Not all paths do yet: some
   loaders and key modules still raise `ValueError` or `BadAsn1Data`.
 - `keys/trad_keys.py` has two classes, the pycryptodome-backed `DSAPrivateKey` and `DSAPublicKey`,
-  each with `load` (`DSAPrivateKey` also has `generate`). No factory and no other module of the
-  package uses them, and the file loaders raise `NotImplementedError` for a DSA key. DSA generation
-  (`TradKeyFactory.generate_trad_key("dsa")`) and the `DSAPrivateKey` and `DSAPublicKey` of
-  `types.py` come from `cryptography`. `TradKeyFactory` has no per-algorithm table.
+  each with `load` (`DSAPrivateKey` also has `generate`). `types.py` exports them, the table
+  `_TRAD_KEY_CLASSES` of `TradKeyFactory` maps `id-dsa` to them, and
+  `TradKeyFactory.generate_trad_key("dsa")` calls `DSAPrivateKey.generate`. The file loaders return
+  them for a DSA key. `generate_key` and `save_key` do not handle DSA keys.
 - RSA, EC, EdDSA, X25519 and X448 keys are NOT loaded from files by the package, by decision: the
   file loaders raise `NotImplementedError` with `NOT_IMPLEMENTED_HINT`. Do not add that loading and
   do not fall back to `cryptography` for them. Only an explicit task to load one of these types
@@ -78,9 +84,11 @@ To add a traditional algorithm, do these in order:
    and `VerifyKey`, and `compute.py` builds the `isinstance` tuples of `sign_with_alg_id` and
    `verify_signature_with_alg_id` from `SignKey` and `VerifyKey`. For any other algorithm, add it to
    `TradPrivateKey` and `TradPublicKey`.
-3. `TradKeyFactory`: add the algorithm to `generate_trad_key` and `supported_algorithms`.
-   Generation by `AlgorithmIdentifier` goes through `_generate_trad_key_from_alg_id` in
-   `keyutils.py`. The factory's loaders raise `NotImplementedError`.
+3. `TradKeyFactory`: add the algorithm to `generate_trad_key` and `supported_algorithms`, and, if
+   the package loads the type, its key OID with the public and private class to
+   `_TRAD_KEY_CLASSES` (`is_trad_oid` and the loaders read the table). Generation by
+   `AlgorithmIdentifier` goes through `_generate_trad_key_from_alg_id` in `keyutils.py`, which has
+   no DSA branch.
 4. `keyutils.py`: add the private class to the hand-kept tuple in `_is_private_key` (`prepare_spki`
    needs it). `save_key` accepts only PQ, stateful hash-based and hybrid keys. `compute.py` and
    `security.py` dispatch with `isinstance`: add the class to `sign_data` and `verify_signature`
@@ -103,22 +111,23 @@ To add a traditional algorithm, do these in order:
   `from cryptography.hazmat.primitives.asymmetric import ec, padding` for
   `ec.generate_private_key(...)`.
 - If `types.py` lacks the class, or `__all__` does not list it, add it to `types.py` first.
-  `__all__` lists the aliases and the KEM and hybrid wrapper classes (`KEMPrivateKey`,
-  `HybridSigPrivateKey`, ...). It does not list `WrapperPrivateKey`, `WrapperPublicKey`, the PQ and
-  stateful-hash abstract classes or any `cryptography` class: `types.py` imports `RSAPrivateKey`,
-  for example, but `__all__` does not list it. Add the name to `__all__` when you first use it.
-  `pyright` does not report an import of a name that `__all__` leaves out (it only warns about a
-  name in `__all__` that the module lacks), so check it by hand.
+  `__all__` lists the aliases, the KEM and hybrid wrapper classes (`KEMPrivateKey`,
+  `HybridSigPrivateKey`, ...) and the DSA classes `DSAPrivateKey` and `DSAPublicKey`. It does not
+  list `WrapperPrivateKey`, `WrapperPublicKey`, the PQ and stateful-hash abstract classes or any
+  `cryptography` class: `types.py` imports `RSAPrivateKey`, for example, but `__all__` does not list
+  it. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
+  that `__all__` leaves out (it only warns about a name in `__all__` that the module lacks), so
+  check it by hand.
 - Exception, because of an import cycle: a module that `types.py` itself imports cannot import
   `types.py`. Find the list with `grep '^from keyutils_py.keys' keyutils_py/types.py` (only lines
   that start in column 0 count; lines indented under `if TYPE_CHECKING:` are not imported at run
   time). That is `keys/abstract_pq.py`, `keys/abstract_stateful_hash_sig.py`,
-  `keys/abstract_wrapper_keys.py`. `keys/trad_keys.py` is not in the list: `types.py` does not
-  import it. In those modules import the class from the module that defines it, and do not use an
-  alias that `types.py` defines (`PrivateKey`, `PublicKey`, `TradPrivateKey`): name the class
-  itself, for example `WrapperPrivateKey` (an abstract base class in
-  `keys/abstract_wrapper_keys.py`). Every `keys/` module that is not in the list may import from
-  `types.py`.
+  `keys/abstract_wrapper_keys.py`, `keys/trad_keys.py` and `keys/key_pyasn1_utils.py`, which
+  `keys/trad_keys.py` imports (the grep shows only direct imports). In those modules import the
+  class from the module that defines it, and do not use an alias that `types.py` defines
+  (`PrivateKey`, `PublicKey`, `TradPrivateKey`): name the class itself, for example
+  `WrapperPrivateKey` (an abstract base class in `keys/abstract_wrapper_keys.py`). Every `keys/`
+  module that is not in the list may import from `types.py`.
 
 ### Not followed yet
 
@@ -128,12 +137,12 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 
 - `keyutils.py` `_generate_trad_key_from_alg_id` has one branch per Ed25519, Ed448, X25519, X448,
   RSA and EC algorithm identifier, and `compute.py` and `security.py` dispatch keys with
-  `isinstance` and never call a factory.
-- `factories/hybrid_factory.py`, the hybrid key modules, `keyutils.py`, `compute.py`, `security.py`
-  and most tests still import key classes from `keys/*` and `cryptography`, and `pq_factory.py` and
-  `pq_stfl_factory.py` from `keys/*` (`trad_factory.py`, `keys/kem_mechanism.py` and
-  `keys/serialize_utils.py` name classes such as `dh.DHPrivateKey` and `rsa.RSAPrivateKey` through
-  the `cryptography` module).
+  `isinstance`. Only `_public_key_from_cert` in `compute.py` calls a factory.
+- `factories/hybrid_factory.py`, the hybrid key modules, `keyutils.py`, `compute.py`,
+  `security.py` and most tests still import key classes from `keys/*` and `cryptography`, and
+  `pq_factory.py` and `pq_stfl_factory.py` from `keys/*` (`trad_factory.py`, `keys/kem_mechanism.py`
+  and `keys/serialize_utils.py` name classes such as `dh.DHPrivateKey` and `rsa.RSAPrivateKey`
+  through the `cryptography` module).
 
 ## Public API
 
@@ -174,9 +183,10 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 
 - A test calls the exposed API of the package (`keyutils_py.generate_key`, `save_key`,
   `load_private_key_from_file`, `prepare_spki`, ...). That API is what the test suites consume, so
-  a test of it is the contract. It does not reach every key class: `DSAPrivateKey` and
-  `DSAPublicKey` of `keys/trad_keys.py` are not loaded by the file loaders, and
-  `tests/test_trad_keys.py` tests them directly.
+  a test of it is the contract. It does not reach every key class: `generate_key` and `save_key`
+  do not handle the DSA keys of `keys/trad_keys.py`. A test makes one with `DSAPrivateKey.generate`
+  (imported from `keyutils_py.types`) or takes a fixture of `keyutils_py/data/`, and loads it with
+  the file loaders.
 - A test must not call a factory class (`keyutils_py.factories.*`) or a private `_helper` to get
   around a missing public function. If the public function is missing on the base, change the
   base (its own PR) and keep the test as it is; do not rewrite the test to an internal call.

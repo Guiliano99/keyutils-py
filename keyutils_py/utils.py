@@ -120,9 +120,11 @@ def is_xmss_or_xmssmt(algorithm: str) -> bool:
 NOT_IMPLEMENTED_HINT = (
     "Algorithm not supported by keyutils-py. The package covers PQ "
     "(ML-DSA / ML-KEM / SLH-DSA / Falcon / FrodoKEM / McEliece / SNTRUP761), "
-    "PQ stateful-hash (HSS / LMS / XMSS / XMSSMT), and hybrid keys "
-    "(composite-sig / composite-kem / chempat / xwing). Traditional-only "
-    "keys are not supported here."
+    "PQ stateful-hash (HSS / LMS / XMSS / XMSSMT), hybrid keys "
+    "(composite-sig / composite-kem / chempat / xwing). DSA keys are loaded from "
+    "files and used by sign_data and verify_signature, but generate_key does not "
+    "create them and save_key does not write them. Other traditional keys are not "
+    "supported here."
 )
 
 _OQS_REQUIRED_PREFIXES = ("falcon-", "mceliece-", "frodokem-")

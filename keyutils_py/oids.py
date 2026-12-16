@@ -527,10 +527,8 @@ ED_OID_2_NAME = {
     rfc9481.id_Ed448: "ed448",
 }
 
-# DSA — only id-dsa-with-sha256 is recognised. Signing is rejected at the
-# dispatch boundary (see keyutils_py.compute.sign_with_alg_id); the OID is
-# registered so it resolves to a clear "not supported" error rather than a
-# generic "unknown OID" one.
+# DSA — only id-dsa-with-sha256 is recognised for AlgorithmIdentifier-based signing.
+# Verification by AlgorithmIdentifier does not support DSA.
 DSA_OID_2_NAME = {
     rfc5480.id_dsa_with_sha256: "dsa-sha256",
 }

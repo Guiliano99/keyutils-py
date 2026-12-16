@@ -6,8 +6,10 @@
 import base64
 import os
 import secrets
+import tempfile
 import time
 import unittest
+import warnings
 
 from Crypto.Hash import SHA1, SHA256
 from Crypto.PublicKey import DSA
@@ -15,17 +17,35 @@ from Crypto.Signature import DSS
 from Crypto.Util import number
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
+from cryptography.utils import CryptographyDeprecationWarning
+from keyutils_py.compute import (
+    compute_ecdh,
+    sign_data,
+    sign_with_alg_id,
+    verify_signature,
+    verify_signature_with_alg_id,
+)
 from keyutils_py.data import KEYS_DIR
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import BadAlg, InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
-from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS, DSAPrivateKey, DSAPublicKey
+from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS
+from keyutils_py.keyutils import (
+    get_key_name,
+    load_private_key_from_file,
+    load_public_key_from_file,
+    prepare_sig_alg_id,
+    prepare_spki,
+)
+from keyutils_py.security import estimate_key_security_strength
+from keyutils_py.types import DSAPrivateKey, DSAPublicKey
 from keyutils_py.utils import decode_pem_string, encode_to_der, try_decode_pyasn1
 from pyasn1.type import tag, univ
-from pyasn1_alt_modules import rfc3279, rfc5208, rfc5280, rfc5480, rfc5958, rfc8018
+from pyasn1_alt_modules import rfc3279, rfc5208, rfc5280, rfc5480, rfc5958, rfc8018, rfc9480
 
 KEY_DIR = os.path.join(KEYS_DIR, "trad_keys")
+FIXTURE = os.path.join(KEY_DIR, "private-key-dsa-2048.pem")
 DATA = b"keyutils-py dsa wrapper"  # the message the OpenSSL signature fixtures were made over
 
 
@@ -97,6 +117,43 @@ class TestFixtureLoad(unittest.TestCase):
         pub = DSAPublicKey.load(_read("public-key-dsa-2048.pem"))
         self.assertEqual(pub, _fixture_key().public_key())
 
+    def test_load_private_key_from_file(self):
+        """GIVEN the fixture path / WHEN loaded via keyutils / THEN the DSA branch is taken."""
+        key = load_private_key_from_file(FIXTURE, password=None)
+        self.assertIsInstance(key, DSAPrivateKey)
+        self.assertEqual(key.x, _fixture_key().x)
+
+    def test_load_encrypted_private_key_from_file(self):
+        """GIVEN a saved, encrypted PEM / WHEN loaded via keyutils' default password / THEN same key."""
+        key = _fixture_key()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dsa.enc.pem")
+            with open(path, "wb") as fh:
+                fh.write(
+                    key.private_bytes(
+                        Encoding.PEM, PrivateFormat.PKCS8, serialization.BestAvailableEncryption(b"11111")
+                    )
+                )
+            loaded = load_private_key_from_file(path)  # default password "11111"
+        self.assertIsInstance(loaded, DSAPrivateKey)
+        self.assertEqual(loaded, key)
+
+    def test_load_public_key_from_file(self):
+        """GIVEN SPKI PEM files, one from OpenSSL / WHEN loaded via keyutils / THEN equal to the fixture's key."""
+        pub = _fixture_key().public_key()
+        self.assertEqual(load_public_key_from_file(os.path.join(KEY_DIR, "public-key-dsa-2048.pem")), pub)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "dsa.pub.pem")
+            with open(path, "wb") as fh:
+                fh.write(pub.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo))
+            self.assertEqual(load_public_key_from_file(path), pub)
+
+    def test_get_key_name(self):
+        """GIVEN the wrapper key / WHEN named / THEN resolves to ``dsa`` via the class-name mapping."""
+        key = _fixture_key()
+        self.assertEqual(get_key_name(key), "dsa")
+        self.assertEqual(get_key_name(key.public_key()), "dsa")
+
 
 class TestSignVerify(unittest.TestCase):
     """Sign / verify go through pycryptodome and accept both hash spellings."""
@@ -123,6 +180,25 @@ class TestSignVerify(unittest.TestCase):
         with self.assertRaises(InvalidSignature):
             self.key.public_key().verify(sig, DATA + b"x")
 
+    def test_compute_dispatch(self):
+        """GIVEN sign_data / verify_signature / WHEN given the wrapper / THEN both dispatch to it."""
+        sig = sign_data(DATA, self.key)
+        verify_signature(self.key.public_key(), sig, DATA)
+        with self.assertRaises(InvalidSignature):
+            verify_signature(self.key.public_key(), sig, DATA, hash_alg="sha1")  # wrong hash
+
+    def test_sign_with_alg_id_verifies_only_through_key_dispatch(self):
+        """
+        GIVEN a DSA signature produced using an AlgorithmIdentifier.
+        WHEN verifying by key or by AlgorithmIdentifier,
+        THEN key-driven verification succeeds and AlgorithmIdentifier-driven verification raises BadAlg.
+        """
+        alg_id = prepare_sig_alg_id(self.key, "sha256")
+        signature = sign_with_alg_id(self.key, alg_id, DATA)
+        verify_signature(self.key.public_key(), signature, DATA)
+        with self.assertRaises(BadAlg):
+            verify_signature_with_alg_id(self.key.public_key(), alg_id, DATA, signature)
+
     def test_unsupported_hash_rejected(self):
         """GIVEN a hash outside SHA-1 / SHA-2 (SHA-224 to SHA-512) / WHEN verifying / THEN ValueError."""
         sig = self.key.sign(DATA)
@@ -137,6 +213,7 @@ class TestSignVerify(unittest.TestCase):
         for name in ("sha1", "sha224", "sha256", "sha384", "sha512"):
             with self.subTest(hash_alg=name):
                 pub.verify(_read(f"dsa-2048-{name}.sig"), DATA, name)
+                verify_signature(pub, _read(f"dsa-2048-{name}.sig"), DATA, hash_alg=name)
 
     def test_signing_only_sha256(self):
         """GIVEN any hash but SHA-256 / WHEN signing / THEN ValueError."""
@@ -144,6 +221,8 @@ class TestSignVerify(unittest.TestCase):
             with self.subTest(hash_alg=hash_alg):
                 with self.assertRaises(ValueError):
                     self.key.sign(DATA, hash_alg)
+                with self.assertRaises(ValueError):
+                    sign_data(DATA, self.key, hash_alg=hash_alg)
 
     def test_legacy_key_verifies_but_does_not_sign(self):
         """GIVEN a 1024-bit OpenSSL key / WHEN used / THEN its SHA-1 signature verifies but it refuses to sign."""
@@ -577,6 +656,130 @@ class TestGenerate(unittest.TestCase):
             with self.subTest(bits=bits):
                 with self.assertRaises(ValueError):
                     DSAPrivateKey.generate(bits)
+
+
+def _write_pem(directory: str, name: str, der: bytes, label: str) -> str:
+    """Write ``der`` as a PEM file with the block ``label`` and return its path."""
+    path = os.path.join(directory, name)
+    with open(path, "w", encoding="ascii") as fh:
+        fh.write(f"-----BEGIN {label}-----\n{base64.encodebytes(der).decode('ascii')}-----END {label}-----\n")
+    return path
+
+
+class TestLoadCraftedFiles(unittest.TestCase):
+    """The file loaders hand DSA keys to the factory, which applies the PKCS#8 version rules and refuses other keys."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Collect the numbers of the fixture key once."""
+        key = _fixture_key()
+        pub = key.public_key()
+        cls.p, cls.q, cls.g, cls.y, cls.x = pub.p, pub.q, pub.g, pub.y, key.x
+
+    def _load_private(self, y: int | None = None, version: int | None = None) -> DSAPrivateKey:
+        """Load a PKCS#8 file of the fixture key with public value ``y`` and, if given, a replaced version."""
+        one_asym_key, _ = try_decode_pyasn1(_pkcs8(self.p, self.q, self.g, self.x, y), rfc5958.OneAsymmetricKey())
+        if version is not None:
+            one_asym_key["version"] = version
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_pem(tmp, "dsa.pem", encode_to_der(one_asym_key), "PRIVATE KEY")
+            return load_private_key_from_file(path, password=None)
+
+    def test_load_private_key_with_matching_public_key(self):
+        """GIVEN a version 1 PKCS#8 file with the matching public key / WHEN loaded / THEN the fixture key."""
+        key = self._load_private(self.y)
+        self.assertIsInstance(key, DSAPrivateKey)
+        self.assertEqual(key.x, self.x)
+        self.assertEqual(key.public_key(), _fixture_key().public_key())
+
+    def test_load_private_key_with_other_public_key_refused(self):
+        """GIVEN a version 1 PKCS#8 file with another public key / WHEN loaded / THEN InvalidKeyData."""
+        with self.assertRaisesRegex(InvalidKeyData, "does not match"):
+            self._load_private(self.y + 1)
+
+    def test_pkcs8_version_rules(self):
+        """GIVEN version 2, or version 0 with a public key / WHEN loaded / THEN InvalidKeyData."""
+        for name, y, version in (("version 2", None, 2), ("public key in version 0", self.y, 0)):
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(InvalidKeyData, "PKCS#8 version"):
+                    self._load_private(y, version)
+
+    def test_other_traditional_keys_not_implemented(self):
+        """GIVEN RSA and EC key files / WHEN loaded as private and public key / THEN NotImplementedError."""
+        for key in (rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP256R1())):
+            private_der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, serialization.NoEncryption())
+            public_der = key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+            with self.subTest(key=type(key).__name__), tempfile.TemporaryDirectory() as tmp:
+                private_path = _write_pem(tmp, "key.pem", private_der, "PRIVATE KEY")
+                public_path = _write_pem(tmp, "key.pub.pem", public_der, "PUBLIC KEY")
+                with self.assertRaisesRegex(NotImplementedError, "Other traditional keys"):
+                    load_private_key_from_file(private_path, password=None)
+                with self.assertRaisesRegex(NotImplementedError, "Other traditional keys"):
+                    load_public_key_from_file(public_path)
+
+
+class TestWiring(unittest.TestCase):
+    """The exposed API handles the wrapper without touching cryptography's deprecated DSA support."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Load the fixture key and build a certificate shell that carries its SPKI."""
+        cls.key = _fixture_key()
+        cls.spki_der = encode_to_der(prepare_spki(cls.key))
+        spki, _ = try_decode_pyasn1(cls.spki_der, rfc5280.SubjectPublicKeyInfo())
+        cls.cert = rfc9480.CMPCertificate()
+        cls.cert["tbsCertificate"]["subjectPublicKeyInfo"] = spki
+
+    def test_prepare_spki(self):
+        """GIVEN a DSA private key / WHEN building its SPKI / THEN id-dsa with parameters and the same public key."""
+        spki = prepare_spki(self.key)
+        self.assertEqual(spki["algorithm"]["algorithm"], rfc5480.id_dsa)
+        self.assertTrue(spki["algorithm"]["parameters"].isValue)
+        self.assertEqual(DSAPublicKey.load(encode_to_der(spki)), self.key.public_key())
+
+    def test_compute_ecdh_rejects_dsa_certificate(self):
+        """GIVEN a certificate with a DSA key / WHEN used for ECDH / THEN ValueError naming ECDH."""
+        with self.assertRaisesRegex(ValueError, "ECDH"):
+            compute_ecdh(ec.generate_private_key(ec.SECP256R1()), self.cert)
+
+    def test_compute_ecdh_checks_dsa_certificate_key_with_the_wrapper(self):
+        """GIVEN a certificate whose DSA key is invalid (y = p) / WHEN used for ECDH / THEN InvalidKeyData."""
+        pub = self.key.public_key()
+        spki, _ = try_decode_pyasn1(_spki(pub.p, pub.q, pub.g, pub.p), rfc5280.SubjectPublicKeyInfo())
+        cert = rfc9480.CMPCertificate()
+        cert["tbsCertificate"]["subjectPublicKeyInfo"] = spki
+        with self.assertRaises(InvalidKeyData):
+            compute_ecdh(ec.generate_private_key(ec.SECP256R1()), cert)
+
+    def test_dsa_paths_emit_no_cryptography_deprecation_warning(self):
+        """
+        GIVEN DSA deprecation warnings configured as errors.
+        WHEN exercising the public DSA API,
+        THEN no DSA deprecation warning is raised.
+        """
+        sig = _read("dsa-2048-sha256.sig")
+        with tempfile.TemporaryDirectory() as tmp:
+            priv_path = os.path.join(tmp, "dsa.pem")
+            pub_path = os.path.join(tmp, "dsa.pub.pem")
+            with open(priv_path, "wb") as fh:
+                fh.write(self.key.private_bytes())
+            with open(pub_path, "wb") as fh:
+                fh.write(self.key.public_key().public_bytes())
+            with warnings.catch_warnings():
+                warnings.filterwarnings("error", message="DSA", category=CryptographyDeprecationWarning)
+                key = load_private_key_from_file(priv_path, password=None)
+                pub = load_public_key_from_file(pub_path)
+                verify_signature(pub, sig, DATA)
+                verify_signature(pub, sign_data(DATA, key), DATA)
+                prepare_spki(key)
+                get_key_name(key)
+                estimate_key_security_strength(pub)
+                alg_id = prepare_sig_alg_id(key, "sha256")
+                verify_signature(pub, sign_with_alg_id(key, alg_id, DATA), DATA)
+                with self.assertRaises(BadAlg):
+                    verify_signature_with_alg_id(pub, alg_id, DATA, sig)
+                with self.assertRaises(ValueError):
+                    compute_ecdh(ec.generate_private_key(ec.SECP256R1()), self.cert)
 
 
 if __name__ == "__main__":
