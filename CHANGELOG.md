@@ -58,6 +58,14 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - The composite signature (ECDSA) and composite KEM (ECDH) public-key loaders refuse a compressed EC point, in an SPKI
   and in the `publicKey` of a `OneAsymmetricKey`: RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-14
   Section 4 ask for the uncompressed point with the leading octet 0x04. `InvalidKeyData`.
+- Loading a hybrid private key refuses parameters in the algorithm identifier (`InvalidKeyData`), as the SPKI
+  loader does.
+- Malformed data in a composite public or private key raises `InvalidKeyData` instead of the bare `ValueError` of
+  `cryptography`.
+- A composite key whose RSA key does not have the size named by the OID is refused: `InvalidKeyCombination` for an
+  SPKI, `InvalidKeyData` for a private key. It was loaded before.
+- Generating a composite key by name raises `InvalidKeyCombination` for a combination without a registered OID. It
+  returned a key that could not be encoded. `HybridKeyFactory.generate_hybrid_key` still builds any combination.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.

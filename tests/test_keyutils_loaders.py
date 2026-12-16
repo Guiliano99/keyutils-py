@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from keyutils_py import (
     generate_key,
     load_private_key_from_one_asym_key,
@@ -16,10 +16,10 @@ from keyutils_py import (
     save_key,
 )
 from keyutils_py.asn1utils import encode_to_der, prepare_bit_string
-from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
+from keyutils_py.exceptions import BadAsn1Data, InvalidKeyCombination, InvalidKeyData
 from keyutils_py.utils import load_and_decode_pem_file, try_decode_pyasn1
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5958
+from pyasn1_alt_modules import rfc5280, rfc5958
 
 ALGORITHMS = (
     "ml-kem-768",
@@ -39,6 +39,29 @@ def _saved_der(key) -> bytes:
         path = os.path.join(tmp, "key.pem")
         save_key(key, path, password=None)
         return load_and_decode_pem_file(path)
+
+
+def _trad_der(key) -> bytes:
+    return key.private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()
+    )
+
+
+def _composite_private_parts(alg):
+    """Return the OneAsymmetricKey of a new composite key, its ML-DSA or ML-KEM seed and its traditional part."""
+    structure, _ = try_decode_pyasn1(_saved_der(generate_key(alg)), rfc5958.OneAsymmetricKey())
+    content = structure["privateKey"].asOctets()
+    seed_size = 32 if alg.startswith("composite-sig") else 64
+    return structure, content[:seed_size], content[seed_size:]
+
+
+def _without_public_key(structure, content: bytes) -> rfc5958.OneAsymmetricKey:
+    """Return a version 0 OneAsymmetricKey, so that no publicKey can cause a mismatch first."""
+    new = rfc5958.OneAsymmetricKey()
+    new["version"] = 0
+    new["privateKeyAlgorithm"]["algorithm"] = structure["privateKeyAlgorithm"]["algorithm"]
+    new["privateKey"] = univ.OctetString(content)
+    return new
 
 
 class TestLoadPrivateKeyFromOneAsymKey(unittest.TestCase):
@@ -88,6 +111,53 @@ class TestLoadPrivateKeyFromOneAsymKey(unittest.TestCase):
             load_private_key_from_one_asym_key(structure)  # the uncompressed point loads
             compressed = bytes([2 + (point[-1] & 1)]) + point[1:33]
             structure["publicKey"] = prepare_bit_string(pq_bits + compressed, structure["publicKey"])
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
+                load_private_key_from_one_asym_key(structure)
+
+    def test_composite_traditional_key_of_the_wrong_form_raises_invalid_key_data(self):
+        """GIVEN composite private keys whose traditional part has trailing data, another RSA size or is no key.
+        WHEN they are loaded.
+        THEN InvalidKeyData.
+        """
+        other_rsa = _trad_der(rsa.generate_private_key(public_exponent=65537, key_size=3072))
+        for alg, change in (
+            ("composite-sig-ml-dsa-44-ecdsa-secp256r1", lambda trad: trad + b"\x00"),
+            ("composite-sig-ml-dsa-44-rsa2048", lambda trad: trad + b"\x00"),
+            ("composite-sig-ml-dsa-44-rsa2048", lambda _: b"\x01\x02\x03"),
+            ("composite-sig-ml-dsa-44-rsa2048", lambda _: other_rsa),
+            ("composite-kem-ml-kem-768-rsa2048", lambda trad: trad + b"\x00"),
+            ("composite-kem-ml-kem-768-rsa2048", lambda _: other_rsa),
+        ):
+            structure, seed, trad = _composite_private_parts(alg)
+            load_private_key_from_one_asym_key(_without_public_key(structure, seed + trad))  # unchanged, it loads
+            broken = _without_public_key(structure, seed + change(trad))
+            with self.subTest(alg=alg, length=len(change(trad))), self.assertRaises(InvalidKeyData):
+                load_private_key_from_one_asym_key(broken)
+
+    def test_composite_public_key_field_of_the_wrong_form_raises_invalid_key_data(self):
+        """GIVEN composite private keys whose publicKey field holds bytes that are no public key.
+        WHEN they are loaded.
+        THEN InvalidKeyData.
+        """
+        for alg in ("composite-sig-ml-dsa-44-ecdsa-secp256r1", "composite-kem-ml-kem-768-x25519"):
+            structure, _, _ = _composite_private_parts(alg)
+            structure["publicKey"] = prepare_bit_string(b"\x01" * 40, structure["publicKey"])
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
+                load_private_key_from_one_asym_key(structure)
+
+    def test_hybrid_private_key_with_parameters_raises_invalid_key_data(self):
+        """GIVEN composite, Chempat and X-Wing private keys with NULL parameters in the algorithm identifier.
+        WHEN they are loaded.
+        THEN InvalidKeyData, as for the SPKI: "PARAMS ARE absent" (RFC 10073 Section 5.3).
+        """
+        for alg in (
+            "composite-sig-ml-dsa-44-ed25519",
+            "composite-kem-ml-kem-768-x25519",
+            "chempat-ml-kem-768-x25519",
+            "xwing",
+        ):
+            structure, _ = try_decode_pyasn1(_saved_der(generate_key(alg)), rfc5958.OneAsymmetricKey())
+            structure["privateKeyAlgorithm"]["parameters"] = encode_to_der(univ.Null(""))
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
                 load_private_key_from_one_asym_key(structure)
 
@@ -163,6 +233,33 @@ class TestLoadPublicKeyFromSpki(unittest.TestCase):
             spki["subjectPublicKey"] = univ.BitString.fromOctetString(pq_bits + compressed)
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
                 load_public_key_from_spki(spki)
+
+    def test_composite_spki_with_truncated_key_raises_invalid_key_data(self):
+        """GIVEN composite SPKIs whose key is only 40 octets long.
+        WHEN they are loaded.
+        THEN InvalidKeyData.
+        """
+        for alg in ("composite-sig-ml-dsa-44-ecdsa-secp256r1", "composite-kem-ml-kem-768-x25519"):
+            spki = prepare_spki(generate_key(alg).public_key())
+            spki["subjectPublicKey"] = univ.BitString.fromOctetString(b"\x01" * 40)
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
+                load_public_key_from_spki(spki)
+
+    def test_composite_spki_with_another_rsa_size_raises_invalid_key_combination(self):
+        """GIVEN composite SPKIs of an rsa2048 combination that carry a 3072-bit RSA key.
+        WHEN they are loaded.
+        THEN InvalidKeyCombination.
+        """
+        other_rsa = rsa.generate_private_key(public_exponent=65537, key_size=3072).public_key()
+        rsa_bytes = other_rsa.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.PKCS1)
+        for alg, pq_size in (("composite-sig-ml-dsa-44-rsa2048", 1312), ("composite-kem-ml-kem-768-rsa2048", 1184)):
+            spki = prepare_spki(generate_key(alg).public_key())
+            wrong = rfc5280.SubjectPublicKeyInfo()
+            wrong["algorithm"]["algorithm"] = spki["algorithm"]["algorithm"]
+            pq_bytes = spki["subjectPublicKey"].asOctets()[:pq_size]
+            wrong["subjectPublicKey"] = univ.BitString.fromOctetString(pq_bytes + rsa_bytes)
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyCombination):
+                load_public_key_from_spki(wrong)
 
 
 if __name__ == "__main__":
