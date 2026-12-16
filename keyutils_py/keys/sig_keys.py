@@ -101,6 +101,11 @@ class MLDSAPublicKey(PQSignaturePublicKey):
             self._sig_method = oqs.Signature(self._other_name)
 
     @property
+    def nist_level(self) -> int:
+        """Return the claimed NIST security level for this ML-DSA parameter set."""
+        return {"ml-dsa-44": 2, "ml-dsa-65": 3, "ml-dsa-87": 5}[self.name]
+
+    @property
     def sig_size(self) -> int:
         """Return the size of the signature."""
         sig_size = {"ml-dsa-44": 2420, "ml-dsa-65": 3309, "ml-dsa-87": 4627}
@@ -496,6 +501,11 @@ def _get_liboqs_slh_dsa_name(alg_name: str, hash_alg: Optional[str]) -> str:
 
 class SLHDSAPublicKey(PQSignaturePublicKey):
     """Represent an SLH-DSA public key."""
+
+    @property
+    def nist_level(self) -> int:
+        """Return the claimed NIST security level from the parameter set's n (in bytes)."""
+        return {16: 1, 24: 3, 32: 5}[self._slh_class.n]
 
     @property
     def key_size(self) -> int:

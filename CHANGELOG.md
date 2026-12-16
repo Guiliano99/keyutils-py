@@ -95,6 +95,7 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
 - `load_public_key_from_spki` refuses a hybrid SPKI (composite signature, composite KEM, Chempat, X-Wing) with
   parameters, as it already did for a post-quantum key: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
   Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3). `InvalidKeyData`. Such an SPKI was loaded before.
