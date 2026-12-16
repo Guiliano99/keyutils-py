@@ -305,11 +305,6 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         """Get the size of the key."""
         return ML_KEM_PRIVATE_KEY_SIZE[self.name]
 
-    @property
-    def nist_level(self) -> int:
-        """Get the claimed NIST level."""
-        return {"ml-kem-768": 3, "ml-kem-512": 1, "ml-kem-1024": 5}[self.name]
-
     @staticmethod
     def _seed_size(name: str) -> int:
         """Get the size of the seed for the specified ML-KEM algorithm.
@@ -710,10 +705,3 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         if oqs is not None:
             return super().key_size
         return FrodoKEM(self._other_name).len_sk_bytes
-
-    @property
-    def nist_level(self) -> int:
-        """Get the claimed NIST level."""
-        if oqs is not None:
-            return super().nist_level
-        return _FRODOKEM_NIST_LEVEL[self.name]

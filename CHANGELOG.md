@@ -7,6 +7,7 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
   post-quantum, stateful-hash, hybrid and DSA keys that the file loaders support; other keys raise `NotImplementedError`.
