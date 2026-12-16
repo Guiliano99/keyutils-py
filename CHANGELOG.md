@@ -41,6 +41,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `HSSPublicKey.verify` raises `InvalidSignature` for a signature that is followed by further bytes (RFC 8554,
+  Algorithm 6a). The `pyhsslms` 2.0.0 path, used for SHAKE and multilevel keys, ignored them.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.

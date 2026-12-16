@@ -1005,6 +1005,10 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
         if self._hss_pub is None:
             raise InvalidKeyData("The HSS public key is not initialised.")
         try:
+            # pyhsslms ignores bytes after a signature, so compare the length before either backend sees it.
+            if pyhsslms.HssSignature.deserialize(signature).serialize() != signature:
+                raise InvalidSignature("Malformed HSS signature")
+
             if self._can_verify_with_ops():
                 self._verify_with_oqs(data, signature)
                 return
