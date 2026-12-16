@@ -21,7 +21,7 @@ dependencies = [
     "cryptography>=49.0.0,<51.0.0",
     "pyasn1>=0.6.5,<0.7.0",
     "pyasn1-alt-modules>=0.4.10,<0.5.0",
-    "pyhsslms==2.0.0",
+    "pyhsslms==2.0.1",
     # Used by the python FrodoKEM implementation.
     "bitstring==5.0.0",
     # Used by compute_ecdh's cofactor-multiplication path.
@@ -29,7 +29,7 @@ dependencies = [
     # Required for RSASSA-PSS-SHAKE128/256 (cryptography has no SHAKE-as-hash),
     # the FixedSHAKE wrappers in data_objects.py, and the DSA wrapper
     # (see docs/adr/0004-dsa-backed-by-pycryptodome.md).
-    "pycryptodome>=4.1.0,<5.0.0",
+    "pycryptodome>=4.7.0,<5.0.0",
 ]
 
 [project.optional-dependencies]

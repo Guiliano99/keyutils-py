@@ -602,8 +602,8 @@ requires-dist = [
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.7.0" },
     { name = "pyasn1", specifier = ">=0.6.5,<0.7.0" },
     { name = "pyasn1-alt-modules", specifier = ">=0.4.10,<0.5.0" },
-    { name = "pycryptodome", specifier = ">=4.1.0,<5.0.0" },
-    { name = "pyhsslms", specifier = "==2.0.0" },
+    { name = "pycryptodome", specifier = ">=4.7.0,<5.0.0" },
+    { name = "pyhsslms", specifier = "==2.0.1" },
     { name = "pylint", extras = ["spelling"], marker = "extra == 'dev'", specifier = "==4.2.0" },
     { name = "pyright", extras = ["nodejs"], marker = "extra == 'dev'", specifier = "==1.1.414" },
     { name = "pyupgrade", marker = "extra == 'dev'", specifier = "==3.22.0" },
@@ -1039,10 +1039,11 @@ wheels = [
 
 [[package]]
 name = "pyhsslms"
-version = "2.0.0"
+version = "2.0.1"
 source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/57/18/4838564c7cc477981644ed9d6974660711ef9b44b911da238a9d4d11a7a4/pyhsslms-2.0.1.tar.gz", hash = "sha256:1bac99cd1ec1433e13c620dfb24498f45fdf1b4d9ff392ca8d7461a68019b7b2", size = 53401, upload-time = "2026-12-04T18:37:26.155Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/1a/8361466bb51a88a99e1d63c6ec0d1c611def8351b120c0c30ef2840f6689/pyhsslms-2.0.0-py2.py3-none-any.whl", hash = "sha256:1d9718213b2e7b91649bc81ee0ec5c23c9c30d7a4494c0223935ca1fd275c083", size = 17343, upload-time = "2023-10-26T16:20:28.816Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/b9/8de6e8475eda4982c368e742795bbd78d18d9f59fafaed86c3a04e2265bc/pyhsslms-2.0.1-py3-none-any.whl", hash = "sha256:78e596b09f7c034788d99951595ff8f5c2f88e5a76a5904af7b837ef71f56219", size = 17452, upload-time = "2026-12-04T18:37:24.864Z" },
 ]
 
 [[package]]
