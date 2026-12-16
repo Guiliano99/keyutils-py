@@ -31,7 +31,8 @@ imports of `cryptography.hazmat.primitives.asymmetric.dh` and of its Rust bindin
 `0 < x < p - 1`, `x < q` when `q` is known, `y = g^x mod p` when a private key also carries
 `y`, and `y^q mod p = 1` when `q` is known (RFC 2631 Section 2.1.5). Malformed input, input
 that is not `bytes`, trailing bytes, missing parameters and a wrong password raise
-`InvalidKeyData`. A PEM block must be the only block: its BEGIN and END lines must carry the
+`InvalidKeyData` from the classes' `load` (the file loader `load_private_key_from_file` raises
+`ValueError` for a wrong password, as for every key it decrypts). A PEM block must be the only block: its BEGIN and END lines must carry the
 label of the kind of key (`PUBLIC KEY`, `PRIVATE KEY`, and `ENCRYPTED PRIVATE KEY` when a
 password is given), and nothing may stand before, between or after them, and the body must be
 strict base64. A password with an unencrypted PEM file is therefore a label error, as is an

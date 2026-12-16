@@ -73,7 +73,8 @@ files change: split into stacked PRs (classes, tables, factory first).
    needs item 6 too. Proof (after item 6): `load_*_key_from_file` return the classes for a file
    with the key OID (a signature OID as key algorithm raises `NotImplementedError`, by design);
    `generate_key_based_on_alg_id(prepare_alg_id(oid))` returns the private class for the key
-   OID and for each signature OID.
+   OID and for each signature OID. An entry with `from_alg_id=False` (DH) is not generated that
+   way: `generate_key_based_on_alg_id` raises `BadAlg` for its OIDs.
 6. Add the name to `supported_algorithms` and a branch to `generate_trad_key` (else
    `ValueError` "Unsupported traditional algorithm"). Proof: two generated keys differ; domain
    parameters in the `AlgorithmIdentifier` and an unknown OID raise `BadAlg`.
@@ -93,11 +94,11 @@ files change: split into stacked PRs (classes, tables, factory first).
 11. Fixtures from another implementation in `keyutils_py/data/keys/trad_keys/`:
     `private-key-<alg>-<size>.pem`, `public-key-<alg>-<size>.pem`. MUST NOT delete, rename or
     regenerate a key file. Only `keys/**/*.pem` ships in the wheel.
-12. Update `NOT_IMPLEMENTED_HINT`, the DSA-only texts of `TradKeyFactory` (message of
+12. Update `NOT_IMPLEMENTED_HINT`, the algorithm lists in the texts of `TradKeyFactory` (message of
     `_require_trad_oid`, docstrings), `CHANGELOG.md`, `README.md`.
 
 No change: `manipulate_sig_based_on_key`, `prepare_spki`, `_AllSigPriv`/`_AllSigPub`. RSA, EC,
-EdDSA, X25519, X448 and DH file loading stays unsupported (`_require_trad_oid` raises
+EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raises
 `NotImplementedError`). `_check_eddsa_oid_matches_key` knows only two Edwards keys.
 
 ### 3b. Post-quantum signature key (ML-DSA, SLH-DSA, Falcon style)
