@@ -406,6 +406,24 @@ def _resolve_sig_alg_name(alg_id: rfc9480.AlgorithmIdentifier) -> str:
     raise BadAlg(f"Unsupported signature AlgorithmIdentifier: {may_return_oid_to_name(oid)}.")
 
 
+def _check_composite_sig_oid(oid: univ.ObjectIdentifier, key: Union[HybridSigPrivateKey, HybridSigPublicKey]) -> bool:
+    """Return whether ``oid`` selects RSASSA-PSS for the composite signature key ``key``.
+
+    :raises BadSigAlgID: If ``oid`` is not an OID of the key's composite combination.
+    """
+    name = COMPOSITE_SIG_OID_TO_NAME.get(oid)
+    if name is not None:
+        use_pss = name.endswith("-pss")
+        try:
+            if key.get_oid(use_pss=use_pss) == oid:  # type: ignore[union-attr]
+                return use_pss
+        except InvalidKeyCombination:
+            pass
+    raise BadSigAlgID(
+        f"The AlgorithmIdentifier {may_return_oid_to_name(oid)} does not belong to the composite signature key."
+    )
+
+
 def _check_eddsa_oid_matches_key(oid: univ.ObjectIdentifier, key: Any) -> None:
     """Ensure an EdDSA ``alg_id`` OID matches the specific Ed key variant.
 
@@ -468,7 +486,7 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
         return sign_data_rsa_pss(key, data, hash_alg=hash_alg, salt_length=salt_length)
 
     if isinstance(key, HybridSigPrivateKey):
-        return key.sign(data)
+        return key.sign(data, use_pss=_check_composite_sig_oid(oid, key))  # type: ignore[call-arg]
     if isinstance(key, rsa.RSAPrivateKey):
         if oid not in RSA_OID_2_NAME:
             raise BadSigAlgID(
@@ -533,7 +551,8 @@ def verify_signature_with_alg_id(
         return
 
     if isinstance(public_key, HybridSigPublicKey):
-        public_key.verify(signature=signature, data=data)
+        use_pss = _check_composite_sig_oid(oid, public_key)
+        public_key.verify(signature=signature, data=data, use_pss=use_pss)  # type: ignore[call-arg]
         return
     if isinstance(public_key, rsa.RSAPublicKey):
         if oid not in RSA_OID_2_NAME:
