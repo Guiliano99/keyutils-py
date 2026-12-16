@@ -49,9 +49,10 @@ rejected in review.
   `if oid == <one algorithm>` branch that loads or generates a key.
 - The key class parses and validates (`DSAPublicKey.load`); the factory only picks the class from
   the OID. A malformed key raises `InvalidKeyData` (a `KeyUtilsError`, not a `ValueError`).
-- A traditional key with its own class in `keys/trad_keys.py` (DSA, DH) is loaded by
-  `TradKeyFactory`: one OID-table entry and one loader there, and nothing in the callers. The point:
-  when a backend changes (DSA and DH left `cryptography`), only the key class and the factory change.
+- A traditional key with its own class in `keys/trad_keys.py` (today DSA) is loaded and generated
+  through the table `TradKeyFactory._WRAPPED_ALGORITHMS`: one `_WrappedAlgorithm` entry (name, key
+  classes, signature OIDs) and nothing in the callers. The point: when a backend changes (DSA left
+  `cryptography`), only the key class and the table entry change.
 - RSA, EC, EdDSA, X25519 and X448 keys are NOT loaded from files by the package, by decision: the
   file loaders raise `NotImplementedError` with `NOT_IMPLEMENTED_HINT`. Do not add that loading and
   do not fall back to `cryptography` for them. Only an explicit task to load one of these types
@@ -64,9 +65,12 @@ To add a traditional algorithm, do these in order:
    raise `InvalidKeyData`) and, if the package generates the type, `generate`.
 2. `types.py`: import the class, add it to `__all__`, and add it to the `TradPrivateKey` and
    `TradPublicKey` unions.
-3. `TradKeyFactory`: the OID-table entry, `load_public_key_from_spki`,
-   `_load_private_key_from_pkcs8` and, for generation, `generate_trad_key`.
-4. `keyutils.py`, `compute.py`: no change, except that they call the factory.
+3. `TradKeyFactory`: one `_WrappedAlgorithm` entry in `_WRAPPED_ALGORITHMS`; loading and
+   generation by `AlgorithmIdentifier` follow from it. For generation by name, add the algorithm
+   to `generate_trad_key`.
+4. `keyutils.py`: add the private class to the hand-kept tuple in `_is_private_key` (`prepare_spki`
+   needs it) and, if the package writes the type, to the class check in `save_key`. `compute.py`:
+   no change.
 5. A test and a `CHANGELOG.md` entry (see the sections below).
 
 ### Rule 2: key types are imported from `keyutils_py/types.py`
@@ -158,8 +162,8 @@ them exists on `main`.
   add it there first (Rule 2). `InvalidKeyData` comes from `keyutils_py.exceptions`.
 - On this base `load_public_key_from_spki` and `load_private_key_from_one_asym_key` are not in
   `keyutils_py/__init__.py`: they exist only as factory methods and the private
-  `_load_private_key_from_one_asym_key` in `keyutils.py`. The public functions arrive with PR #15
-  (branch `cms-digest-profile`). Loader tests for them wait for it or stack on it.
+  `_load_private_key_from_one_asym_key` in `keyutils.py`. The public functions come with the open
+  key-facade change (branch `cms-digest-profile`). Loader tests for them wait for it or stack on it.
 - Seven existing test files still reach into internals (`test_pq_keys.py`,
   `test_cryptography_backend.py`, `test_ecdsa_eddsa_sign.py`, `test_helpers.py`,
   `tests_hss/test_hss_keys.py`, `tests_hss/test_hss_key_loading.py`,
