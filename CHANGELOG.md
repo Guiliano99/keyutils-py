@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
-  post-quantum, stateful-hash and hybrid keys that the file loaders support; other keys raise `NotImplementedError`.
+  post-quantum, stateful-hash, hybrid and DSA keys that the file loaders support; other keys raise `NotImplementedError`.
   `load_public_key_from_file` now uses `load_public_key_from_spki`.
 - DSA wrapper classes `DSAPrivateKey` and `DSAPublicKey` in
   `keyutils_py/keys/trad_keys.py`, backed by `pycryptodome`. They replace the
