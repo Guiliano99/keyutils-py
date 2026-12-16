@@ -31,12 +31,14 @@ Finite-field Diffie-Hellman
 ---------------------------
 
 ``cryptography`` 50 deprecated FFDH (its ``dh`` types and loading FFDH keys), and
-pycryptodome has no FFDH key class, so the key is a plain object holding the integers
-``p``, ``g``, the optional subgroup order ``q`` and the public value ``y``.
-SubjectPublicKeyInfo is coded with pyasn1: ``dhpublicnumber`` (RFC 3279 Section 2.3.3)
-when ``q`` is known, PKCS #3 ``dhKeyAgreement`` otherwise, as OpenSSL writes DHX and DH
-keys. ``public_bytes`` takes ``cryptography``'s ``Encoding`` / ``PublicFormat`` enums,
-which are not deprecated.
+pycryptodome has no FFDH key class, so the keys are plain integers here: ``p``,
+``g``, the optional subgroup order ``q``, the private value ``x`` and the public
+value ``y = g^x mod p``. SubjectPublicKeyInfo and PKCS #8 are coded with pyasn1:
+``dhpublicnumber`` (RFC 3279 Section 2.3.3) when ``q`` is known, PKCS #3
+``dhKeyAgreement`` otherwise, as OpenSSL writes DHX and DH keys. The
+serialisation methods take ``cryptography``'s ``Encoding`` / ``PrivateFormat`` /
+``PublicFormat`` enums, which are not deprecated. See
+``docs/adr/0007-ffdh-keys-without-cryptography.md`` for what is checked.
 """
 
 from __future__ import annotations
@@ -64,10 +66,14 @@ from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958
 
 from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
-from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8, encrypt_private_key_pkcs8_pem
+from keyutils_py.keys.key_pyasn1_utils import (
+    decrypt_private_key_pkcs8,
+    encrypt_private_key_pkcs8,
+    encrypt_private_key_pkcs8_pem,
+)
 from keyutils_py.oids import dh_key_agreement
 
-__all__ = ["DHPublicKey", "DSAPrivateKey", "DSAPublicKey"]
+__all__ = ["DHPrivateKey", "DHPublicKey", "DSAPrivateKey", "DSAPublicKey"]
 
 HashAlg = Union[str, hashes.HashAlgorithm]
 
@@ -627,3 +633,128 @@ class DHPublicKey:
     def __hash__(self) -> int:
         """Hash on p, g, q and y."""
         return hash((self.p, self.g, self.q, self.y))
+
+
+class DHPrivateKey:
+    """Finite-field DH private key: ``p``, ``g``, optional ``q``, ``x`` and ``y = g^x mod p``."""
+
+    def __init__(self, p: int, g: int, x: int, q: Optional[int] = None, y: Optional[int] = None) -> None:
+        """Check the numbers and derive the public key.
+
+        :param y: The public value if the encoding carries one; it must equal ``g^x mod p``.
+        :raises InvalidKeyData: If ``p`` has more than 8192 bits, a value is out of range,
+            or ``q`` is known and ``g^q mod p != 1``.
+        """
+        _check_domain(p, g, q)
+        if not 0 < x < p - 1 or (q is not None and x >= q):
+            raise InvalidKeyData("DH private value x is out of range.")
+        public_y = pow(g, x, p)
+        if y is not None and y != public_y:
+            raise InvalidKeyData("DH public value does not match the private value.")
+        self._x = x
+        self._public_key = DHPublicKey(p, g, public_y, q)
+
+    @classmethod
+    def load(cls, data: bytes, password: str | bytes | None = None) -> DHPrivateKey:
+        """Load a PEM or DER PKCS #8 key; with ``password``, an encrypted one (PBES2).
+
+        Without ``password`` the PEM label must be ``PRIVATE KEY``, with it ``ENCRYPTED PRIVATE KEY``, so an
+        encrypted file needs its password and a password with a plain file is an error. ``p``, ``g`` and ``q``
+        come from the data: compare them with the expected domain parameters.
+
+        :raises InvalidKeyData: For malformed input, ``data`` that is not ``bytes``, a password that is
+            neither ``str`` nor ``bytes``, another key type or a wrong password.
+        """
+        _require_bytes(data)
+        if password is not None and not isinstance(password, (str, bytes)):
+            raise InvalidKeyData(f"The password must be str or bytes, not {type(password).__name__}.")
+        try:
+            if password is None:
+                der = _to_der(data, "PRIVATE KEY")
+            else:
+                der = decrypt_private_key_pkcs8(_to_der(data, "ENCRYPTED PRIVATE KEY"), password)
+            one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
+            if rest:
+                raise InvalidKeyData("Trailing data after OneAsymmetricKey.")
+            version = int(one_asym_key["version"])
+            has_public = one_asym_key["publicKey"].isValue
+            if version not in (0, 1) or (has_public and version == 0):
+                raise InvalidKeyData(f"Unsupported PKCS #8 version {version} for this content.")
+            p, g, q = _parse_alg_id(one_asym_key["privateKeyAlgorithm"])
+            x = _decode_int(one_asym_key["privateKey"].asOctets(), univ.Integer())
+            y = _decode_int(one_asym_key["publicKey"].asOctets(), rfc3279.DHPublicKey()) if has_public else None
+        except (ValueError, OverflowError, BadAsn1Data, PyAsn1Error) as err:
+            raise InvalidKeyData(f"Malformed DH private key: {err}") from err
+        return cls(p, g, x, q, y)
+
+    @property
+    def key_size(self) -> int:
+        """Bit length of ``p``."""
+        return self._public_key.key_size
+
+    @property
+    def p(self) -> int:
+        """Prime modulus."""
+        return self._public_key.p
+
+    @property
+    def g(self) -> int:
+        """Generator."""
+        return self._public_key.g
+
+    @property
+    def q(self) -> Optional[int]:
+        """Subgroup order, or None for a PKCS #3 key."""
+        return self._public_key.q
+
+    @property
+    def x(self) -> int:
+        """Private value."""
+        return self._x
+
+    @property
+    def y(self) -> int:
+        """Public value ``g^x mod p``."""
+        return self._public_key.y
+
+    def public_key(self) -> DHPublicKey:
+        """Return the matching public key."""
+        return self._public_key
+
+    def private_bytes(
+        self,
+        encoding: Encoding = Encoding.PEM,
+        format: PrivateFormat = PrivateFormat.PKCS8,
+        encryption_algorithm: KeySerializationEncryption = NoEncryption(),
+    ) -> bytes:
+        """Serialise as PKCS #8 version 0 (DER or PEM), encrypted with the package's PBES2 writer if asked.
+
+        :raises ValueError: For another format, encoding or encryption object; never writes plaintext then.
+        """
+        if format != PrivateFormat.PKCS8:
+            raise ValueError(f"Unsupported format for a DH private key: {format}")
+        # Fail closed: an unknown encryption type must never fall through to plaintext output.
+        if not isinstance(encryption_algorithm, (NoEncryption, BestAvailableEncryption)):
+            raise ValueError(f"Unsupported encryption for a DH private key: {encryption_algorithm!r}")
+        if encoding not in (Encoding.DER, Encoding.PEM):
+            raise ValueError(f"Unsupported encoding: {encoding}")
+        one_asym_key = rfc5958.OneAsymmetricKey()
+        one_asym_key["version"] = 0
+        one_asym_key["privateKeyAlgorithm"] = _alg_id(self.p, self.g, self.q)
+        one_asym_key["privateKey"] = encode_to_der(univ.Integer(self._x))
+        der = encode_to_der(one_asym_key)
+        if isinstance(encryption_algorithm, BestAvailableEncryption):
+            if encoding == Encoding.PEM:
+                return encrypt_private_key_pkcs8_pem(der, encryption_algorithm.password)
+            return encrypt_private_key_pkcs8(der, encryption_algorithm.password)
+        return der if encoding == Encoding.DER else _pem("PRIVATE KEY", der)
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is a DH private key with the same p, g, q and x."""
+        if not isinstance(other, DHPrivateKey):
+            return NotImplemented
+        return (self.p, self.g, self.q, self.x) == (other.p, other.g, other.q, other.x)
+
+    def __hash__(self) -> int:
+        """Hash the public key, so that the private value never enters the hash."""
+        return hash(self._public_key)

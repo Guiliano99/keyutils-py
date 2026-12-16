@@ -1,23 +1,32 @@
 # SPDX-FileCopyrightText: Copyright 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Finite-field DH public keys held as integers: OpenSSL interop, round trips and input checks."""
+"""Finite-field DH keys held as integers: OpenSSL interop, round trips and input checks."""
 
 import base64
 import os
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+from cryptography.hazmat.primitives.serialization import (
+    BestAvailableEncryption,
+    Encoding,
+    KeySerializationEncryption,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc3279, rfc5280
+from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958, rfc8018
 
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import InvalidKeyData
-from keyutils_py.keys.trad_keys import DHPublicKey
+from keyutils_py.keys.key_pyasn1_utils import encrypt_private_key_pkcs8
+from keyutils_py.keys.trad_keys import DHPrivateKey, DHPublicKey
 from keyutils_py.oids import dh_key_agreement
 
+PASSWORD = "11111"
 FIXTURES = ("dh-ffdhe2048", "dhx-2048-256")
 
 
@@ -76,6 +85,46 @@ def _malformed_public() -> dict:
     return samples
 
 
+def _malformed_private() -> dict:
+    """Return PKCS #8 encodings with one defect each, built from the OpenSSL fixtures with pyasn1."""
+    samples = {}
+    for name in FIXTURES:
+        good = _read(f"private-key-{name}.pem")
+
+        def load():
+            return _decode(_pem_der(good), rfc5958.OneAsymmetricKey())
+
+        key = load()
+        key["privateKey"] = rfc5958.PrivateKey(key["privateKey"].asOctets() + b"\x00")
+        samples[f"{name} trailing data after x"] = encoder.encode(key)
+        key = load()
+        key["privateKeyAlgorithm"]["parameters"] = univ.Any(bytes(key["privateKeyAlgorithm"]["parameters"]) + b"\x00")
+        samples[f"{name} trailing byte inside AlgorithmIdentifier"] = encoder.encode(key)
+        key = load()
+        key["privateKeyAlgorithm"]["algorithm"] = rfc3279.id_dsa
+        samples[f"{name} DSA algorithm OID"] = encoder.encode(key)
+        key = load()
+        key["version"] = 2
+        samples[f"{name} PKCS #8 version 2"] = encoder.encode(key)
+        key = load()
+        key["publicKey"] = key["publicKey"].clone(univ.BitString.fromOctetString(encoder.encode(univ.Integer(5))))
+        key["version"] = 1
+        samples[f"{name} wrong public key"] = encoder.encode(key)
+        key = load()
+        y = DHPrivateKey.load(good).y  # a matching public key, so only the version is wrong
+        key["publicKey"] = key["publicKey"].clone(univ.BitString.fromOctetString(encoder.encode(univ.Integer(y))))
+        samples[f"{name} public key in a version 0 key"] = encoder.encode(key)
+        samples[f"{name} wrong PEM label"] = good.replace(b"PRIVATE KEY", b"CERTIFICATE")
+        samples[f"{name} END label of another kind"] = good.replace(b"END PRIVATE KEY", b"END CERTIFICATE")
+        samples[f"{name} no END line"] = good.replace(b"-----END PRIVATE KEY-----\n", b"")
+        samples[f"{name} BEGIN label of another kind"] = good.replace(b"BEGIN PRIVATE KEY", b"BEGIN CERTIFICATE")
+        samples[f"{name} second block appended"] = good + good
+        samples[f"{name} text after END"] = good + b"junk\n"
+    samples["PEM with bad base64 padding"] = b"-----BEGIN PRIVATE KEY-----\nAAA\n-----END PRIVATE KEY-----\n"
+    samples["PEM with a non-ASCII body"] = b"-----BEGIN PRIVATE KEY-----\n\xff\xfe\n-----END PRIVATE KEY-----\n"
+    return samples
+
+
 def _oversized_numbers() -> tuple:
     """Return ``(p, g, q, y)`` with an 8193-bit modulus and values that are valid apart from the size.
 
@@ -86,14 +135,61 @@ def _oversized_numbers() -> tuple:
     return p, 2, (p - 1) // 2, 2**2731
 
 
+def _pkcs8_der(p: int, g: int, q: int, x: int) -> bytes:
+    """Build an unencrypted dhpublicnumber PKCS #8 key with pyasn1."""
+    params = rfc3279.DomainParameters()
+    params["p"], params["g"], params["q"] = p, g, q
+    key = rfc5958.OneAsymmetricKey()
+    key["version"] = 0
+    key["privateKeyAlgorithm"]["algorithm"] = rfc3279.dhpublicnumber
+    key["privateKeyAlgorithm"]["parameters"] = univ.Any(encoder.encode(params))
+    key["privateKey"] = rfc5958.PrivateKey(encoder.encode(univ.Integer(x)))
+    return encoder.encode(key)
+
+
+def _encrypted_with_pbkdf2(change) -> bytes:
+    """Return the encrypted OpenSSL fixture with ``change(pbkdf2_params)`` applied to its PBKDF2 parameters."""
+    encrypted = _decode(_pem_der(_read("private-key-dh-ffdhe2048-encrypted.pem")), rfc5958.EncryptedPrivateKeyInfo())
+    pbes2 = _decode(encrypted["encryptionAlgorithm"]["parameters"], rfc8018.PBES2_params())
+    pbkdf2 = _decode(pbes2["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())
+    change(pbkdf2)
+    pbes2["keyDerivationFunc"]["parameters"] = univ.Any(encoder.encode(pbkdf2))
+    encrypted["encryptionAlgorithm"]["parameters"] = univ.Any(encoder.encode(pbes2))
+    return encoder.encode(encrypted)
+
+
 class TestDHKeys(unittest.TestCase):
-    """Loading, serialising and validating DH public keys."""
+    """Loading, serialising and validating DH keys."""
 
     @classmethod
     def setUpClass(cls):
-        cls.dh = DHPublicKey.load(_read("public-key-dh-ffdhe2048.pem"))
-        cls.dhx = DHPublicKey.load(_read("public-key-dhx-2048-256.pem"))
+        cls.dh = DHPrivateKey.load(_read("private-key-dh-ffdhe2048.pem"))
+        cls.dhx = DHPrivateKey.load(_read("private-key-dhx-2048-256.pem"))
         cls.keys = {"dh-ffdhe2048": cls.dh, "dhx-2048-256": cls.dhx}
+
+    def test_load_pkcs3_private_key(self):
+        """
+        GIVEN a PKCS #3 key written by OpenSSL.
+        WHEN loaded,
+        THEN q is unset and the numbers agree.
+        """
+        key = self.dh
+        self.assertIsNone(key.q)
+        self.assertEqual(key.key_size, 2048)
+        self.assertEqual(key.y, pow(key.g, key.x, key.p))
+        self.assertEqual(key.public_key(), DHPublicKey.load(_read("public-key-dh-ffdhe2048.pem")))
+
+    def test_load_x942_private_key(self):
+        """
+        GIVEN an X9.42 key written by OpenSSL.
+        WHEN loaded,
+        THEN q is set and y is in the subgroup.
+        """
+        key = self.dhx
+        self.assertIsNotNone(key.q)
+        self.assertTrue(0 < key.x < key.q)
+        self.assertEqual(pow(key.y, key.q, key.p), 1)
+        self.assertEqual(key.public_key(), DHPublicKey.load(_read("public-key-dhx-2048-256.pem")))
 
     def test_reencoding_is_byte_identical(self):
         """
@@ -103,9 +199,47 @@ class TestDHKeys(unittest.TestCase):
         """
         for name in FIXTURES:
             with self.subTest(name=name):
+                private = _read(f"private-key-{name}.pem")
                 public = _read(f"public-key-{name}.pem")
-                key = DHPublicKey.load(public)
-                self.assertEqual(key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo), public)
+                key = DHPrivateKey.load(private)
+                self.assertEqual(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()), private)
+                self.assertEqual(key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo), public)
+
+    def test_load_encrypted_fixture(self):
+        """
+        GIVEN encrypted OpenSSL fixtures.
+        WHEN loaded with the password,
+        THEN the plain key results.
+        """
+        for name, plain in self.keys.items():
+            with self.subTest(name=name):
+                encrypted = _read(f"private-key-{name}-encrypted.pem")
+                self.assertEqual(DHPrivateKey.load(encrypted, password=PASSWORD), plain)
+                for password in (None, "wrong"):
+                    with self.assertRaises(InvalidKeyData):
+                        DHPrivateKey.load(encrypted, password=password)
+
+    def test_private_round_trip(self):
+        """
+        GIVEN both key kinds.
+        WHEN written and reloaded,
+        THEN the key and q survive.
+        """
+        for name, key in self.keys.items():
+            for encoding in (Encoding.DER, Encoding.PEM):
+                for encryption in (NoEncryption(), BestAvailableEncryption(b"pw")):
+                    with self.subTest(name=name, encoding=encoding, encrypted=type(encryption).__name__):
+                        data = key.private_bytes(encoding, PrivateFormat.PKCS8, encryption)
+                        password = "pw" if isinstance(encryption, BestAvailableEncryption) else None
+                        if encoding == Encoding.DER:
+                            self.assertFalse(data.startswith(b"-----"))
+                            spec = rfc5958.EncryptedPrivateKeyInfo() if password else rfc5958.OneAsymmetricKey()
+                            _decode(data, spec)
+                        reloaded = DHPrivateKey.load(data, password=password)
+                        self.assertEqual(reloaded, key)
+                        self.assertEqual(reloaded.q, key.q)
+                        if encoding == Encoding.PEM and password:
+                            self.assertTrue(data.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"))
 
     def test_public_round_trip(self):
         """
@@ -114,14 +248,30 @@ class TestDHKeys(unittest.TestCase):
         THEN equal, with the OID that fits q.
         """
         expected = {"dh-ffdhe2048": dh_key_agreement, "dhx-2048-256": rfc3279.dhpublicnumber}
-        for name, public in self.keys.items():
+        for name, key in self.keys.items():
             for encoding in (Encoding.DER, Encoding.PEM):
                 with self.subTest(name=name, encoding=encoding):
+                    public = key.public_key()
                     data = public.public_bytes(encoding, PublicFormat.SubjectPublicKeyInfo)
                     self.assertEqual(DHPublicKey.load(data), public)
                     der = data if encoding == Encoding.DER else _pem_der(data)
                     spki, _ = decoder.decode(der, rfc5280.SubjectPublicKeyInfo())
                     self.assertEqual(spki["algorithm"]["algorithm"], expected[name])
+
+    def test_unknown_encryption_fails_closed(self):
+        """
+        GIVEN an unknown encryption object.
+        WHEN private_bytes,
+        THEN ValueError and no plaintext.
+        """
+
+        class Unknown(KeySerializationEncryption):
+            """Encryption type the writer does not know."""
+
+        for encoding in (Encoding.PEM, Encoding.DER):
+            with self.subTest(encoding=encoding):
+                with self.assertRaises(ValueError):
+                    self.dh.private_bytes(encoding, PrivateFormat.PKCS8, Unknown())
 
     def test_unsupported_format_or_encoding(self):
         """
@@ -129,23 +279,31 @@ class TestDHKeys(unittest.TestCase):
         WHEN serialising,
         THEN ValueError.
         """
+        public = self.dh.public_key()
         with self.assertRaises(ValueError):
-            self.dh.public_bytes(Encoding.PEM, PublicFormat.PKCS1)
+            self.dh.private_bytes(Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption())
         with self.assertRaises(ValueError):
-            self.dh.public_bytes(Encoding.Raw, PublicFormat.SubjectPublicKeyInfo)
+            self.dh.private_bytes(Encoding.Raw, PrivateFormat.PKCS8, NoEncryption())
+        with self.assertRaises(ValueError):
+            public.public_bytes(Encoding.PEM, PublicFormat.PKCS1)
+        with self.assertRaises(ValueError):
+            public.public_bytes(Encoding.Raw, PublicFormat.SubjectPublicKeyInfo)
 
     def test_equality_and_hash(self):
         """
         GIVEN a key and its reload.
         WHEN put in a set,
-        THEN one element; a key with another y differs.
+        THEN one element; private != public.
         """
-        reloaded = DHPublicKey.load(_read("public-key-dh-ffdhe2048.pem"))
+        reloaded = DHPrivateKey.load(_read("private-key-dh-ffdhe2048.pem"))
         self.assertEqual(len({self.dh, reloaded}), 1)
+        self.assertNotEqual(self.dh, self.dh.public_key())
         self.assertNotEqual(self.dh, self.dhx)
         self.assertNotEqual(self.dh, object())
-        p, g, q, y = self.dhx.p, self.dhx.g, self.dhx.q, self.dhx.y
-        self.assertNotEqual(DHPublicKey(p, g, y, q), DHPublicKey(p, g, pow(y, 2, p), q))
+        p, g, q = self.dhx.p, self.dhx.g, self.dhx.q
+        first, second = DHPrivateKey(p, g, 5, q), DHPrivateKey(p, g, 7, q)
+        self.assertNotEqual(first, second)
+        self.assertNotEqual(first.public_key(), second.public_key())
 
     def test_equality_and_hash_include_q(self):
         """
@@ -153,21 +311,62 @@ class TestDHKeys(unittest.TestCase):
         WHEN compared,
         THEN they differ.
         """
-        p, g, q, y = self.dhx.p, self.dhx.g, self.dhx.q, self.dhx.y
+        p, g, y = self.dhx.p, self.dhx.g, self.dhx.y
         forged = DHPublicKey(p, g, y, (p - 1) // 2)  # y^q' = 1 as well, so the subgroup check cannot tell
-        self.assertNotEqual(forged, self.dhx)
-        self.assertEqual(len({forged, self.dhx}), 2)
-        self.assertNotEqual(hash(forged), hash(self.dhx))
-        self.assertEqual(DHPublicKey(p, g, y, q), self.dhx)
+        self.assertNotEqual(forged, self.dhx.public_key())
+        self.assertEqual(len({forged, self.dhx.public_key()}), 2)
+        self.assertNotEqual(hash(forged), hash(self.dhx.public_key()))
+        self.assertEqual(DHPublicKey(p, g, y, self.dhx.q), self.dhx.public_key())
+        self.assertNotEqual(DHPrivateKey(p, g, self.dhx.x, (p - 1) // 2), self.dhx)
+
+    def test_private_hash_is_the_public_key_hash(self):
+        """
+        GIVEN a private key.
+        WHEN hashed,
+        THEN the hash is that of its public key, so x does not enter it.
+        """
+        for name, key in self.keys.items():
+            with self.subTest(name=name):
+                self.assertEqual(hash(key), hash(key.public_key()))
 
     def test_pem_with_crlf_line_ends_loads(self):
         """
-        GIVEN a PEM with CRLF line ends.
+        GIVEN PEM files with CRLF line ends.
         WHEN loaded,
-        THEN it equals the key read from the LF file.
+        THEN they equal the keys read from the LF files.
         """
-        pem = _read("public-key-dh-ffdhe2048.pem")
-        self.assertEqual(DHPublicKey.load(pem.replace(b"\n", b"\r\n")), self.dh)
+        crlf = lambda data: data.replace(b"\n", b"\r\n")
+        self.assertEqual(DHPublicKey.load(crlf(_read("public-key-dh-ffdhe2048.pem"))), self.dh.public_key())
+        self.assertEqual(DHPrivateKey.load(crlf(_read("private-key-dh-ffdhe2048.pem"))), self.dh)
+        encrypted = crlf(_read("private-key-dh-ffdhe2048-encrypted.pem"))
+        self.assertEqual(DHPrivateKey.load(encrypted, password=PASSWORD), self.dh)
+
+    def test_encrypted_pem_must_be_one_block(self):
+        """
+        GIVEN an encrypted PEM with a second block, text after END or a wrong label.
+        WHEN loading,
+        THEN error.
+        """
+        encrypted = _read("private-key-dh-ffdhe2048-encrypted.pem")
+        samples = {
+            "second block appended": encrypted + encrypted,
+            "text after END": encrypted + b"junk\n",
+            "BEGIN label of another kind": encrypted.replace(b"BEGIN ENCRYPTED PRIVATE KEY", b"BEGIN CERTIFICATE"),
+            "base64 after the padding": encrypted.replace(b"\n-----END", b"AAAA\n-----END"),
+            "plain label with a password": _read("private-key-dh-ffdhe2048.pem"),
+        }
+        for name, sample in samples.items():
+            with self.subTest(sample=name), self.assertRaisesRegex(InvalidKeyData, "labelled|Malformed"):
+                DHPrivateKey.load(sample, password=PASSWORD)
+
+    def test_password_with_plain_pem_names_the_label(self):
+        """
+        GIVEN a plain PEM and a password.
+        WHEN loading,
+        THEN the error names the label an encrypted key has.
+        """
+        with self.assertRaisesRegex(InvalidKeyData, "ENCRYPTED PRIVATE KEY"):
+            DHPrivateKey.load(_read("private-key-dh-ffdhe2048.pem"), password=PASSWORD)
 
     def test_malformed_input_raises_invalid_key_data(self):
         """
@@ -175,6 +374,7 @@ class TestDHKeys(unittest.TestCase):
         WHEN loading,
         THEN InvalidKeyData, never another exception.
         """
+        private = _read("private-key-dh-ffdhe2048.pem")
         public = _read("public-key-dh-ffdhe2048.pem")
         ec_spki = (
             ec.generate_private_key(ec.SECP256R1())
@@ -182,23 +382,84 @@ class TestDHKeys(unittest.TestCase):
             .public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
         )
         common = (b"", b"\x30\x00", b"not a key", b"-----BEGIN PUBLIC KEY-----\n@@@@\n-----END PUBLIC KEY-----\n")
-        samples = {sample[:20].hex(): sample for sample in common}
-        samples.update({"truncated": public[:200], "trailing data": _pem_der(public) + b"\x00", "EC SPKI": ec_spki})
-        samples.update(_malformed_public())
-        for name, sample in samples.items():
-            with self.subTest(sample=name), self.assertRaises(InvalidKeyData):
-                DHPublicKey.load(sample)
+        cases = (
+            ("public", DHPublicKey.load, public, _malformed_public()),
+            ("private", DHPrivateKey.load, private, _malformed_private()),
+        )
+        for label, loader, good, defects in cases:
+            samples = {sample[:20].hex(): sample for sample in common}
+            samples.update({"truncated": good[:200], "trailing data": _pem_der(good) + b"\x00", "EC SPKI": ec_spki})
+            samples.update(defects)
+            for name, sample in samples.items():
+                with self.subTest(loader=label, sample=name):
+                    with self.assertRaises(InvalidKeyData):
+                        loader(sample)
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey.load(public)
+
+    def test_pkcs8_version_and_public_key(self):
+        """
+        GIVEN a version 1 PKCS #8 key.
+        WHEN it carries the matching public key,
+        THEN it loads.
+        """
+        key = _decode(_pem_der(_read("private-key-dhx-2048-256.pem")), rfc5958.OneAsymmetricKey())
+        key["version"] = 1
+        key["publicKey"] = key["publicKey"].clone(univ.BitString.fromOctetString(encoder.encode(univ.Integer(self.dhx.y))))
+        self.assertEqual(DHPrivateKey.load(encoder.encode(key)), self.dhx)
+
+    def test_encrypted_key_with_excessive_pbkdf2_iterations(self):
+        """
+        GIVEN an encrypted key with iterationCount 2**64.
+        WHEN loading,
+        THEN InvalidKeyData (iteration bound).
+        """
+
+        def excessive(pbkdf2):
+            pbkdf2["iterationCount"] = 2**64
+
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey.load(_encrypted_with_pbkdf2(excessive), password=PASSWORD)
+
+    def test_encrypted_key_with_other_source_salt(self):
+        """
+        GIVEN an encrypted key whose PBKDF2 salt is otherSource.
+        WHEN loading,
+        THEN InvalidKeyData.
+        """
+
+        def other_source(pbkdf2):
+            pbkdf2["salt"]["otherSource"]["algorithm"] = univ.ObjectIdentifier("1.2.3")
+
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey.load(_encrypted_with_pbkdf2(other_source), password=PASSWORD)
+
+    def test_encrypted_key_without_pbes2_parameters(self):
+        """
+        GIVEN an encrypted key whose PBES2 AlgorithmIdentifier has no parameters.
+        WHEN loading,
+        THEN InvalidKeyData.
+        """
+        encrypted = _decode(_pem_der(_read("private-key-dh-ffdhe2048-encrypted.pem")), rfc5958.EncryptedPrivateKeyInfo())
+        alg_id = rfc5280.AlgorithmIdentifier()
+        alg_id["algorithm"] = rfc8018.id_PBES2
+        encrypted["encryptionAlgorithm"] = alg_id
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey.load(encoder.encode(encrypted), password=PASSWORD)
 
     def test_input_of_the_wrong_type(self):
         """
-        GIVEN data of the wrong type.
+        GIVEN data or a password of the wrong type.
         WHEN loading,
         THEN InvalidKeyData, not TypeError.
         """
-        pem = _read("public-key-dh-ffdhe2048.pem")
+        pem = _read("private-key-dh-ffdhe2048.pem")
         for bad in (None, pem.decode("ascii"), bytearray(pem), memoryview(pem), 7):
-            with self.subTest(data=type(bad).__name__), self.assertRaises(InvalidKeyData):
-                DHPublicKey.load(bad)
+            for loader in (DHPublicKey.load, DHPrivateKey.load):
+                with self.subTest(loader=loader.__qualname__, data=type(bad).__name__), self.assertRaises(InvalidKeyData):
+                    loader(bad)
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey.load(_read("private-key-dh-ffdhe2048-encrypted.pem"), password=12345)
 
     def test_out_of_range_values(self):
         """
@@ -213,17 +474,24 @@ class TestDHKeys(unittest.TestCase):
         for bad_g in (1, p - 1):
             with self.subTest(g=bad_g), self.assertRaises(InvalidKeyData):
                 DHPublicKey(p, bad_g, y, q)
+        for bad_x in (-1, 0, q, q + 1, p - 1):
+            with self.subTest(x=bad_x), self.assertRaises(InvalidKeyData):
+                DHPrivateKey(p, g, bad_x, q)
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey(p, g, self.dhx.x, q, y=y + 1)
 
     def test_out_of_range_values_without_q(self):
         """
         GIVEN a PKCS #3 key's p.
-        WHEN y reaches p - 1 or p, or the modulus is even,
+        WHEN y or x reaches p - 1 or p,
         THEN InvalidKeyData.
         """
         p = self.dh.p
         for bad_y in (p - 1, p):
             with self.subTest(y=bad_y), self.assertRaises(InvalidKeyData):
                 DHPublicKey(p, 2, bad_y)
+        with self.assertRaises(InvalidKeyData):
+            DHPrivateKey(p, 2, p)  # pow(2, p, p) = 2 is in range, x itself is not
         with self.assertRaises(InvalidKeyData):
             DHPublicKey(p - 1, 2, 3)  # even modulus
 
@@ -273,9 +541,15 @@ class TestDHKeys(unittest.TestCase):
         THEN the size is refused.
         """
         p, g, q, y = _oversized_numbers()
+        pkcs8 = _pkcs8_der(p, g, q, 5)
         attempts = {
-            "constructor": lambda: DHPublicKey(p, g, y, q),
-            "load": lambda: DHPublicKey.load(_spki_der(p, g, q, y)),
+            "public constructor": lambda: DHPublicKey(p, g, y, q),
+            "private constructor": lambda: DHPrivateKey(p, g, 5, q),
+            "public load": lambda: DHPublicKey.load(_spki_der(p, g, q, y)),
+            "private load": lambda: DHPrivateKey.load(pkcs8),
+            "encrypted private load": lambda: DHPrivateKey.load(
+                encrypt_private_key_pkcs8(pkcs8, PASSWORD, iterations=1), password=PASSWORD
+            ),
         }
         for name, attempt in attempts.items():
             with self.subTest(path=name), self.assertRaisesRegex(InvalidKeyData, "at most 8192"):
@@ -283,13 +557,18 @@ class TestDHKeys(unittest.TestCase):
 
     def test_oversized_p_checked_before_other_values(self):
         """
-        GIVEN an 8193-bit p and a y outside the subgroup.
+        GIVEN an 8193-bit p and other values that are wrong too.
         WHEN loading,
         THEN the size is reported first.
         """
         p, g, q, _ = _oversized_numbers()
-        with self.assertRaisesRegex(InvalidKeyData, "at most 8192"):
-            DHPublicKey.load(_spki_der(p, g, q, 3))  # 3 is outside the subgroup
+        attempts = {
+            "public load": lambda: DHPublicKey.load(_spki_der(p, g, q, 3)),  # 3 is outside the subgroup
+            "private load": lambda: DHPrivateKey.load(_pkcs8_der(p, g, q, p)),  # x out of range
+        }
+        for name, attempt in attempts.items():
+            with self.subTest(path=name), self.assertRaisesRegex(InvalidKeyData, "at most 8192"):
+                attempt()
 
     def test_largest_p_is_accepted(self):
         """
