@@ -113,6 +113,11 @@ class PQSignaturePrivateKey(PQPrivateKey, ABC):
     def public_key(self) -> PQSignaturePublicKey:
         """Derive the corresponding public key."""
 
+    @property
+    def nist_level(self) -> int:
+        """Return the corresponding public key's claimed NIST security level."""
+        return self.public_key().nist_level
+
     def check_hash_alg(
         self,
         hash_alg: Union[None, str, hashes.HashAlgorithm],
@@ -277,7 +282,7 @@ class PQKEMPrivateKey(PQPrivateKey, KEMPrivateKey, ABC):
 
     @property
     def nist_level(self) -> int:
-        """Return the claimed NIST security level as string."""
+        """Return the corresponding public key's claimed NIST security level."""
         return self.public_key().nist_level
 
     @staticmethod

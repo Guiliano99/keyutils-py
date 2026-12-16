@@ -7,6 +7,7 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
   post-quantum, stateful-hash, hybrid and DSA keys that the file loaders support; other keys raise `NotImplementedError`.
@@ -95,6 +96,7 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
 - `load_public_key_from_spki` refuses a hybrid SPKI (composite signature, composite KEM, Chempat, X-Wing) with
   parameters, as it already did for a post-quantum key: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
   Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3). `InvalidKeyData`. Such an SPKI was loaded before.

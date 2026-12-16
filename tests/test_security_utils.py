@@ -10,6 +10,7 @@
 """Tests for ``keyutils_py.security.estimate_key_security_strength``."""
 
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448, rsa, x25519, x448
 
@@ -129,6 +130,69 @@ class TestPqStrength(unittest.TestCase):
         """GIVEN ML-DSA-44 (NIST level 2) / WHEN estimating / THEN 192 bits."""
         priv = generate_key("ml-dsa-44")
         self.assertEqual(estimate_key_security_strength(priv), 192)
+
+    def test_signature_key_strength_without_liboqs(self):
+        """
+        GIVEN ML-DSA and SLH-DSA keys generated without liboqs.
+        WHEN reading the NIST level and estimating the strength of each key.
+        THEN both the private and public keys report the expected level and strength.
+        """
+        cases = (
+            ("ml-dsa-44", 2, 192),
+            ("ml-dsa-65", 3, 192),
+            ("ml-dsa-87", 5, 256),
+            ("slh-dsa-sha2-128f", 1, 128),
+            ("slh-dsa-sha2-192f", 3, 192),
+            ("slh-dsa-sha2-256f", 5, 256),
+            ("slh-dsa-shake-128f", 1, 128),
+            ("slh-dsa-shake-192f", 3, 192),
+            ("slh-dsa-shake-256f", 5, 256),
+        )
+        with (
+            patch("keyutils_py.keys.abstract_pq.oqs", None),
+            patch("keyutils_py.keys.sig_keys.oqs", None),
+        ):
+            for name, level, strength in cases:
+                with self.subTest(name=name):
+                    private_key = generate_key(name)
+                    public_key = private_key.public_key()
+                    with self.subTest(key="private"):
+                        self.assertEqual(estimate_key_security_strength(private_key), strength)
+                        self.assertEqual(private_key.nist_level, level)
+                    with self.subTest(key="public"):
+                        self.assertEqual(estimate_key_security_strength(public_key), strength)
+                        self.assertEqual(public_key.nist_level, level)
+
+    def test_ml_kem_key_nist_level_without_liboqs(self):
+        """
+        GIVEN ML-KEM keys generated without liboqs.
+        WHEN reading the NIST level of the private and public keys.
+        THEN both report the parameter set's claimed NIST level.
+        """
+        with (
+            patch("keyutils_py.keys.abstract_pq.oqs", None),
+            patch("keyutils_py.keys.kem_keys.oqs", None),
+        ):
+            for name, level in (("ml-kem-512", 1), ("ml-kem-768", 3), ("ml-kem-1024", 5)):
+                with self.subTest(name=name):
+                    private_key = generate_key(name)
+                    self.assertEqual(private_key.nist_level, level)
+                    self.assertEqual(private_key.public_key().nist_level, level)
+
+    @unittest.skipUnless(OQS_AVAILABLE, "FrodoKEM key generation requires liboqs")
+    def test_frodokem_key_nist_level(self):
+        """
+        GIVEN FrodoKEM keys generated with liboqs installed.
+        WHEN reading the NIST level of the private and public keys.
+        THEN both report the parameter set's claimed NIST level.
+        """
+        for size, level in ((976, 3), (1344, 5)):
+            for variant in ("aes", "shake"):
+                name = f"frodokem-{size}-{variant}"
+                with self.subTest(name=name):
+                    private_key = generate_key(name)
+                    self.assertEqual(private_key.nist_level, level)
+                    self.assertEqual(private_key.public_key().nist_level, level)
 
 
 class TestHybridStrength(unittest.TestCase):
