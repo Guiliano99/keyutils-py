@@ -38,7 +38,8 @@ A test calls what `keyutils_py/__init__.py` lists in `__all__`: `generate_key`, 
 - `generate_key("rsa")` and `generate_key("ed25519")` raise `NotImplementedError`. Make a traditional key with
   `cryptography`, for example `ec.generate_private_key(ec.SECP256R1())` as `tests/test_ecdsa_eddsa_sign.py` does (that
   file imports `TradKeyFactory`; do not copy its imports), and pass it to the function under test; not every function
-  takes every type.
+  takes every type. For DSA use `DSAPrivateKey.generate` from `keyutils_py.types`: the package refuses a `cryptography`
+  DSA key.
 - `examples.md` has three tests to copy: positive (`tests/test_ml_kem_encaps.py`), negative with `assertRaises`
   (`tests/test_ml_dsa_sign_verify.py`) and `subTest`
   (`tests/tests_pqc_stateful_sigs/test_xmss_xmssmt_key_loading_file.py`).
