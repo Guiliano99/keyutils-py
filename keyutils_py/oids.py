@@ -336,6 +336,9 @@ id_composite_kem_test_suite = f"{id_hybrid_kems_test_suite}.1"
 # RSA-KEM SPKI OID (RFC 9690)
 id_rsa_kem_spki = univ.ObjectIdentifier("1.2.840.113549.1.9.16.3")
 
+# PKCS #3 dhKeyAgreement: no constant in pyasn1-alt-modules (X9.42 keys use rfc3279.dhpublicnumber).
+dh_key_agreement = univ.ObjectIdentifier("1.2.840.113549.1.3.1")
+
 # XWing
 XWING_OID_STR = "1.3.6.1.4.1.62253.25722"
 

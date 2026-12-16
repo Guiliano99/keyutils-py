@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # pylint: disable=redefined-builtin  # ``format`` is cryptography's parameter name
 
-"""Traditional signature keys that ``cryptography`` no longer provides.
+"""Traditional keys that ``cryptography`` no longer provides: DSA and finite-field DH.
+
+DSA
+---
 
 ``cryptography`` deprecated DSA and announced its removal; ``docs/adr/0004-dsa-backed-by-pycryptodome.md``
 records why this package keeps DSA by wrapping pycryptodome (also a dependency
@@ -23,12 +26,24 @@ dispatches on ``dsa.DSAPrivateKey`` / ``dsa.DSAPublicKey`` can dispatch on
 Hash algorithms are named by string (``"sha256"``) like everywhere else in the
 package; a ``cryptography`` :class:`~cryptography.hazmat.primitives.hashes.HashAlgorithm`
 instance is also accepted so callers written against the old class keep working.
+
+Finite-field Diffie-Hellman
+---------------------------
+
+``cryptography`` 50 deprecated FFDH (its ``dh`` types and loading FFDH keys), and
+pycryptodome has no FFDH key class, so the key is a plain object holding the integers
+``p``, ``g``, the optional subgroup order ``q`` and the public value ``y``.
+SubjectPublicKeyInfo is coded with pyasn1: ``dhpublicnumber`` (RFC 3279 Section 2.3.3)
+when ``q`` is known, PKCS #3 ``dhKeyAgreement`` otherwise, as OpenSSL writes DHX and DH
+keys. ``public_bytes`` takes ``cryptography``'s ``Encoding`` / ``PublicFormat`` enums,
+which are not deprecated.
 """
 
 from __future__ import annotations
 
 import base64
-from typing import Any, Union
+import textwrap
+from typing import Any, Optional, Tuple, Union
 
 from Crypto.Hash import SHA1, SHA224, SHA256, SHA384, SHA512
 from Crypto.PublicKey import DSA
@@ -44,14 +59,15 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 from pyasn1.error import PyAsn1Error
-from pyasn1.type import univ
+from pyasn1.type import namedtype, univ
 from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958
 
+from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8, encrypt_private_key_pkcs8_pem
-from keyutils_py.utils import try_decode_pyasn1
+from keyutils_py.oids import dh_key_agreement
 
-__all__ = ["DSAPrivateKey", "DSAPublicKey"]
+__all__ = ["DHPublicKey", "DSAPrivateKey", "DSAPublicKey"]
 
 HashAlg = Union[str, hashes.HashAlgorithm]
 
@@ -426,3 +442,188 @@ class DSAPrivateKey:
                 )
             return _pem_with_newline(self._key.export_key(format="PEM", pkcs8=pkcs8))
         raise ValueError(f"Unsupported encoding: {encoding}")
+
+
+# Largest modulus accepted, checked before any arithmetic.
+_MAX_P_BITS = 8192
+
+
+# ponytail: PKCS #3 DHParameter defined here, pyasn1-alt-modules has no PKCS #3 module; use its class if one appears.
+class DHParameter(univ.Sequence):
+    """PKCS #3 ``DHParameter``: prime, base and the optional private value length."""
+
+    componentType = namedtype.NamedTypes(
+        namedtype.NamedType("prime", univ.Integer()),
+        namedtype.NamedType("base", univ.Integer()),
+        namedtype.OptionalNamedType("privateValueLength", univ.Integer()),
+    )
+
+
+def _check_domain(p: int, g: int, q: Optional[int]) -> None:
+    """Refuse an oversized ``p`` first, then out-of-range ``g`` and ``q``.
+
+    ponytail: p and q are not tested for primality, and p has no minimum size.
+    """
+    if p.bit_length() > _MAX_P_BITS:
+        raise InvalidKeyData(f"DH modulus p has {p.bit_length()} bits; at most {_MAX_P_BITS} are accepted.")
+    if p % 2 == 0:
+        raise InvalidKeyData("DH modulus p must be odd.")
+    if not 1 < g < p - 1:
+        raise InvalidKeyData("DH generator g must satisfy 1 < g < p - 1.")
+    if q is not None and (not 1 < q <= (p - 1) // 2 or (p - 1) % q):
+        raise InvalidKeyData("DH subgroup order q must divide p - 1 and satisfy 1 < q <= (p - 1) / 2.")
+
+
+def _require_bytes(data: object) -> None:
+    """Raise InvalidKeyData unless ``data`` is ``bytes``."""
+    if not isinstance(data, bytes):
+        raise InvalidKeyData(f"DH key data must be bytes, not {type(data).__name__}.")
+
+
+def _pem(label: str, der: bytes) -> bytes:
+    """Armour ``der`` as PEM with 64-character lines, as OpenSSL writes it."""
+    body = "\n".join(textwrap.wrap(base64.b64encode(der).decode("ascii"), 64))
+    return f"-----BEGIN {label}-----\n{body}\n-----END {label}-----\n".encode("ascii")
+
+
+def _decode_int(data: bytes, spec: univ.Integer) -> int:
+    """Decode a DER INTEGER of type ``spec`` with nothing after it."""
+    value, rest = try_decode_pyasn1(data, spec)
+    if rest:
+        raise InvalidKeyData("Trailing data after the DH INTEGER.")
+    return int(value)
+
+
+def _alg_id(p: int, g: int, q: Optional[int]) -> rfc5280.AlgorithmIdentifier:
+    """Return ``dhpublicnumber`` with DomainParameters if ``q`` is known, else ``dhKeyAgreement``."""
+    alg_id = rfc5280.AlgorithmIdentifier()
+    if q is None:
+        params = DHParameter()
+        params["prime"] = p
+        params["base"] = g
+        alg_id["algorithm"] = dh_key_agreement
+    else:
+        params = rfc3279.DomainParameters()
+        params["p"] = p
+        params["g"] = g
+        params["q"] = q
+        alg_id["algorithm"] = rfc3279.dhpublicnumber
+    alg_id["parameters"] = univ.Any(encode_to_der(params))
+    return alg_id
+
+
+def _parse_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Tuple[int, int, Optional[int]]:
+    """Return ``(p, g, q)`` of a DH AlgorithmIdentifier; ``q`` is None for PKCS #3.
+
+    ponytail: j, validationParms and privateValueLength are read but not used.
+    """
+    oid = alg_id["algorithm"]
+    if not alg_id["parameters"].isValue:
+        raise InvalidKeyData("DH AlgorithmIdentifier without parameters.")
+    if oid == rfc3279.dhpublicnumber:
+        params, _ = try_decode_pyasn1(alg_id["parameters"], rfc3279.DomainParameters())  # Any holds one TLV: no rest
+        return int(params["p"]), int(params["g"]), int(params["q"])
+    if oid == dh_key_agreement:
+        params, _ = try_decode_pyasn1(alg_id["parameters"], DHParameter())  # Any holds one TLV: no rest
+        return int(params["prime"]), int(params["base"]), None
+    raise InvalidKeyData(f"Not a DH key algorithm: {oid}.")
+
+
+class DHPublicKey:
+    """Finite-field DH public key: ``p``, ``g``, optional ``q`` and ``y``.
+
+    The subgroup check ``y^q mod p == 1`` only holds against a ``q`` that is trusted: a key read from
+    untrusted data carries its own ``q``, which can be forged. Key-agreement code must compare ``(p, g, q)``
+    with its own domain parameters before it uses ``y``.
+    """
+
+    def __init__(self, p: int, g: int, y: int, q: Optional[int] = None) -> None:
+        """Check and hold the public numbers.
+
+        :raises InvalidKeyData: If ``p`` has more than 8192 bits, a value is out of
+            range, or ``q`` is known and ``g^q mod p != 1`` or ``y^q mod p != 1``.
+        """
+        _check_domain(p, g, q)
+        if q is not None and pow(g, q, p) != 1:
+            raise InvalidKeyData("DH generator g does not have order q.")
+        if not 1 < y < p - 1:
+            raise InvalidKeyData("DH public value y must satisfy 1 < y < p - 1.")
+        if q is not None and pow(y, q, p) != 1:
+            raise InvalidKeyData("DH public value y is not in the subgroup of order q.")
+        self._p, self._g, self._q, self._y = p, g, q, y
+
+    @classmethod
+    def load(cls, data: bytes) -> DHPublicKey:
+        """Load a PEM or DER SubjectPublicKeyInfo (``dhpublicnumber`` or ``dhKeyAgreement``).
+
+        ``q`` comes from the data and is not trusted: compare ``(p, g, q)`` with the expected domain parameters.
+
+        :raises InvalidKeyData: For malformed input, input that is not ``bytes``, or another key type.
+        """
+        _require_bytes(data)
+        # ponytail: pyasn1 also accepts non-minimal (BER) encodings, as every loader in this package does.
+        try:
+            spki, rest = try_decode_pyasn1(_to_der(data, "PUBLIC KEY"), rfc5280.SubjectPublicKeyInfo())
+            if rest:
+                raise InvalidKeyData("Trailing data after SubjectPublicKeyInfo.")
+            p, g, q = _parse_alg_id(spki["algorithm"])
+            y = _decode_int(spki["subjectPublicKey"].asOctets(), rfc3279.DHPublicKey())
+        except (ValueError, OverflowError, BadAsn1Data, PyAsn1Error) as err:
+            raise InvalidKeyData(f"Malformed DH public key: {err}") from err
+        return cls(p, g, y, q)
+
+    @property
+    def key_size(self) -> int:
+        """Bit length of ``p``."""
+        return self._p.bit_length()
+
+    @property
+    def p(self) -> int:
+        """Prime modulus."""
+        return self._p
+
+    @property
+    def g(self) -> int:
+        """Generator."""
+        return self._g
+
+    @property
+    def q(self) -> Optional[int]:
+        """Subgroup order, or None for a PKCS #3 key."""
+        return self._q
+
+    @property
+    def y(self) -> int:
+        """Public value ``g^x mod p``."""
+        return self._y
+
+    def public_bytes(
+        self,
+        encoding: Encoding = Encoding.PEM,
+        format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
+    ) -> bytes:
+        """Serialise as SubjectPublicKeyInfo (DER or PEM).
+
+        :raises ValueError: For another format or encoding.
+        """
+        if format != PublicFormat.SubjectPublicKeyInfo:
+            raise ValueError(f"Unsupported format for a DH public key: {format}")
+        spki = rfc5280.SubjectPublicKeyInfo()
+        spki["algorithm"] = _alg_id(self._p, self._g, self._q)
+        spki["subjectPublicKey"] = univ.BitString.fromOctetString(encode_to_der(rfc3279.DHPublicKey(self._y)))
+        der = encode_to_der(spki)
+        if encoding == Encoding.DER:
+            return der
+        if encoding == Encoding.PEM:
+            return _pem("PUBLIC KEY", der)
+        raise ValueError(f"Unsupported encoding: {encoding}")
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is a DH public key with the same p, g, q and y."""
+        if not isinstance(other, DHPublicKey):
+            return NotImplemented
+        return (self.p, self.g, self.q, self.y) == (other.p, other.g, other.q, other.y)
+
+    def __hash__(self) -> int:
+        """Hash on p, g, q and y."""
+        return hash((self.p, self.g, self.q, self.y))
