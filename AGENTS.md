@@ -50,7 +50,7 @@ rejected in review.
 - The key class parses and validates (`DSAPublicKey.load`); the factory only picks the class from
   the OID. A malformed key raises `InvalidKeyData` (a `KeyUtilsError`, not a `ValueError`).
 - A traditional key with its own class in `keys/trad_keys.py` (today DSA) is loaded and generated
-  through the table `TradKeyFactory._WRAPPED_ALGORITHMS`: one `_WrappedAlgorithm` entry (name, key
+  through the table `TradKeyFactory._TRAD_ALGORITHMS`: one `_TradAlgorithm` entry (name, key
   classes, signature OIDs) and nothing in the callers. The point: when a backend changes (DSA left
   `cryptography`), only the key class and the table entry change.
 - RSA, EC, EdDSA, X25519 and X448 keys are NOT loaded from files by the package, by decision: the
@@ -65,7 +65,7 @@ To add a traditional algorithm, do these in order:
    raise `InvalidKeyData`) and, if the package generates the type, `generate`.
 2. `types.py`: import the class, add it to `__all__`, and add it to the `TradPrivateKey` and
    `TradPublicKey` unions.
-3. `TradKeyFactory`: one `_WrappedAlgorithm` entry in `_WRAPPED_ALGORITHMS`; loading and
+3. `TradKeyFactory`: one `_TradAlgorithm` entry in `_TRAD_ALGORITHMS`; loading and
    generation by `AlgorithmIdentifier` follow from it. For generation by name, add the algorithm
    to `generate_trad_key`.
 4. `keyutils.py`: add the private class to the hand-kept tuple in `_is_private_key` (`prepare_spki`
