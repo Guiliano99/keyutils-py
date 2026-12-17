@@ -64,6 +64,8 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     KEMPublicKey,
 )
 from keyutils_py.keys.composite_kem import CompositeKEMPrivateKey, CompositeKEMPublicKey
+from keyutils_py.keys.composite_sig import CompositeSigPublicKey
+from keyutils_py.keys.sig_keys import MLDSAPublicKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.oids import (
     COMPOSITE_SIG_OID_TO_NAME,
@@ -599,6 +601,35 @@ def verify_signature_with_alg_id(
         return
     # Only PQSignaturePublicKey remains (DSA rejected above; RSA/EC/Ed/hybrid handled).
     public_key.verify(signature=signature, data=data)
+
+
+def verify_composite_signature_with_keys(
+    data: bytes,
+    signature: bytes,
+    alg_id: rfc9480.AlgorithmIdentifier,
+    first_key: VerifyKey,
+    second_key: VerifyKey,
+) -> None:
+    """Verify a Composite ML-DSA signature using two component public keys.
+
+    Supply one ML-DSA and one RSA, ECDSA or EdDSA verification key in either
+    order. The exact combination, parameters and padding are checked by
+    :func:`verify_signature_with_alg_id`; both component signatures must verify
+    (RFC 10073 §3.3). This does not establish trust in either key.
+
+    :raises InvalidKeyCombination: The arguments are not two suitable component keys.
+    :raises BadSigAlgID: The keys do not match the composite algorithm identifier.
+    :raises BadSigAlgIDParams: The algorithm parameters are invalid.
+    :raises InvalidSignature: One or both component signatures are invalid.
+    """
+    if isinstance(second_key, MLDSAPublicKey):
+        first_key, second_key = second_key, first_key
+    if not isinstance(first_key, MLDSAPublicKey) or not isinstance(
+        second_key, (rsa.RSAPublicKey, ec.EllipticCurvePublicKey, ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)
+    ):
+        raise InvalidKeyCombination("Expected one ML-DSA and one traditional signature public key.")
+    public_key = CompositeSigPublicKey(first_key, second_key)
+    verify_signature_with_alg_id(public_key, alg_id, data, signature)
 
 
 # ---------------------------------------------------------------------------

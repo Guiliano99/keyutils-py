@@ -184,6 +184,11 @@ class TradKeyFactory(AbstractKeyFactory):
         return DHPrivateKey.generate(key_size=length, p=p, g=g, secret_scalar=secret_scalar)
 
     @staticmethod
+    def generate_rsa_key(length: int = 2048, public_exponent: int = 65537) -> rsa.RSAPrivateKey:
+        """Generate an RSA key with the requested modulus size and public exponent."""
+        return rsa.generate_private_key(public_exponent=public_exponent, key_size=length)
+
+    @staticmethod
     def generate_trad_key(algorithm: str = "rsa", **params) -> TradPrivateKey:
         """Generate a traditional private key.
 
@@ -201,10 +206,10 @@ class TradKeyFactory(AbstractKeyFactory):
 
         if algorithm == "rsa":
             length = int(params.get("length") or 2048)
-            return rsa.generate_private_key(public_exponent=65537, key_size=length)
+            return TradKeyFactory.generate_rsa_key(length=length, public_exponent=params.get("public_exponent", 65537))
 
         if algorithm == "dsa":
-            return DSAPrivateKey.generate(key_size=int(params.get("length", 2048)))
+            return DSAPrivateKey.generate(key_size=int(params.get("length", 2048)), domain=params.get("domain"))
 
         if algorithm in {"ed25519", "ed448", "x25519", "x448", "ecdh", "ecdsa", "ecc", "ec"}:
             curve = params.get("curve", "secp256r1")

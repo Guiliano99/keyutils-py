@@ -10,6 +10,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 - DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
   `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
   `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
+- Public in-memory key helpers: `prepare_one_asymmetric_key`, `generate_different_public_key`,
+  `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list`, and
+  `verify_composite_signature_with_keys` ([#35](https://github.com/Guiliano99/keyutils-py/issues/35)).
 - Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the

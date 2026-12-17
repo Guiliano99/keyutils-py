@@ -330,16 +330,17 @@ class DSAPrivateKey:
         self._key = key
 
     @classmethod
-    def generate(cls, key_size: int = 2048) -> DSAPrivateKey:
+    def generate(cls, key_size: int = 2048, *, domain: tuple[int, int, int] | None = None) -> DSAPrivateKey:
         """Generate a fresh key.
 
         :param key_size: Modulus length in bits, 2048 or 3072. pycryptodome pairs them with
             N = 224 / 256 (``cryptography`` generated 2048-bit keys with N = 256).
-        :raises ValueError: For any other size.
+        :param domain: Optional existing ``(p, q, g)`` domain to reuse.
+        :raises ValueError: For any other size or an unsupported domain.
         """
         if key_size not in (2048, 3072):
             raise ValueError(f"DSA key generation supports 2048 and 3072 bits, got {key_size}.")
-        return cls(DSA.generate(key_size))
+        return cls(DSA.generate(key_size, domain=domain))
 
     @classmethod
     def load(cls, data: bytes, password: str | bytes | None = None) -> DSAPrivateKey:
@@ -743,7 +744,13 @@ class DHPrivateKey:
 
     @classmethod
     def generate(
-        cls, key_size: int = 2048, p: Optional[int] = None, g: int = 2, secret_scalar: Optional[int] = None
+        cls,
+        key_size: int = 2048,
+        p: Optional[int] = None,
+        g: int = 2,
+        secret_scalar: Optional[int] = None,
+        *,
+        q: Optional[int] = None,
     ) -> DHPrivateKey:
         """Generate a key from explicit ``p`` and ``g``, or from the RFC 7919 group of ``key_size`` bits.
 
@@ -751,14 +758,16 @@ class DHPrivateKey:
 
         :param key_size: 2048, 3072, 4096, 6144 or 8192; only used without ``p``.
         :param secret_scalar: The private value to use; requires ``p``.
-        :raises ValueError: For ``secret_scalar`` without ``p``, an explicit ``p`` below 512 bits, or a size or
+        :param q: Subgroup order for an explicit domain; requires ``p``.
+        :raises ValueError: For ``secret_scalar`` or ``q`` without ``p``, an explicit ``p`` below 512 bits, or a size or
             ``g`` that no RFC 7919 group has.
         :raises InvalidKeyData: If the numbers are out of range.
         """
-        q: Optional[int] = None
         if p is None:
             if secret_scalar is not None:
                 raise ValueError("`p` must be provided when using `secret_scalar`.")
+            if q is not None:
+                raise ValueError("`p` must be provided when using `q`.")
             if key_size not in _RFC7919_PRIMES or g != 2:
                 raise ValueError(
                     "Without p, key_size must be 2048, 3072, 4096, 6144 or 8192 and g must be 2 (RFC 7919)."

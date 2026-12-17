@@ -64,11 +64,15 @@ from keyutils_py.compute import (
     get_rsa_oaep_padding,
     sign_data,
     sign_with_alg_id,
+    verify_composite_signature_with_keys,
     verify_signature,
     verify_signature_with_alg_id,
 )
 from keyutils_py.exceptions import MissingOQSDependencyError
 from keyutils_py.keyutils import (
+    check_if_private_key_in_list,
+    check_public_key_is_not_unique,
+    generate_different_public_key,
     generate_key,
     get_key_name,
     load_private_key_from_file,
@@ -76,7 +80,9 @@ from keyutils_py.keyutils import (
     load_public_key_from_file,
     load_public_key_from_spki,
     manipulate_sig_based_on_key,
+    prepare_one_asymmetric_key,
     prepare_spki,
+    private_key_to_private_numbers,
     save_key,
     validate_sig_alg_id,
 )
@@ -85,6 +91,8 @@ from keyutils_py.security import estimate_key_security_strength
 __all__ = [
     # Key lifecycle
     "generate_key",
+    "generate_different_public_key",
+    "prepare_one_asymmetric_key",
     "save_key",
     "load_private_key_from_file",
     "load_private_key_from_one_asym_key",
@@ -95,6 +103,7 @@ __all__ = [
     "verify_signature",
     "sign_with_alg_id",
     "verify_signature_with_alg_id",
+    "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
     # KEMs and ECDH
     "compute_encaps",
@@ -107,6 +116,9 @@ __all__ = [
     # SPKI
     "prepare_spki",
     # Inspection
+    "check_if_private_key_in_list",
+    "check_public_key_is_not_unique",
+    "private_key_to_private_numbers",
     "get_key_name",
     "estimate_key_security_strength",
     # Negative tests

@@ -153,7 +153,8 @@ The everyday surface lives at the top level:
 | Concern | Functions |
 |---|---|
 | Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
-| Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `validate_sig_alg_id` |
+| In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
+| Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id` |
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
@@ -170,6 +171,27 @@ Power-user helpers live in topic submodules:
 | `keyutils_py.gen` | `generate_key`, `generate_key_based_on_alg_id` |
 | `keyutils_py.keystore` | `load_pq_stfl_keys_from_dir` and the everyday save/load helpers |
 | `keyutils_py.factories` | `HybridKeyFactory`, `PQKeyFactory`, `PQStatefulSigFactory`, `TradKeyFactory`, `AbstractKeyFactory` |
+
+### In-memory helpers
+
+- `prepare_one_asymmetric_key` returns an unencrypted RFC 5958 object: `"v1"` (0) omits `publicKey`, and `"v2"`
+  (1, the default) includes it. A supplied public key must match. With no `key_save_type`, the builder uses the
+  seed form where supported, otherwise the native private format. An explicit format never falls back to another
+  format. Composite ML-DSA uses its ML-DSA component seed (RFC 10073 §4.2); FrodoKEM supports seed and raw
+  encodings separately, not `seed_and_raw`.
+- `generate_different_public_key` accepts a public or private key. It uses the same algorithm and parameters by
+  default; `algorithm=` can request another supported algorithm. Pass the extracted key, not a certificate or CSR.
+- `check_public_key_is_not_unique` returns `True` on reuse. `strict=False` compares complete keys; the default
+  also detects either shared hybrid component. `check_if_private_key_in_list` applies the strict test to the
+  corresponding public keys and never exports a private value.
+- `private_key_to_private_numbers` returns **secret bytes**, whose format depends on the key. EC/DH use an
+  unsigned scalar, DSA a DER INTEGER, RSA DER PKCS#1, and EdDSA/XDH raw bytes. ML-DSA, ML-KEM, SLH-DSA, FrodoKEM
+  and X-Wing require a retained seed. Other PQ keys use their raw representation; other hybrids use their
+  serialized private value. Stateful signatures export serialized signing state, not a seed. Do not initialize
+  more than one live signer from that state. These bytes are not a generic key-generation input.
+- `verify_composite_signature_with_keys` verifies using separately supplied ML-DSA and traditional public keys,
+  in either order. Both signatures must verify under the supplied `AlgorithmIdentifier`. Trust in the keys is
+  the caller's responsibility.
 
 ## Listing what's available
 

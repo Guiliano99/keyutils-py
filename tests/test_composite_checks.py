@@ -4,9 +4,13 @@
 
 import unittest
 
+import keyutils_py as keys
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric import ed25519
 from keyutils_py import generate_key, sign_with_alg_id, verify_signature_with_alg_id
-from keyutils_py.exceptions import BadSigAlgID, InvalidKeyCombination
+from keyutils_py.exceptions import BadSigAlgID, BadSigAlgIDParams, InvalidKeyCombination
 from keyutils_py.oids import COMPOSITE_SIG_NAME_TO_OID, PQ_NAME_2_OID
+from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280
 
 
@@ -76,6 +80,69 @@ class TestCompositeSignatureAlgorithmIdentifier(unittest.TestCase):
         for oid in self.other_oids:
             with self.subTest(oid=str(oid)), self.assertRaises(BadSigAlgID):
                 verify_signature_with_alg_id(self.ecdsa_key.public_key(), _alg_id(oid), b"data", signature)
+
+
+class TestVerifyCompositeSignatureWithKeys(unittest.TestCase):
+    def test_verifies_registered_component_keys_in_either_order(self):
+        """GIVEN separate public components from EdDSA and RSA composites.
+        WHEN signatures are verified under their exact composite OIDs in either key order.
+        THEN both orders work and each RSA OID uses its own padding.
+        """
+        for name, signature_names in (
+            ("composite-sig-ml-dsa-44-ed25519", ("composite-sig-ml-dsa-44-ed25519",)),
+            (
+                "composite-sig-ml-dsa-44-rsa2048",
+                ("composite-sig-ml-dsa-44-rsa2048", "composite-sig-ml-dsa-44-rsa2048-pss"),
+            ),
+        ):
+            key = generate_key(name)
+            public = key.public_key()
+            for signature_name in signature_names:
+                alg_id = _alg_id(COMPOSITE_SIG_NAME_TO_OID[signature_name])
+                signature = sign_with_alg_id(key, alg_id, b"message")
+                for first, second in ((public.pq_key, public.trad_key), (public.trad_key, public.pq_key)):
+                    with self.subTest(signature_name=signature_name, first=type(first).__name__):
+                        self.assertIsNone(
+                            keys.verify_composite_signature_with_keys(b"message", signature, alg_id, first, second)
+                        )
+
+    def test_requires_both_component_signatures_to_verify(self):
+        """GIVEN a valid signature and a replacement public key for either half.
+        WHEN verifying with one correct key and one wrong key of the correct type.
+        THEN neither half can make verification succeed on its own.
+        """
+        name = "composite-sig-ml-dsa-44-ed25519"
+        key = generate_key(name)
+        alg_id = _alg_id(COMPOSITE_SIG_NAME_TO_OID[name])
+        public = key.public_key()
+        signature = sign_with_alg_id(key, alg_id, b"message")
+        for first, second in (
+            (generate_key("ml-dsa-44").public_key(), public.trad_key),
+            (public.pq_key, ed25519.Ed25519PrivateKey.generate().public_key()),
+        ):
+            with self.subTest(first=type(first).__name__), self.assertRaises(InvalidSignature):
+                keys.verify_composite_signature_with_keys(b"message", signature, alg_id, first, second)
+
+    def test_rejects_mismatched_oid_parameters_and_component_types(self):
+        """GIVEN a valid signature, wrong algorithm identifiers, and two PQ keys.
+        WHEN verifying with invalid algorithm or key inputs.
+        THEN the exact validation stage supplies the expected error.
+        """
+        name = "composite-sig-ml-dsa-44-ed25519"
+        key = generate_key(name)
+        alg_id = _alg_id(COMPOSITE_SIG_NAME_TO_OID[name])
+        public = key.public_key()
+        signature = sign_with_alg_id(key, alg_id, b"message")
+        with self.assertRaises(InvalidKeyCombination):
+            keys.verify_composite_signature_with_keys(b"message", signature, alg_id, public.pq_key, public.pq_key)
+        for oid in (PQ_NAME_2_OID["ml-dsa-44"], COMPOSITE_SIG_NAME_TO_OID["composite-sig-ml-dsa-44-rsa2048"]):
+            with self.subTest(oid=str(oid)), self.assertRaises(BadSigAlgID):
+                keys.verify_composite_signature_with_keys(
+                    b"message", signature, _alg_id(oid), public.pq_key, public.trad_key
+                )
+        alg_id["parameters"] = univ.Null("")
+        with self.assertRaises(BadSigAlgIDParams):
+            keys.verify_composite_signature_with_keys(b"message", signature, alg_id, public.pq_key, public.trad_key)
 
 
 if __name__ == "__main__":

@@ -32,14 +32,17 @@ import logging
 import math
 import os
 import textwrap
+from collections.abc import Iterable
 from typing import Any, Dict, List, Optional, Tuple, TypeVar, Union
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from pyasn1.type import base, univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5958, rfc8017, rfc9480, rfc9481
 
+from keyutils_py.asn1utils import prepare_bit_string
+from keyutils_py.enums import KeySaveType
 from keyutils_py.exceptions import (
     BadAlg,
     BadAsn1Data,
@@ -60,15 +63,20 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     AbstractCompositePrivateKey,
     HybridPrivateKey,
 )
+from keyutils_py.keys.chempat_key import ChempatPrivateKey
 from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPublicKey
+from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
 from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8_pem
+from keyutils_py.keys.sig_keys import MLDSAPrivateKey, SLHDSAPrivateKey
 from keyutils_py.keys.stateful_sig_keys import (
     HSS_ALGORITHM_DETAILS,
     HSSPrivateKey,
+    HSSPublicKey,
     XMSSMTPrivateKey,
     XMSSPrivateKey,
 )
-from keyutils_py.keys.trad_kem_keys import RSAEncapKey
+from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
+from keyutils_py.keys.xwing import XWingPrivateKey
 from keyutils_py.oids import (
     ALG_ID_PARAMETERS_OID_2_SPEC,
     COMPOSITE_SIG_OID_TO_NAME,
@@ -94,7 +102,20 @@ from keyutils_py.oids import (
     may_return_oid_to_name,
     sha_alg_name_to_oid,
 )
-from keyutils_py.types import DHPrivateKey, DSAPrivateKey, PrivateKey, PublicKey
+from keyutils_py.types import (
+    DHPrivateKey,
+    DHPublicKey,
+    DSAPrivateKey,
+    DSAPublicKey,
+    HybridKEMPublicKey,
+    HybridSigPublicKey,
+    PrivateKey,
+    PublicKey,
+    X448PrivateKey,
+    X448PublicKey,
+    X25519PrivateKey,
+    X25519PublicKey,
+)
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
@@ -292,6 +313,70 @@ def generate_key(algorithm: str = "hss", **params):
     return PQKeyFactory.generate_key_by_name(name, **params)
 
 
+def _generate_replacement_key(source: PublicKey, name: str) -> PrivateKey:
+    if name in {"rsa", "rsa-kem"}:
+        params = {}
+        if isinstance(source, (RSAPublicKey, RSAEncapKey)):
+            numbers = source.public_numbers() if isinstance(source, RSAPublicKey) else source.public_numbers
+            params = {"length": numbers.n.bit_length(), "public_exponent": numbers.e}
+        rsa_key = TradKeyFactory.generate_rsa_key(**params)
+        return RSADecapKey(rsa_key) if name == "rsa-kem" else rsa_key
+    if name in {"dhkem", "ecdh-kem"}:
+        curve = "secp256r1"
+        if isinstance(source, DHKEMPublicKey):
+            curve = source.curve_name
+        elif isinstance(source, ec.EllipticCurvePublicKey):
+            curve = source.curve.name
+        elif isinstance(source, X25519PublicKey):
+            curve = "x25519"
+        elif isinstance(source, X448PublicKey):
+            curve = "x448"
+        return DHKEMPrivateKey.generate_key(curve, use_rfc9180=name == "dhkem")
+    if name in {"ec", "ecc", "ecdsa", "ecdh"}:
+        curve = source.curve.name if isinstance(source, ec.EllipticCurvePublicKey) else None
+        if isinstance(source, DHKEMPublicKey) and source.curve_name not in {"x25519", "x448"}:
+            curve = source.curve_name
+        return TradKeyFactory.generate_trad_key(name, curve=curve)
+    if name == "dh" and isinstance(source, DHPublicKey):
+        return DHPrivateKey.generate(p=source.p, g=source.g, q=source.q)
+    if name == "dsa" and isinstance(source, DSAPublicKey):
+        return TradKeyFactory.generate_trad_key(name, length=source.key_size, domain=(source.p, source.q, source.g))
+    if name in TradKeyFactory.supported_algorithms():
+        return TradKeyFactory.generate_trad_key(name)
+    if isinstance(source, HSSPublicKey) and name in {source.name, "hss"}:
+        return generate_key(source.name, levels=source.levels)
+    return generate_key(name)
+
+
+def generate_different_public_key(
+    key_source: Union[PrivateKey, PublicKey], algorithm: Optional[str] = None
+) -> PublicKey:
+    """Generate a fresh public key of the source type, or of an explicitly requested algorithm.
+
+    The source is a public or private key object. The default retains RSA size
+    and exponent, EC curve, DH/DSA domain, and the PQ or hybrid parameter set.
+    HSS retains the public root parameter set and depth; the factory uses that
+    parameter set at each level, since other levels are not encoded in the
+    public key. No source secret or signing state is reused.
+    """
+    source = key_source.public_key() if isinstance(key_source, PrivateKey) else key_source
+    if not isinstance(source, PublicKey):
+        raise TypeError("key_source must be a supported public or private key object.")
+    if algorithm is not None:
+        name = algorithm.lower()
+    elif isinstance(source, DHPublicKey):
+        name = "dh"
+    elif isinstance(source, DHKEMPublicKey):
+        name = "dhkem" if source.use_rfc9180 else "ecdh-kem"
+    else:
+        name = get_key_name(source)
+    for _ in range(100):
+        candidate = _generate_replacement_key(source, name).public_key()
+        if not _same_public_key(source, candidate):
+            return candidate
+    raise ValueError("Failed to generate a different public key.")
+
+
 def _curve_oid_to_name(oid: univ.ObjectIdentifier) -> str:
     """Best-effort EC curve OID → name lookup."""
     from pyasn1_alt_modules import rfc5639  # pylint: disable=import-outside-toplevel
@@ -430,6 +515,130 @@ def save_key(
 
     with open(path, "wb") as fh:
         fh.write(data)
+
+
+def _one_asymmetric_key_save_type(private_key: PrivateKey, requested: Optional[Union[str, KeySaveType]]) -> KeySaveType:
+    # A composite key uses the PQ component's seed, not its expanded secret.
+    # The existing composite loader splits off the fixed-size seed first.
+    material = private_key.pq_key if isinstance(private_key, ChempatPrivateKey) else private_key
+    if isinstance(material, AbstractCompositePrivateKey):
+        allowed = (KeySaveType.SEED,)
+    elif isinstance(material, (MLDSAPrivateKey, MLKEMPrivateKey, XWingPrivateKey)):
+        allowed = (KeySaveType.SEED, KeySaveType.RAW, KeySaveType.SEED_AND_RAW)
+    elif isinstance(material, FrodoKEMPrivateKey):
+        # The existing loader distinguishes seed and expanded forms by length.
+        allowed = (KeySaveType.SEED, KeySaveType.RAW)
+    else:
+        allowed = (KeySaveType.RAW,)
+    selected = allowed[0] if requested is None else KeySaveType.get(requested)
+    if selected not in allowed:
+        raise ValueError(f"{type(private_key).__name__} does not support {selected.value!r} in OneAsymmetricKey.")
+    return selected
+
+
+def prepare_one_asymmetric_key(
+    private_key: PrivateKey,
+    public_key: Optional[PublicKey] = None,
+    version: Union[int, str] = "v2",
+    *,
+    key_save_type: Optional[Union[str, KeySaveType]] = None,
+    include_public_key: Optional[bool] = None,
+) -> rfc5958.OneAsymmetricKey:
+    """Build an unencrypted RFC 5958 OneAsymmetricKey without writing a file.
+
+    ``v1`` (0) omits the public key and ``v2`` (1) includes it. An explicit
+    public key must match the one held or derived by ``private_key``. An omitted
+    save type uses the seed form for keys with a seed encoding, and the sole
+    supported encoding otherwise. Explicit requests never fall back to another
+    format. The returned structure contains secret material.
+    """
+    if isinstance(version, str):
+        if version not in ("v1", "v2"):
+            raise ValueError("OneAsymmetricKey version must be 'v1', 'v2', 0 or 1.")
+        version = 0 if version == "v1" else 1
+    if not isinstance(version, int) or isinstance(version, bool) or version not in (0, 1):
+        raise ValueError("OneAsymmetricKey version must be 'v1', 'v2', 0 or 1.")
+    include = version == 1
+    if (include_public_key is not None and include_public_key is not include) or (
+        not include and public_key is not None
+    ):
+        raise ValueError("OneAsymmetricKey v1 omits publicKey and v2 includes it.")
+    if not isinstance(private_key, PrivateKey):
+        raise TypeError("private_key must be a supported private key object.")
+    if public_key is not None:
+        if not isinstance(public_key, PublicKey):
+            raise TypeError("public_key must be a supported public key object.")
+        if not _same_public_key(private_key.public_key(), public_key):
+            raise InvalidKeyData("Public key does not match the private key.")
+
+    save_type = _one_asymmetric_key_save_type(private_key, key_save_type)
+    if isinstance(private_key, HybridPrivateKey):
+        if (
+            not include
+            and isinstance(private_key, ChempatPrivateKey)
+            and not isinstance(private_key.pq_key, (MLKEMPrivateKey, FrodoKEMPrivateKey))
+        ):
+            raise ValueError("This Chempat key requires its public key for reloading; use v2.")
+        der = HybridKeyFactory.save_private_key_one_asym_key(
+            private_key, version=version, save_type=save_type, include_public_key=include
+        )
+    elif isinstance(private_key, (PQKEMPrivateKey, PQSignaturePrivateKey)):
+        der = PQKeyFactory.save_private_key_one_asym_key(
+            private_key, version=version, save_type=save_type, include_public_key=include
+        )
+    else:
+        # Traditional and stateful serializers already define the correct inner
+        # key value and algorithm parameters (including current signing state).
+        der = private_key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+    value, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
+    if rest:
+        raise BadAsn1Data("OneAsymmetricKey")
+    value["version"] = version
+    if include and not value["publicKey"].isValue:
+        spki = subject_public_key_info_from_pubkey(private_key.public_key())
+        value["publicKey"] = prepare_bit_string(spki["subjectPublicKey"].asOctets(), target=value["publicKey"])
+    if not include:
+        value.setComponentByName("publicKey")
+    return value
+
+
+def private_key_to_private_numbers(private_key: PrivateKey) -> bytes:
+    """Export the seed or algorithm-specific private value (not a universal seed format).
+
+    EC and finite-field DH return a minimal unsigned scalar; DSA returns a DER
+    INTEGER; RSA returns DER PKCS#1. EdDSA and XDH return raw private bytes.
+    ML-DSA, ML-KEM, SLH-DSA, FrodoKEM and X-Wing require a retained seed; an
+    expanded-only key must not silently return a different representation.
+    Other PQ keys return raw material, and other hybrids their serialized
+    private value. Stateful signatures return current serialized signer state;
+    never use it to create two active signers or treat it as a keygen seed.
+    The result is secret, and some encodings need external algorithm parameters
+    or a public key to reconstruct the object.
+    """
+    if isinstance(
+        private_key, (MLDSAPrivateKey, MLKEMPrivateKey, SLHDSAPrivateKey, FrodoKEMPrivateKey, XWingPrivateKey)
+    ):
+        return private_key.private_numbers()
+    if isinstance(private_key, (ec.EllipticCurvePrivateKey, DHPrivateKey)):
+        scalar = private_key.x if isinstance(private_key, DHPrivateKey) else private_key.private_numbers().private_value
+        return scalar.to_bytes((scalar.bit_length() + 7) // 8, "big")
+    if isinstance(private_key, DSAPrivateKey):
+        return encode_to_der(univ.Integer(private_key.x))
+    if isinstance(private_key, RSAPrivateKey):
+        return private_key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()
+        )
+    if isinstance(private_key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey, X25519PrivateKey, X448PrivateKey)):
+        return private_key.private_bytes_raw()
+    if isinstance(private_key, (RSADecapKey, DHKEMPrivateKey)):
+        return private_key.encode()
+    if isinstance(private_key, (PQHashStatefulSigPrivateKey, PQKEMPrivateKey, PQSignaturePrivateKey)):
+        return private_key.private_bytes_raw()
+    if isinstance(private_key, HybridPrivateKey):
+        return prepare_one_asymmetric_key(private_key)["privateKey"].asOctets()
+    raise TypeError(f"Expected a supported private key, got {type(private_key).__name__}.")
 
 
 def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
@@ -629,6 +838,50 @@ def get_key_name(key: Union[PrivateKey, PublicKey]) -> str:
     raise ValueError(f"Unknown key class: {cls_name!r}.")
 
 
+def _public_key_der(key: PublicKey) -> bytes:
+    return key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def _same_public_key(first: PublicKey, second: PublicKey) -> bool:
+    if isinstance(first, DHKEMPublicKey) or isinstance(second, DHKEMPublicKey):
+        # A standalone DH key and its KEM wrapper serialize to the same SPKI.
+        if not isinstance(first, DHKEMPublicKey) or not isinstance(second, DHKEMPublicKey):
+            return False
+        if first.use_rfc9180 != second.use_rfc9180:
+            return False
+    return _public_key_der(first) == _public_key_der(second)
+
+
+def _same_key_material(first: PublicKey, second: PublicKey) -> bool:
+    if isinstance(first, (RSAPublicKey, RSAEncapKey)) and isinstance(second, (RSAPublicKey, RSAEncapKey)):
+        left = first.public_numbers if isinstance(first, RSAEncapKey) else first.public_numbers()
+        right = second.public_numbers if isinstance(second, RSAEncapKey) else second.public_numbers()
+        return left == right
+    return _public_key_der(first) == _public_key_der(second)
+
+
+def check_public_key_is_not_unique(first: PublicKey, second: PublicKey, *, strict: bool = True) -> bool:
+    """Return whether the keys reuse public key material.
+
+    With ``strict=False``, compare complete keys, including their algorithms.
+    In strict mode, also detect either shared hybrid component. A component and
+    its standalone key match even if RSA-KEM or DHKEM wraps one of them.
+    """
+    if not strict:
+        return _same_public_key(first, second)
+    left = (first.pq_key, first.trad_key) if isinstance(first, (HybridKEMPublicKey, HybridSigPublicKey)) else (first,)
+    right = (
+        (second.pq_key, second.trad_key) if isinstance(second, (HybridKEMPublicKey, HybridSigPublicKey)) else (second,)
+    )
+    return any(_same_key_material(a, b) for a in left for b in right)
+
+
+def check_if_private_key_in_list(keys: Iterable[PrivateKey], key: PrivateKey) -> bool:
+    """Detect reuse of ``key`` or one of its hybrid components without exporting private material."""
+    candidate = key.public_key()
+    return any(check_public_key_is_not_unique(existing.public_key(), candidate) for existing in keys)
+
+
 # ---------------------------------------------------------------------------
 # SPKI builders
 # ---------------------------------------------------------------------------
@@ -636,8 +889,6 @@ def get_key_name(key: Union[PrivateKey, PublicKey]) -> str:
 
 def _is_private_key(key: object) -> bool:
     """Return True if ``key`` is a private key (has a ``public_key()`` method)."""
-    from cryptography.hazmat.primitives.asymmetric import ed25519, ed448, x25519, x448  # noqa: I001
-
     return isinstance(
         key,
         (
@@ -647,8 +898,8 @@ def _is_private_key(key: object) -> bool:
             ec.EllipticCurvePrivateKey,
             ed25519.Ed25519PrivateKey,
             ed448.Ed448PrivateKey,
-            x25519.X25519PrivateKey,
-            x448.X448PrivateKey,
+            X25519PrivateKey,
+            X448PrivateKey,
         ),
     ) or hasattr(key, "_export_private_key")
 

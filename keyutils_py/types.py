@@ -109,4 +109,8 @@ __all__ = [
     "PQKEMPublicKey",
     "PQSignaturePrivateKey",
     "PQSignaturePublicKey",
+    "X25519PrivateKey",
+    "X448PrivateKey",
+    "X25519PublicKey",
+    "X448PublicKey",
 ]
