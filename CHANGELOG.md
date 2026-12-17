@@ -7,6 +7,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
+  `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
+  key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
 - DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
   `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
   `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
