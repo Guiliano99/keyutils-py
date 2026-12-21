@@ -50,7 +50,6 @@ SPDX-License-Identifier: Apache-2.0 -->
     outside the order-`q` subgroup and, for a private key, a private value
     that is out of range or does not match. `verify` raises `TypeError` for a
     signature or data that is not bytes-like, and so does `sign` for data.
-    Checked locally with `cryptography` 51 (the CI pins 50).
   - `sign_with_alg_id` accepts DSA with `id-dsa-with-sha256` and absent
     parameters. `verify_signature_with_alg_id` still rejects DSA.
 
@@ -67,6 +66,7 @@ SPDX-License-Identifier: Apache-2.0 -->
 - uv installs `liboqs-python` 0.17.0 from the
   [fork](https://github.com/Guiliano99/liboqs-python-stateful-sig/tree/build/enable-classic-mceliece),
   so that the automatic liboqs build includes Classic McEliece. pip still installs the PyPI wrapper.
+- `cryptography` 51 is allowed (`>=49.0.0,<52.0.0`), and the lock file uses 51.0.1.
 - `pycryptodome` 4.7.0 or newer (below 5) is now required. Older releases accept
   DSA public values that allow forged signatures, such as `y = 1`, and ECC keys
   whose public point is the point at infinity.
