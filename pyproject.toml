@@ -48,6 +48,11 @@ dev = [
     "pre-commit==4.7.0",
 ]
 
+# liboqs 0.17 leaves Classic McEliece out of its default build. This fork of liboqs-python adds
+# the flag to the wrapper's automatic build. Only uv reads this; pip installs the PyPI wrapper.
+[tool.uv.sources]
+liboqs-python = { git = "https://github.com/Guiliano99/liboqs-python-stateful-sig.git", rev = "618cefd7924aff97810747f8c95ada7681502931" }
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["keyutils_py", "keyutils_py.*"]

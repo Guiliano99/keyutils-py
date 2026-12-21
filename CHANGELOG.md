@@ -64,6 +64,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- uv installs `liboqs-python` 0.17.0 from the
+  [fork](https://github.com/Guiliano99/liboqs-python-stateful-sig/tree/build/enable-classic-mceliece),
+  so that the automatic liboqs build includes Classic McEliece. pip still installs the PyPI wrapper.
 - `pycryptodome` 4.7.0 or newer (below 5) is now required. Older releases accept
   DSA public values that allow forged signatures, such as `y = 1`, and ECC keys
   whose public point is the point at infinity.
