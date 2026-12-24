@@ -146,6 +146,22 @@ sig = sign_data(b"msg", key)
 broken = manipulate_sig_based_on_key(sig, key)  # corrupts LMOTS, leaves auth-path intact
 ```
 
+### 9. Inspect stateful signatures
+
+After verifying a signature, call `get_pq_stateful_sig_index_from_sig(signature, public_key)`
+to get its XMSS, XMSSMT, or HSS index. For HSS with the same LMS tree height at every level,
+the default index spans the whole hierarchy. For mixed tree heights, only leaf-only mode
+(`return_lms_index=True`) is supported. A bottom LMS leaf repeats after a subtree rollover
+and is not sufficient for reuse tracking.
+
+`is_nist_approved_xmss(name)` and `is_nist_approved_xmssmt(name)` check the parameter sets
+listed in [NIST SP 800-208](https://doi.org/10.6028/NIST.SP.800-208), not the signing device
+or key's compliance with the publication's other requirements.
+
+`save_key` and `load_private_key_from_file` preserve HSS signing state in plain or encrypted
+PKCS#8 PEM. `load_private_key_from_one_asym_key` also accepts unencrypted DER. These APIs
+do not prevent reuse caused by restoring an old copy or signing from multiple copies.
+
 ## Public API at a glance
 
 The everyday surface lives at the top level:
@@ -158,6 +174,7 @@ The everyday surface lives at the top level:
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
+| Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
 | Negative tests | `manipulate_bytes_based_on_key` |
 
 Power-user helpers live in topic submodules:
