@@ -282,40 +282,36 @@ def _compute_hss_signature_length(details: Dict[str, int], levels: int) -> int:
     return 4 + max(levels - 1, 0) * (per_sig + per_pub) + per_sig
 
 
-def compute_hss_signature_index(signature: bytes, key: Union["HSSPrivateKey", "HSSPublicKey"]) -> int:
-    """Return the global HSS signature index and the encoded depth."""
-    # TODO fix, if needed for different LMS and LMOTS key types.
-    details = HSS_ALGORITHM_DETAILS.get(key.name)
-    if details is None:
-        raise ValueError(f"Unsupported HSS algorithm: {key.name}")
-
+def compute_hss_signature_index(
+    signature: bytes, key: Union["HSSPrivateKey", "HSSPublicKey"], *, return_lms_index: bool = False
+) -> int:
+    """Return the global HSS index for equal tree heights, or only the bottom leaf."""
     try:
         hss_sig = pyhsslms.HssSignature.deserialize(signature)
-    except ValueError as exc:  # pragma: no cover - library validation
+    except ValueError as exc:
         raise ValueError("Malformed HSS signature") from exc
-
-    max_per_tree = details["max_per_tree"]
-    indices = [sig_part.q for sig_part in hss_sig.sig]
-    indices.append(hss_sig.lms_sig.q)
-
-    if len(indices) != hss_sig.levels:
-        raise InvalidSignature(
-            f"HSS signature level mismatch: expected {hss_sig.levels}, found {len(indices)} indices",
-        )
-
-    total_index = 0
-    for value in indices:
-        if value >= max_per_tree:
-            raise InvalidSignature(
-                f"LMS index {value} exceeds tree capacity {max_per_tree - 1} for {key.name}",
-            )
-        total_index = total_index * max_per_tree + value
 
     if key.levels != hss_sig.levels:
         raise InvalidSignature(
             f"Signature encodes {hss_sig.levels} levels but key expects {key.levels}",
         )
 
+    root_capacity = HSS_ALGORITHM_DETAILS[key.name]["max_per_tree"]
+    # RFC 8554 Sections 5.4 and 6.2: each LMS signature contributes its own q.
+    total_index = 0
+    for level, part in enumerate((*hss_sig.sig, hss_sig.lms_sig)):
+        capacity = 1 << PYHSSLMS_LMS_PARAMS[part.type][2]
+        if part.q >= capacity:
+            raise InvalidSignature(f"LMS index {part.q} exceeds the maximum {capacity - 1} at HSS level {level}")
+        if capacity != root_capacity:
+            if level == 0:
+                raise InvalidSignature("HSS signature root LMS tree height does not match the key")
+            if not return_lms_index:
+                raise NotImplementedError("A global HSS index requires the same LMS tree height at every level")
+        total_index = total_index * root_capacity + part.q
+
+    if return_lms_index:
+        return hss_sig.lms_sig.q
     return total_index
 
 
@@ -428,10 +424,13 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
 
     def get_leaf_index(self, signature: bytes) -> int:
         """Extract the leaf index from the XMSS signature."""
-        # The first 4 bytes of XMSS signature indicate the leaf index.
+        # RFC 8391 Section 4.1.8: the first four bytes encode the index.
         if len(signature) != self.sig_size:
             raise ValueError(f"Invalid XMSS signature size: expected {self.sig_size}, got {len(signature)}")
-        return int.from_bytes(signature[:4], "big")
+        index = int.from_bytes(signature[:4], "big")
+        if index > self.max_sig_size:
+            raise InvalidSignature("XMSS signature index exceeds the tree capacity")
+        return index
 
     def _export_public_key(self) -> bytes:
         """Return the public key as bytes."""
@@ -697,13 +696,15 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         :param signature: The XMSSMT signature to extract the leaf index from.
         :return: The leaf index extracted from the signature.
         """
-        if len(signature) < 4:
-            raise ValueError("Invalid XMSSMT signature: too short")
+        if len(signature) != self.sig_size:
+            raise ValueError(f"Invalid XMSSMT signature size: expected {self.sig_size}, got {len(signature)}")
 
-        # According to RFC 8391 Section 4.2.3.  XMSS^MT Signature.
+        # RFC 8391 Section 4.2.3: the index occupies ceil(h / 8) bytes.
         length = math.ceil(self.tree_height / 8)
-        # The leaf index is stored as a big-endian integer
-        return int.from_bytes(signature[:length], "big")  # Ensure it's a valid integer
+        index = int.from_bytes(signature[:length], "big")
+        if index > self.max_sig_size:
+            raise InvalidSignature("XMSSMT signature index exceeds the tree capacity")
+        return index
 
     @classmethod
     def from_public_bytes(cls, data: bytes):

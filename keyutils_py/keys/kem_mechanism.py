@@ -15,7 +15,7 @@ rewired to :mod:`keyutils_py.oids`.
 
 import logging
 import os
-import random
+import secrets
 from typing import Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import hashes
@@ -259,13 +259,13 @@ class RSAKem:
         """Encapsulate against ``public_key`` and return ``(shared_secret, ciphertext)``.
 
         :param public_key: Recipient's RSA public key.
-        :param rand: Optional fixed integer in ``[2, n-1]``; used by tests for
-            deterministic output, otherwise drawn at random.
+        :param rand: Optional fixed integer in ``[0, n-1]``; used by tests for
+            deterministic output, otherwise drawn from the CSPRNG (RFC 9690 Appendix A.1).
         """
         pub_num = public_key.public_numbers()
         e, n = pub_num.e, pub_num.n
         n_len = (n.bit_length() + 7) // 8
-        shared_secret = rand or random.randint(2, n - 1)
+        shared_secret = secrets.randbelow(n) if rand is None else rand
         ct = pow(shared_secret, e, n)
         ct = _i2osp(ct, n_len)
         z_bytes = _i2osp(shared_secret, n_len)

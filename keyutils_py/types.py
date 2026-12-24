@@ -50,6 +50,7 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     WrapperPrivateKey,
     WrapperPublicKey,
 )
+from keyutils_py.keys.stateful_sig_keys import HSSPublicKey
 from keyutils_py.keys.trad_keys import DHPrivateKey, DHPublicKey, DSAPrivateKey, DSAPublicKey
 
 ECPrivateKey = Union[ECDHPrivateKey, ECSignKey]
@@ -190,6 +191,9 @@ __all__ = [
     "HybridSigPublicKey",
     "HybridKEMPrivateKey",
     "HybridKEMPublicKey",
+    "PQHashStatefulSigPrivateKey",
+    "PQHashStatefulSigPublicKey",
+    "HSSPublicKey",
     "DSAPrivateKey",
     "DSAPublicKey",
     "PQKEMPrivateKey",
