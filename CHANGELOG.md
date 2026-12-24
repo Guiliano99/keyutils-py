@@ -126,6 +126,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `private_bytes` of the post-quantum, hybrid, stateful-hash and RSA-KEM private keys raises `ValueError` for an
+  encryption other than `NoEncryption` and `BestAvailableEncryption`, for example one made with
+  `PrivateFormat.PKCS12.encryption_builder()`. It returned the private key as unencrypted PEM.
 - `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
 - `private_bytes` of an ML-DSA or ML-KEM private key writes keys that load again. `privateKey` now holds the
   `seed [0]` alternative of the RFC 9881 or RFC 9935 `CHOICE`, or `expandedKey` for a key without a seed, instead of
