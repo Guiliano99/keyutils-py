@@ -48,11 +48,11 @@ COMPOSITE_KEM_LABELS = {
 }
 
 
-class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
+class CompositeKEMPublicKey(
+    HybridKEMPublicKey[PQKEMPublicKey, TradKEMPublicKey], AbstractCompositePublicKey[PQKEMPublicKey, TradKEMPublicKey]
+):
     """Composite KEM public key."""
 
-    _trad_key: TradKEMPublicKey
-    _pq_key: PQKEMPublicKey
     _name = "composite-kem"
 
     def __init__(self, pq_key: PQKEMPublicKey, trad_key: Union[TradKEMPublicKey, ECDHPublicKey, RSAPublicKey]):
@@ -63,31 +63,18 @@ class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
             ECDH and RSA keys are auto-wrapped in their KEM adapters.
         :raises ValueError: If ``trad_key`` is of an unsupported type.
         """
-        super().__init__(pq_key, trad_key)
-
-        if isinstance(trad_key, TradKEMPublicKey):
-            self._trad_key = trad_key
-        elif isinstance(trad_key, ECDHPublicKey):
-            self._trad_key = DHKEMPublicKey(trad_key, use_rfc9180=False)
+        if isinstance(trad_key, ECDHPublicKey):
+            trad_key = DHKEMPublicKey(trad_key, use_rfc9180=False)
         elif isinstance(trad_key, RSAPublicKey):
-            self._trad_key = RSAEncapKey(trad_key)
-        else:
+            trad_key = RSAEncapKey(trad_key)
+        elif not isinstance(trad_key, TradKEMPublicKey):
             raise ValueError(f"Unsupported trad_key type: {type(trad_key)}")
+        super().__init__(pq_key, trad_key)
 
     @property
     def key_size(self) -> int:
         """Return the combined key size in bits."""
         return self.pq_key.key_size + self.trad_key.key_size
-
-    @property
-    def pq_key(self) -> PQKEMPublicKey:
-        """Return the ML-KEM public key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(self) -> TradKEMPublicKey:
-        """Return the traditional public key half."""
-        return self._trad_key
 
     @property
     def name(self) -> str:
@@ -146,11 +133,12 @@ class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
         return self._export_public_key()
 
 
-class CompositeKEMPrivateKey(HybridKEMPrivateKey, AbstractCompositePrivateKey):
+class CompositeKEMPrivateKey(
+    HybridKEMPrivateKey[PQKEMPrivateKey, TradKEMPrivateKey],
+    AbstractCompositePrivateKey[PQKEMPrivateKey, TradKEMPrivateKey],
+):
     """Composite KEM private key."""
 
-    _trad_key: TradKEMPrivateKey
-    _pq_key: PQKEMPrivateKey
     _name = "composite-kem"
 
     def __init__(self, pq_key: PQKEMPrivateKey, trad_key: Union[TradKEMPrivateKey, ECDHPrivateKey, RSAPrivateKey]):
@@ -161,25 +149,13 @@ class CompositeKEMPrivateKey(HybridKEMPrivateKey, AbstractCompositePrivateKey):
             ECDH and RSA keys are auto-wrapped in their KEM adapters.
         :raises ValueError: If ``trad_key`` is of an unsupported type.
         """
-        super().__init__(pq_key, trad_key)
-        if isinstance(trad_key, TradKEMPrivateKey):
-            self._trad_key = trad_key
-        elif isinstance(trad_key, ECDHPrivateKey):
-            self._trad_key = DHKEMPrivateKey(trad_key, use_rfc9180=False)
+        if isinstance(trad_key, ECDHPrivateKey):
+            trad_key = DHKEMPrivateKey(trad_key, use_rfc9180=False)
         elif isinstance(trad_key, RSAPrivateKey):
-            self._trad_key = RSADecapKey(trad_key)
-        else:
+            trad_key = RSADecapKey(trad_key)
+        elif not isinstance(trad_key, TradKEMPrivateKey):
             raise ValueError(f"Unsupported trad_key type: {type(trad_key)}")
-
-    @property
-    def pq_key(self) -> PQKEMPrivateKey:
-        """Return the ML-KEM private key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(self) -> TradKEMPrivateKey:
-        """Return the traditional private key half."""
-        return self._trad_key
+        super().__init__(pq_key, trad_key)
 
     @property
     def name(self) -> str:

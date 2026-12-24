@@ -63,6 +63,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- The abstract hybrid key classes take the types of their two halves as type parameters, for example
+  `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite and X-Wing keys keep
+  their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
+  `isinstance`, does not change. `keyutils_py.types` exports `HybridSigTradPub` and `HybridSigTradPriv`.
 - uv installs `liboqs-python` 0.17.0 from the
   [fork](https://github.com/Guiliano99/liboqs-python-stateful-sig/tree/build/enable-classic-mceliece),
   so that the automatic liboqs build includes Classic McEliece. pip still installs the PyPI wrapper.
