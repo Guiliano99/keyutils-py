@@ -3,6 +3,7 @@
 
 import hashlib
 import unittest
+from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
@@ -13,6 +14,7 @@ from pyasn1_alt_modules import rfc5958
 from keyutils_py.enums import KeySaveType
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.factories.hybrid_factory import HybridKeyFactory
+from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
 from keyutils_py.keys.xwing import XWingPrivateKey
 from keyutils_py.keyutils import generate_key
@@ -120,6 +122,35 @@ class TestChempatPrivateKeyEncoding(unittest.TestCase):
         der = HybridKeyFactory.save_private_key_one_asym_key(loaded)
         self.assertEqual(_private_key_octets(der), raw)
         self.assertEqual(HybridKeyFactory.from_one_asym_key(der).private_bytes_raw(), raw)
+
+    def test_loading_generates_no_key(self):
+        """
+        GIVEN the raw private keys of a Chempat key with ML-KEM and, with liboqs, with FrodoKEM and McEliece.
+        WHEN loading them,
+        THEN should no post-quantum key be generated, because that takes most of a second for FrodoKEM.
+        """
+        names = ["chempat-ml-kem-768-x25519"]
+        if OQS_AVAILABLE:
+            names += ["chempat-frodokem-976-aes-x25519", "chempat-mceliece-348864-x25519"]
+        for name in names:
+            with self.subTest(name):
+                raw = generate_key(name).private_bytes_raw()
+                with mock.patch.object(PQKeyFactory, "generate_pq_key", side_effect=AssertionError("key generated")):
+                    loaded = ChempatPrivateKey.from_private_bytes(raw, name)
+                self.assertEqual(loaded.private_bytes_raw(), raw)
+
+    def test_pq_factory_loads_seed_and_key(self):
+        """
+        GIVEN the 64-octet seed of an ML-KEM-768 key followed by its expanded private key.
+        WHEN loading both with PQKeyFactory.from_private_bytes, and once more with an extra octet,
+        THEN should the same key be returned, and InvalidKeyData be raised for the extra octet.
+        """
+        key = generate_key("ml-kem-768")
+        raw = key.private_bytes_raw()
+        loaded = PQKeyFactory.from_private_bytes("ml-kem-768", key.private_numbers() + raw)
+        self.assertEqual(loaded.private_bytes_raw(), raw)
+        with self.assertRaises(InvalidKeyData):
+            PQKeyFactory.from_private_bytes("ml-kem-768", raw + b"\x00")
 
     def test_wrong_length_is_invalid_key_data(self):
         """

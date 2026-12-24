@@ -152,6 +152,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   `HybridKeyFactory.from_one_asym_key` (it raised `BadAsn1Data`), and a
   Chempat key loaded without its ML-KEM seed can be saved with the default
   save type.
+- `PQKeyFactory.from_private_bytes` no longer generates a key to learn the private key size, which made loading a
+  Chempat key with FrodoKEM take most of a second. It cut the input to that size; now ML-KEM `seed || expandedKey`
+  loads as the right key and extra octets are refused.
 - `DHKEMPrivateKey.encode()` returns an EC private key as ceil(log2(n)/8)
   octets (RFC 5915, Section 3), for example 32 for P-256. It used the bit
   length as the byte count (256 octets for P-256), which also inflated the
