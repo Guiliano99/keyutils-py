@@ -25,6 +25,9 @@ Public top-level surface (most callers stop here)::
         load_public_key_from_spki,  # keyutils
         compute_encaps,
         compute_decaps,  # compute
+        kem_alg_id,  # compute
+        encaps_with_alg_id,  # compute
+        decaps_with_alg_id,  # compute
         compute_ecdh,  # compute
         get_rsa_oaep_padding,  # compute
         encrypt_data_with_public_key_alg_id,  # compute
@@ -62,9 +65,12 @@ from keyutils_py.compute import (
     compute_decaps,
     compute_ecdh,
     compute_encaps,
+    decaps_with_alg_id,
     decrypt_data_with_public_key_alg_id,
+    encaps_with_alg_id,
     encrypt_data_with_public_key_alg_id,
     get_rsa_oaep_padding,
+    kem_alg_id,
     sign_data,
     sign_with_alg_id,
     verify_composite_signature_with_keys,
@@ -133,6 +139,9 @@ __all__ = [
     # KEMs and ECDH
     "compute_encaps",
     "compute_decaps",
+    "kem_alg_id",
+    "encaps_with_alg_id",
+    "decaps_with_alg_id",
     "compute_ecdh",
     "is_kem_public_key",
     "ensure_is_kem_pub_key",
