@@ -4,7 +4,6 @@
 
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric import ed448
 from keyutils_py import generate_key
 from keyutils_py.types import HybridSigPublicKey
 from pyasn1.type import univ
@@ -54,9 +53,8 @@ class TestHybridSigPublicKeyName(unittest.TestCase):
         WHEN its name is read.
         THEN the name ends with ed448.
         """
-        pq_key = generate_key("ml-dsa-87").public_key()
-        trad_key = ed448.Ed448PrivateKey.generate().public_key()
-        self.assertEqual(_HybridSigKey(pq_key, trad_key).name, "hybrid-sig-ml-dsa-87-ed448")
+        key = generate_key("composite-sig-ml-dsa-87-ed448").public_key()
+        self.assertEqual(_HybridSigKey(key.pq_key, key.trad_key).name, "hybrid-sig-ml-dsa-87-ed448")
 
 
 if __name__ == "__main__":
