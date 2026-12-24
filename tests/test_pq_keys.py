@@ -13,9 +13,13 @@ import os
 import tempfile
 import unittest
 
+from pyasn1.codec.der.encoder import encode as der_encode
+
 from keyutils_py import (
     generate_key,
     load_private_key_from_file,
+    load_private_key_from_one_asym_key,
+    prepare_one_asymmetric_key,
     save_key,
     sign_data,
     verify_signature,
@@ -23,7 +27,8 @@ from keyutils_py import (
 from keyutils_py.keyutils import get_supported_pq_algorithms
 from keyutils_py.utils import OQS_AVAILABLE
 from keyutils_py.data import PQ_KEYS_DIR
-from keyutils_py.exceptions import MissingOQSDependencyError
+from keyutils_py.enums import KeySaveType
+from keyutils_py.exceptions import InvalidKeyData, MismatchingKey, MissingOQSDependencyError
 from keyutils_py.keys.abstract_pq import (
     PQKEMPrivateKey,
     PQSignaturePrivateKey,
@@ -317,6 +322,38 @@ class TestCryptographyInteroperability(unittest.TestCase):
         # Cryptography signs → our library verifies
         sig2 = crypto_key.sign(msg)
         verify_signature(key.public_key(), sig2, msg)
+
+
+class TestSeedAndExpandedKeyMismatch(unittest.TestCase):
+    """The `both` CHOICE is refused if expandedKey is not the expansion of the seed.
+
+    RFC 9881, Section 8.2, and RFC 9935, Section 8: "If the check is done and the seed and the expandedKey
+    are not consistent, the recipient MUST reject the private key as malformed."
+    """
+
+    NAMES = ("ml-dsa-44", "ml-dsa-65", "ml-dsa-87", "ml-kem-512", "ml-kem-768", "ml-kem-1024")
+
+    def test_mismatch_is_refused(self):
+        """
+        GIVEN the seed and expanded private key of every ML-DSA and ML-KEM parameter set.
+        WHEN loading them from a OneAsymmetricKey and as raw bytes, with the first or the last octet changed,
+        THEN should they be refused, also if only z of ML-KEM differs, which leaves the public key the same.
+        """
+        for name in self.NAMES:
+            key = generate_key(name)
+            seed, raw = key.private_numbers(), key.private_bytes_raw()
+            der = der_encode(prepare_one_asymmetric_key(key, key_save_type=KeySaveType.SEED_AND_RAW))
+            self.assertEqual(der.count(raw), 1)
+            self.assertEqual(load_private_key_from_one_asym_key(der).private_bytes_raw(), raw)
+            self.assertEqual(type(key).from_private_bytes(seed + raw, name).private_bytes_raw(), raw)
+            for label, bad in (
+                ("first octet", bytes([raw[0] ^ 1]) + raw[1:]),
+                ("last octet", raw[:-1] + bytes([raw[-1] ^ 1])),
+            ):
+                with self.subTest(f"{name}, OneAsymmetricKey, {label}"), self.assertRaises(MismatchingKey):
+                    load_private_key_from_one_asym_key(der.replace(raw, bad))
+                with self.subTest(f"{name}, raw bytes, {label}"), self.assertRaises(InvalidKeyData):
+                    type(key).from_private_bytes(seed + bad, name)
 
 
 if __name__ == "__main__":

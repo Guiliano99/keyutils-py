@@ -153,6 +153,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as
+  RFC 9881 Section 8.2 and RFC 9935 Section 8 require: `MismatchingKey` from the loaders, `InvalidKeyData` from
+  `MLKEMPrivateKey.from_private_bytes`. Such a key was loaded before.
 - `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works
   for every Chempat algorithm; it read a length prefix that only the PKCS#8
   export wrote. The PKCS#8 export of a Chempat key with ML-KEM loads with
