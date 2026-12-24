@@ -13,10 +13,13 @@ import os
 import tempfile
 import unittest
 
+from pyasn1.codec.der.encoder import encode as der_encode
+
 from keyutils_py import (
     generate_key,
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
+    prepare_one_asymmetric_key,
     save_key,
     sign_data,
     verify_signature,
@@ -26,7 +29,6 @@ from keyutils_py.utils import OQS_AVAILABLE
 from keyutils_py.data import PQ_KEYS_DIR
 from keyutils_py.enums import KeySaveType
 from keyutils_py.exceptions import InvalidKeyData, MismatchingKey, MissingOQSDependencyError
-from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.keys.abstract_pq import (
     PQKEMPrivateKey,
     PQSignaturePrivateKey,
@@ -340,7 +342,7 @@ class TestSeedAndExpandedKeyMismatch(unittest.TestCase):
         for name in self.NAMES:
             key = generate_key(name)
             seed, raw = key.private_numbers(), key.private_bytes_raw()
-            der = PQKeyFactory.save_private_key_one_asym_key(key, save_type=KeySaveType.SEED_AND_RAW)
+            der = der_encode(prepare_one_asymmetric_key(key, key_save_type=KeySaveType.SEED_AND_RAW))
             self.assertEqual(der.count(raw), 1)
             self.assertEqual(load_private_key_from_one_asym_key(der).private_bytes_raw(), raw)
             self.assertEqual(type(key).from_private_bytes(seed + raw, name).private_bytes_raw(), raw)
