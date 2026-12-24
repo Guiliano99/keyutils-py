@@ -458,9 +458,17 @@ def save_key(
     key,
     path: str,
     password: Optional[str] = "11111",
-    save_type: str = "seed",
+    save_type: Optional[str] = None,
 ) -> None:
-    """Write ``key`` to ``path`` as a (optionally encrypted) PEM file."""
+    """Write ``key`` to ``path`` as a (optionally encrypted) PEM file.
+
+    :param key: The private key.
+    :param path: The file to write.
+    :param password: The password, or an empty value for an unencrypted file.
+    :param save_type: ``"seed"``, ``"raw"`` or ``"seed_and_raw"``. By default the seed form for a key type whose
+        standard defines one, and otherwise the private key itself, as RFC 9909 Section 7 requires for SLH-DSA.
+        For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``.
+    """
     if not isinstance(
         key,
         (
@@ -473,6 +481,9 @@ def save_key(
         ),
     ):
         raise NotImplementedError(f"{type(key).__name__}: {NOT_IMPLEMENTED_HINT}")
+
+    if save_type is None:
+        save_type = _one_asymmetric_key_save_type(key, None).value
 
     if password:
         enc_alg: Union[serialization.NoEncryption, serialization.BestAvailableEncryption] = (
@@ -611,8 +622,9 @@ def private_key_to_private_numbers(private_key: PrivateKey) -> bytes:
 
     EC and finite-field DH return a minimal unsigned scalar; DSA returns a DER
     INTEGER; RSA returns DER PKCS#1. EdDSA and XDH return raw private bytes.
-    ML-DSA, ML-KEM, SLH-DSA, FrodoKEM and X-Wing require a retained seed; an
+    ML-DSA, ML-KEM, FrodoKEM and X-Wing require a retained seed; an
     expanded-only key must not silently return a different representation.
+    SLH-DSA returns its seed, the first 3n octets of the private key.
     Other PQ keys return raw material, and other hybrids their serialized
     private value. Stateful signatures return current serialized signer state;
     never use it to create two active signers or treat it as a keygen seed.

@@ -692,6 +692,11 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 
     def _initialize_key(self) -> None:
         """Initialize the SLH-DSA private key."""
+        if self._private_key_bytes is None and self._seed is not None:
+            self._private_key_bytes, public_key, _ = self._from_seed(self.name, self._seed)
+            if self._public_key_bytes is None:
+                self._public_key_bytes = public_key
+
         try:
             if oqs is not None:
                 self._sig_method = oqs.Signature(SLH_DSA_LIBOQS_NAME_MAP[self.name], secret_key=self._private_key_bytes)
@@ -715,9 +720,13 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
         if self._private_key_bytes is not None and self._public_key_bytes is None:
             self._public_key_bytes = self._derive_public_key(private_key=self._private_key_bytes)
 
+        if self._seed is None and len(self._private_key_bytes or b"") == self.key_size:
+            # The private key starts with the seed: SK.seed || SK.prf || PK.seed.
+            self._seed = self._private_key_bytes[: self._seed_size(self.name)]
+
     def _export_private_key(self) -> bytes:
-        """Export the private key."""
-        return self._seed or self._private_key_bytes
+        """Return ``SK.seed || SK.prf || PK.seed || PK.root`` (RFC 9909 Section 7)."""
+        return self._private_key_bytes
 
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
