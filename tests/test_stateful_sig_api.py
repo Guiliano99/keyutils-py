@@ -120,6 +120,47 @@ class TestStatefulSignatureIndex(unittest.TestCase):
                 with self.assertRaisesRegex(InvalidSignature, "levels but key expects"):
                     keyutils_py.get_pq_stateful_sig_index_from_sig(signature, other_key, return_lms_index)
 
+    def test_hss_signature_with_mixed_tree_heights(self):
+        """
+        GIVEN a two-level HSS signature whose top LMS tree has height 5 and whose bottom tree has height 10,
+        WHEN the global index and the leaf are requested,
+        THEN only the leaf is returned, and a key with another root height is refused.
+        """
+        h5, h10 = (f"hss_lms_sha256_m32_h{height}_lmots_sha256_n32_w1" for height in (5, 10))
+        top, bottom = keyutils_py.generate_key(h5), keyutils_py.generate_key(h10)
+        # RFC 8554 Section 6.2: u32(Nspk) || sig[0] || pub[1] || sig[1]. The 4 bytes cut off are the level count.
+        bottom_pub = bottom.public_key().public_bytes_raw()[4:]
+        signature = b"\x00\x00\x00\x01" + keyutils_py.sign_data(bottom_pub, top)[4:] + bottom_pub
+        keyutils_py.sign_data(b"first", bottom)
+        signature += keyutils_py.sign_data(b"second", bottom)[4:]
+
+        key = keyutils_py.generate_key(h5, levels=2).public_key()
+        self.assertEqual(keyutils_py.get_pq_stateful_sig_index_from_sig(signature, key, return_lms_index=True), 1)
+        with self.assertRaisesRegex(NotImplementedError, "same LMS tree height"):
+            keyutils_py.get_pq_stateful_sig_index_from_sig(signature, key)
+        other_key = keyutils_py.generate_key(h10, levels=2).public_key()
+        with self.assertRaisesRegex(InvalidSignature, "root LMS tree height"):
+            keyutils_py.get_pq_stateful_sig_index_from_sig(signature, other_key)
+
+    def test_rejects_index_above_the_tree_capacity(self):
+        """
+        GIVEN XMSS and XMSSMT signatures whose index field is replaced,
+        WHEN the index is the last one of the tree and when it is one higher,
+        THEN the first is returned and the second is refused.
+        """
+        for algorithm, height, length in (("xmss-sha2_10_256", 10, 4), ("xmssmt-sha2_20/4_256", 20, 3)):
+            with self.subTest(algorithm=algorithm):
+                try:
+                    key = keyutils_py.generate_key(algorithm)
+                except keyutils_py.MissingOQSDependencyError as exc:
+                    self.skipTest(str(exc))
+                body = keyutils_py.sign_data(b"message", key)[length:]
+                last = 2**height - 1
+                signature = last.to_bytes(length, "big") + body
+                self.assertEqual(keyutils_py.get_pq_stateful_sig_index_from_sig(signature, key), last)
+                with self.assertRaisesRegex(InvalidSignature, "tree capacity"):
+                    keyutils_py.get_pq_stateful_sig_index_from_sig((last + 1).to_bytes(length, "big") + body, key)
+
     def test_rejects_non_stateful_key(self):
         """
         GIVEN an ML-DSA public key,
