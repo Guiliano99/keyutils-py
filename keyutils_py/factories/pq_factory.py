@@ -227,9 +227,8 @@ class PQKeyFactory(AbstractKeyFactory):
 
         if seed is not None and raw_bytes is not None:
             key = class_name.from_private_bytes(name=name, data=seed)
-            key2 = class_name.from_private_bytes(name=name, data=raw_bytes)
 
-            if key != key2:
+            if key.private_bytes_raw() != raw_bytes:
                 raise MismatchingKey(f"{name} private key does not match the seed and raw bytes.")
 
         elif seed is not None:
