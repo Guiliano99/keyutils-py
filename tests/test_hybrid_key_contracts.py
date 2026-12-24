@@ -56,6 +56,18 @@ class TestHybridSigPublicKeyName(unittest.TestCase):
         key = generate_key("composite-sig-ml-dsa-87-ed448").public_key()
         self.assertEqual(_HybridSigKey(key.pq_key, key.trad_key).name, "hybrid-sig-ml-dsa-87-ed448")
 
+    def test_different_hybrid_kinds_are_not_equal(self):
+        """
+        GIVEN a composite signature key with an X25519 half, for which no name exists, and an X-Wing key.
+        WHEN comparing them in both directions,
+        THEN should the result be False instead of a ValueError from the name.
+        """
+        xwing = generate_key("xwing").public_key()
+        sig = generate_key("composite-sig-ml-dsa-87-ed448").public_key()
+        unnamed = type(sig)(sig.pq_key, xwing.trad_key)
+        self.assertFalse(unnamed == xwing)
+        self.assertFalse(xwing == unnamed)
+
 
 if __name__ == "__main__":
     unittest.main()
