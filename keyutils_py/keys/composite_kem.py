@@ -117,10 +117,11 @@ class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
         return ss
 
     def _trad_encaps(self, private_key: Optional[ECDHPrivateKey]) -> Tuple[bytes, bytes]:
-        if isinstance(self.trad_key, RSAEncapKey):
-            ss, ct = self.trad_key.encaps(use_oaep=True, hash_alg="sha256")
-        else:
+        if isinstance(self.trad_key, DHKEMPublicKey):
             ss, ct = self.trad_key.encaps(private_key=private_key)
+        else:
+            # RSA has no ephemeral key; its default is RSA-OAEP with SHA-256.
+            ss, ct = self.trad_key.encaps()
         logging.info("Traditional KEM encaps ss: %s", ss.hex())
         logging.info("Traditional KEM encaps ct: %s", ct.hex())
         return ss, ct

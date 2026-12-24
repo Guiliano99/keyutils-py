@@ -153,6 +153,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `encaps()` of a `DHKEMPublicKey`, such as the traditional half of a composite KEM or Chempat key, works without
+  arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
+- `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
+  RSA key. `HybridKEMPrivateKey` checked for an EC public key where its traditional half is a private key.
 - An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as
   RFC 9881 Section 8.2 and RFC 9935 Section 8 require: `MismatchingKey` from the loaders, `InvalidKeyData` from
   `MLKEMPrivateKey.from_private_bytes`. Such a key was loaded before.

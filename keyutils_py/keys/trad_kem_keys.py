@@ -257,8 +257,11 @@ class DHKEMPublicKey(TradKEMPublicKey):
         self._public_key = public_key  # type: ignore
         self.use_rfc9180 = use_rfc9180  # type: ignore
 
-    def encaps(self, private_key: Optional[Union["DHKEMPrivateKey", "ECDHPrivateKey"]]) -> Tuple[bytes, bytes]:
-        """Encapsulate using DHKEM (RFC 9180) or ECDH-KEM."""
+    def encaps(self, private_key: Optional[Union["DHKEMPrivateKey", "ECDHPrivateKey"]] = None) -> Tuple[bytes, bytes]:
+        """Encapsulate using DHKEM (RFC 9180) or ECDH-KEM.
+
+        :param private_key: Optional ephemeral private key (generated when omitted).
+        """
         private_key = DHKEMPrivateKey(private_key, self.use_rfc9180)  # type: ignore
         if self.use_rfc9180:
             kem = DHKEMRFC9180(private_key._private_key)  # pylint: disable=protected-access
