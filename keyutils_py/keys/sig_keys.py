@@ -44,8 +44,9 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mldsa_priv,
     build_native_mldsa_pub,
 )
-from keyutils_py.keys.abstract_pq import PQSignaturePrivateKey, PQSignaturePublicKey
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
 from keyutils_py.oids import SLH_DSA_PRE_HASH_NAME_2_OID, compute_hash, sha_alg_name_to_oid
+from keyutils_py.types import PQSignaturePrivateKey, PQSignaturePublicKey
 from keyutils_py.utils import encode_to_der, oqs
 
 FALCON_NAMES = ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
@@ -99,6 +100,11 @@ class MLDSAPublicKey(PQSignaturePublicKey):
             self._native_key = build_native_mldsa_pub(self.name, self._public_key_bytes)
         if oqs is not None:
             self._sig_method = oqs.Signature(self._other_name)
+
+    @property
+    def nist_level(self) -> int:
+        """Return the claimed NIST security level for this ML-DSA parameter set."""
+        return {"ml-dsa-44": 2, "ml-dsa-65": 3, "ml-dsa-87": 5}[self.name]
 
     @property
     def sig_size(self) -> int:
@@ -367,6 +373,9 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
 
         raise InvalidKeyData(f"Invalid private key size. Expected: {key_size}, got: {len(data)}")
 
+    def _export_private_key(self) -> bytes:
+        return encode_ml_private_key_choice(self._seed, self._private_key_bytes)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"ML-DSA"
@@ -496,6 +505,11 @@ def _get_liboqs_slh_dsa_name(alg_name: str, hash_alg: Optional[str]) -> str:
 
 class SLHDSAPublicKey(PQSignaturePublicKey):
     """Represent an SLH-DSA public key."""
+
+    @property
+    def nist_level(self) -> int:
+        """Return the claimed NIST security level from the parameter set's n (in bytes)."""
+        return {16: 1, 24: 3, 32: 5}[self._slh_class.n]
 
     @property
     def key_size(self) -> int:

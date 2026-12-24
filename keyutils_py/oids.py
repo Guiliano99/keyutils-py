@@ -336,6 +336,9 @@ id_composite_kem_test_suite = f"{id_hybrid_kems_test_suite}.1"
 # RSA-KEM SPKI OID (RFC 9690)
 id_rsa_kem_spki = univ.ObjectIdentifier("1.2.840.113549.1.9.16.3")
 
+# PKCS #3 dhKeyAgreement: no constant in pyasn1-alt-modules (X9.42 keys use rfc3279.dhpublicnumber).
+dh_key_agreement = univ.ObjectIdentifier("1.2.840.113549.1.3.1")
+
 # XWing
 XWING_OID_STR = "1.3.6.1.4.1.62253.25722"
 
@@ -527,10 +530,8 @@ ED_OID_2_NAME = {
     rfc9481.id_Ed448: "ed448",
 }
 
-# DSA — only id-dsa-with-sha256 is recognised. Signing is rejected at the
-# dispatch boundary (see keyutils_py.compute.sign_with_alg_id); the OID is
-# registered so it resolves to a clear "not supported" error rather than a
-# generic "unknown OID" one.
+# DSA — only id-dsa-with-sha256 is recognised for AlgorithmIdentifier-based signing.
+# Verification by AlgorithmIdentifier does not support DSA.
 DSA_OID_2_NAME = {
     rfc5480.id_dsa_with_sha256: "dsa-sha256",
 }
@@ -672,6 +673,8 @@ KEY_CLASS_MAPPING = {
     "X25519PublicKey": "x25519",
     "X448PrivateKey": "x448",
     "X448PublicKey": "x448",
+    "DHPrivateKey": "dh",
+    "DHPublicKey": "dh",
 }
 
 

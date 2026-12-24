@@ -20,7 +20,9 @@ Public top-level surface (most callers stop here)::
         validate_sig_alg_id,  # keyutils
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
+        load_private_key_from_one_asym_key,  # keyutils
         load_public_key_from_file,  # keyutils
+        load_public_key_from_spki,  # keyutils
         compute_encaps,
         compute_decaps,  # compute
         compute_ecdh,  # compute
@@ -42,7 +44,7 @@ Submodules (when you need more):
 * ``keyutils_py.oids`` — OID maps + curve registry + sig parameter catalog.
 * ``keyutils_py.enums`` — :class:`KeySaveType`, :class:`SigAlgParametersSpec`.
 * ``keyutils_py.data_objects`` — pyasn1 ``CHOICE`` structures + SHAKE wrappers.
-* ``keyutils_py.types`` — type aliases (``PrivateKey``, ``PublicKey``, …).
+* ``keyutils_py.types`` — key types and narrowing helpers.
 * ``keyutils_py.utils`` — internal helpers (PEM, OQS gating, predicates).
 * ``keyutils_py.exceptions`` — package-specific error hierarchy.
 * ``keyutils_py.factories``, ``.keys``, ``.fips``, ``.data`` — internals.
@@ -62,38 +64,76 @@ from keyutils_py.compute import (
     get_rsa_oaep_padding,
     sign_data,
     sign_with_alg_id,
+    verify_composite_signature_with_keys,
     verify_signature,
     verify_signature_with_alg_id,
 )
 from keyutils_py.exceptions import MissingOQSDependencyError
 from keyutils_py.keyutils import (
+    check_if_private_key_in_list,
+    check_public_key_is_not_unique,
+    generate_different_public_key,
     generate_key,
     get_key_name,
     load_private_key_from_file,
+    load_private_key_from_one_asym_key,
     load_public_key_from_file,
+    load_public_key_from_spki,
     manipulate_sig_based_on_key,
+    prepare_one_asymmetric_key,
     prepare_spki,
+    private_key_to_private_numbers,
     save_key,
     validate_sig_alg_id,
 )
 from keyutils_py.security import estimate_key_security_strength
+from keyutils_py.types import (
+    ensure_is_kem_priv_key,
+    ensure_is_kem_pub_key,
+    ensure_is_pq_sign_key,
+    ensure_is_pq_verify_key,
+    ensure_is_sign_key,
+    ensure_is_single_sign_key,
+    ensure_is_single_verify_key,
+    ensure_is_trad_sign_key,
+    ensure_is_verify_key,
+    is_kem_private_key,
+    is_kem_public_key,
+    is_private_key,
+)
 
 __all__ = [
     # Key lifecycle
     "generate_key",
+    "generate_different_public_key",
+    "prepare_one_asymmetric_key",
     "save_key",
     "load_private_key_from_file",
+    "load_private_key_from_one_asym_key",
     "load_public_key_from_file",
+    "load_public_key_from_spki",
     # Signatures
     "sign_data",
     "verify_signature",
     "sign_with_alg_id",
     "verify_signature_with_alg_id",
+    "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
+    "ensure_is_sign_key",
+    "ensure_is_verify_key",
+    "ensure_is_pq_sign_key",
+    "ensure_is_pq_verify_key",
+    "ensure_is_single_sign_key",
+    "ensure_is_single_verify_key",
+    "ensure_is_trad_sign_key",
     # KEMs and ECDH
     "compute_encaps",
     "compute_decaps",
     "compute_ecdh",
+    "is_kem_public_key",
+    "ensure_is_kem_pub_key",
+    "is_kem_private_key",
+    "ensure_is_kem_priv_key",
     # RSA key transport
     "get_rsa_oaep_padding",
     "encrypt_data_with_public_key_alg_id",
@@ -101,8 +141,12 @@ __all__ = [
     # SPKI
     "prepare_spki",
     # Inspection
+    "check_if_private_key_in_list",
+    "check_public_key_is_not_unique",
+    "private_key_to_private_numbers",
     "get_key_name",
     "estimate_key_security_strength",
+    "is_private_key",
     # Negative tests
     "manipulate_sig_based_on_key",
     # Exceptions

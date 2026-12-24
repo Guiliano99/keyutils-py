@@ -5,7 +5,94 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+## Added
+
+- Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
+  `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
+  key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
+- DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
+  `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
+  `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
+- Public in-memory key helpers: `prepare_one_asymmetric_key`, `generate_different_public_key`,
+  `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list`, and
+  `verify_composite_signature_with_keys` ([#35](https://github.com/Guiliano99/keyutils-py/issues/35)).
+- Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
+- `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
+  a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
+  post-quantum, stateful-hash, hybrid, DSA and DH keys that the file loaders support; other keys raise `NotImplementedError`.
+  `load_public_key_from_file` now uses `load_public_key_from_spki`.
+- DSA wrapper classes `DSAPrivateKey` and `DSAPublicKey` in
+  `keyutils_py/keys/trad_keys.py`, backed by `pycryptodome`. They replace the
+  `cryptography` DSA classes throughout the package, which `cryptography`
+  51.0.0 deprecated; a Ruff `TID251` rule now bans importing
+  `cryptography.hazmat.primitives.asymmetric.dsa` and using the `dsa` module of
+  the Rust bindings (`cryptography.hazmat.bindings._rust.openssl.dsa`). See
+  `docs/adr/0004-dsa-backed-by-pycryptodome.md`.
+
+  - The wrappers keep the call shapes of the `cryptography` classes:
+    `sign(data, hash_alg)`, `verify(signature, data, hash_alg)`,
+    `private_bytes`, `public_bytes` and `public_key()`. `hash_alg` is a string
+    such as `"sha256"`; a `cryptography` hash instance is also accepted. A
+    failed verification raises `cryptography.exceptions.InvalidSignature`.
+  - Keys load from `SubjectPublicKeyInfo` and PKCS#8 (PEM or DER; with a
+    password, encrypted PEM or DER) and every malformed input raises
+    `InvalidKeyData`. A PEM input must be one block with the right label
+    (`PUBLIC KEY`, `PRIVATE KEY` or `ENCRYPTED PRIVATE KEY`) and a strict
+    base64 body. Key components larger than 4096 bits are refused before any
+    primality test.
+    `TraditionalOpenSSL` output is write-only; SSH formats are not read.
+  - Policy: only 2048 and 3072 bit keys are generated (a 2048-bit key uses a
+    224-bit `q`, where `cryptography` used 256). Signing needs SHA-256 and a
+    key of at least 2048 bits. Verification accepts SHA-1, SHA-224, SHA-256,
+    SHA-384 and SHA-512 for keys with a 1024- to 4096-bit `p` and a 160-,
+    224- or 256-bit `q`, and raises `InvalidSignature` for any other size.
+    Loading a key, or wrapping a pycryptodome key, refuses a public value
+    outside the order-`q` subgroup and, for a private key, a private value
+    that is out of range or does not match. `verify` raises `TypeError` for a
+    signature or data that is not bytes-like, and so does `sign` for data.
+  - `sign_with_alg_id` accepts DSA with `id-dsa-with-sha256` and absent
+    parameters. `verify_signature_with_alg_id` still rejects DSA.
+
+- `generate_key_based_on_alg_id` generates a DSA key (2048 bit) for `id-dsa`
+  and `id-dsa-with-sha256`. An `AlgorithmIdentifier` that carries domain
+  parameters is refused with `BadAlg`, because the generated key gets its own
+  parameters; other DSA signature OIDs stay unsupported.
+- `save_key` writes a `DSAPrivateKey` as PKCS#8 PEM, encrypted with the same
+  PBES2 scheme and default password as the other key types; `save_type` is
+  ignored. The file loads back with `load_private_key_from_file`.
+
 ## Changed
+
+- uv installs `liboqs-python` 0.17.0 from the
+  [fork](https://github.com/Guiliano99/liboqs-python-stateful-sig/tree/build/enable-classic-mceliece),
+  so that the automatic liboqs build includes Classic McEliece. pip still installs the PyPI wrapper.
+- `cryptography` 51 is allowed (`>=49.0.0,<52.0.0`), and the lock file uses 51.0.1.
+- `pycryptodome` 4.7.0 or newer (below 5) is now required. Older releases accept
+  DSA public values that allow forged signatures, such as `y = 1`, and ECC keys
+  whose public point is the point at infinity.
+- The `pq` extra uses upstream `liboqs-python` releases from `0.16.0` up to,
+  but not including, `0.18.0`. The Docker base image builds the matching
+  native release with stateful signatures and Classic McEliece enabled.
+- Multilevel HSS signatures use the HSS verifier in `pyhsslms` instead of
+  a single-level liboqs LMS mechanism, which rejects them in liboqs 0.17.
+
+- DH keys no longer use `cryptography`'s FFDH API, deprecated in `cryptography` 50.0.0.
+  `DHPrivateKey` and `DHPublicKey` (`keyutils_py.keys.trad_keys`, exported by
+  `keyutils_py.types`) hold `p`, `g`, `q`, `x` and `y` and read and write
+  SubjectPublicKeyInfo and PKCS #8 (PEM or DER, plain or encrypted) with
+  `dhpublicnumber` when `q` is known and PKCS #3 `dhKeyAgreement` otherwise;
+  loaded values are checked (ADR 0007); `get_key_name` returns `dh` for them.
+  Breaking: the new classes have none of `cryptography`'s `exchange()`,
+  `private_numbers()`, `public_numbers()` and `parameters()` (nothing in the package
+  uses them), and `cryptography` DH objects no longer match the
+  `DHPrivateKey` / `DHPublicKey` aliases of `keyutils_py.types`.
+- `generate_dh_key` / `generate_trad_key("dh", length=...)` without `p` uses the
+  RFC 7919 group of that size (2048, 3072, 4096, 6144 or 8192 bits) instead of
+  generating a safe prime; other sizes, and `g` other than 2 without `p`, raise
+  `ValueError`. With an explicit `p`, at least 512 bits are required as before, but the
+  primality of `p` is no longer checked (`cryptography` rejected a composite `p`).
+- Ruff rule TID251 bans imports of `cryptography.hazmat.primitives.asymmetric.dh` and of
+  its Rust binding `cryptography.hazmat.bindings._rust.openssl.dh`.
 
 - FrodoKEM algorithm identifiers now follow
   [draft-ietf-lamps-frodokem-certificates-00](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-00.txt)
@@ -22,6 +109,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 - The Chempat FrodoKEM composite OIDs were renumbered without gaps after the
   removals below (`chempat-frodokem-976-aes-x25519` and
   `chempat-frodokem-976-shake-x25519` keep their OIDs).
+- `pyhsslms` 2.0.1: HSS signatures with more than 8 levels no longer verify
+  (RFC 8554, Section 6 allows 1 to 8), an HSS public key must have the exact
+  length, and an LMS signature whose LM-OTS type differs from the key's is
+  rejected. Keys with 9 levels can still be generated for negative tests.
 
 ## Removed
 
@@ -57,12 +148,58 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `DHKEMPublicKey.name` of an RFC 9180 key is `dhkem-` followed by the
   traditional key name (for example `dhkem-ecdh-secp256r1`); it was only
   `dhkem-` because of operator precedence.
+- `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
+- `private_bytes` of an ML-DSA or ML-KEM private key writes keys that load again. `privateKey` now holds the
+  `seed [0]` alternative of the RFC 9881 or RFC 9935 `CHOICE`, or `expandedKey` for a key without a seed, instead of
+  the bare bytes, which the loaders refused with `BadAsn1Data`. Code that read the bare bytes from `privateKey` has to
+  decode the `CHOICE`. ML-KEM Chempat keys are not changed by this.
+- `load_public_key_from_spki` refuses a hybrid SPKI (composite signature, composite KEM, Chempat, X-Wing) with
+  parameters, as it already did for a post-quantum key: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
+  Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3). `InvalidKeyData`. Such an SPKI was loaded before.
+- The composite signature (ECDSA) and composite KEM (ECDH) public-key loaders refuse a compressed EC point, in an SPKI
+  and in the `publicKey` of a `OneAsymmetricKey`: RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-14
+  Section 4 ask for the uncompressed point with the leading octet 0x04. `InvalidKeyData`.
+- Loading a hybrid private key refuses parameters in the algorithm identifier (`InvalidKeyData`), as the SPKI
+  loader does.
+- Malformed data in a composite public or private key raises `InvalidKeyData` instead of the bare `ValueError` of
+  `cryptography`.
+- A composite key whose RSA key does not have the size named by the OID is refused: `InvalidKeyCombination` for an
+  SPKI, `InvalidKeyData` for a private key. It was loaded before.
+- Generating a composite key by name raises `InvalidKeyCombination` for a combination without a registered OID. It
+  returned a key that could not be encoded. `HybridKeyFactory.generate_hybrid_key` still builds any combination.
+- `sign_with_alg_id` and `verify_signature_with_alg_id` take the padding of a composite signature from the OID: a
+  `-pss` OID signs and verifies with RSASSA-PSS. It used PKCS#1 v1.5, so signatures made under a `-pss` OID by an
+  older version no longer verify under it.
+- The same two functions raise `BadSigAlgID` for an OID that does not belong to the composite key. They signed and
+  verified under the OID of any other composite combination and of ML-DSA.
+- `verify_signature` verifies DSA signatures (it raised `NotImplementedError`).
+- `load_private_key_from_file` and `load_public_key_from_file` load DSA keys.
+- `TradKeyFactory.load_public_key_from_spki` and
+  `TradKeyFactory.load_private_key_from_one_asym_key` load DSA keys;
+  `load_private_key_from_file`, `load_public_key_from_file` and `compute_ecdh`
+  use them. Apart from DSA and DH, both methods still raise
+  `NotImplementedError` for traditional keys. A DSA `OneAsymmetricKey` with a version other than 0
+  or 1, or with a public key in version 0, raises `InvalidKeyData`.
+- `compute_ecdh` no longer hands the key of a DSA or DH certificate to
+  `cryptography`; it raises its usual "does not carry an ECDH public key"
+  `ValueError`, or `InvalidKeyData` if that key is malformed.
 - The pure-Python FrodoKEM implementation works with `bitstring` 4 and 5: the
   `BitArray(length=...)` / `BitArray(n)` calls and the `ConstBitStream` read of
   the secret key, which `bitstring` 5 removed, are replaced.
+- `HSSPublicKey.from_public_bytes` and `HSSPrivateKey.from_private_bytes`
+  raise `InvalidKeyData` for bytes that `pyhsslms` cannot parse (for example a
+  truncated public key) instead of the `ValueError` of `pyhsslms`, as the HSS
+  key constructors already did. A truncated HSS private key, which `pyhsslms`
+  parses into a different key without an error, is now rejected as well.
+- Decrypting an encrypted PKCS#8 key (`load_private_key_from_file`) refuses a
+  PBKDF2 iteration count outside 1 to 10,000,000 and a `keyLength` other than
+  32 with a `ValueError` before any key derivation, so a crafted file cannot
+  make loading run for a time the attacker chooses.
 
 ## Not supported
 
+- `estimate_key_security_strength` for DH keys: the function is for the keys that X.509 certificates carry, so a DH
+  key raises `NotImplementedError`.
 - The eFrodoKEM-976/1344 variants: the draft assigns them OIDs (`.3`, `.4`,
   `.7`, `.8`), but they are not relevant for certificates and neither `liboqs`
   nor the bundled implementation provides them.
