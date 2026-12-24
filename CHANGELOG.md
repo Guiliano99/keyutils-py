@@ -70,6 +70,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- The abstract hybrid key classes take the types of their two halves as type parameters, for example
+  `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite and X-Wing keys keep
+  their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
+  `isinstance`, does not change. `keyutils_py.types` exports `HybridSigTradPub` and `HybridSigTradPriv`.
 - **Breaking:** Chempat puts the traditional key first, as
   draft-josefsson-chempat-05 does (Section 8:
   `hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)`; Section 10: the

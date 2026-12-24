@@ -32,11 +32,8 @@ _XWING_LABEL = rb"""
               """.replace(b"\n", b"").replace(b" ", b"")
 
 
-class XWingPublicKey(AbstractHybridRawPublicKey):
+class XWingPublicKey(AbstractHybridRawPublicKey[MLKEMPublicKey, x25519.X25519PublicKey]):
     """XWing public key (ML-KEM-768 + X25519)."""
-
-    _pq_key: MLKEMPublicKey  # type: ignore
-    _trad_key: x25519.X25519PublicKey  # type: ignore
 
     def __init__(self, pq_key: MLKEMPublicKey, trad_key: x25519.X25519PublicKey):
         """Initialise the XWing public key.
@@ -45,7 +42,7 @@ class XWingPublicKey(AbstractHybridRawPublicKey):
         :param trad_key: X25519 public key half.
         :raises ValueError: If either argument is of the wrong type.
         """
-        super().__init__(pq_key, trad_key)  # type: ignore
+        super().__init__(pq_key, trad_key)
         if not isinstance(pq_key, MLKEMPublicKey):
             raise ValueError("pq_key must be an instance of MLKEMPublicKey.")
         if not isinstance(trad_key, x25519.X25519PublicKey):
@@ -106,22 +103,10 @@ class XWingPublicKey(AbstractHybridRawPublicKey):
         """Return the algorithm name, ``"xwing"``."""
         return "xwing"
 
-    @property
-    def trad_key(self) -> x25519.X25519PublicKey:
-        """Return the X25519 public key half."""
-        return self._trad_key
 
-    @property
-    def pq_key(self) -> MLKEMPublicKey:
-        """Return the ML-KEM-768 public key half."""
-        return self._pq_key
-
-
-class XWingPrivateKey(AbstractHybridRawPrivateKey):
+class XWingPrivateKey(AbstractHybridRawPrivateKey[MLKEMPrivateKey, x25519.X25519PrivateKey]):
     """XWing private key (ML-KEM-768 + X25519)."""
 
-    _pq_key: MLKEMPrivateKey
-    _trad_key: x25519.X25519PrivateKey
     _seed: Optional[bytes]
 
     def __init__(
@@ -138,7 +123,6 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey):
             are deterministically expanded from it.
         :raises ValueError: If exactly one of ``pq_key`` / ``trad_key`` is given.
         """
-        super().__init__(pq_key, trad_key)  # type: ignore
         if pq_key is None and trad_key is None:
             _key = XWingPrivateKey.expand(seed)
             pq_key = _key.pq_key
@@ -147,9 +131,8 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey):
         elif pq_key is None or trad_key is None:
             raise ValueError("Both keys must be provided or none.")
 
-        self._pq_key = pq_key  # type: ignore
-        self._trad_key = trad_key  # type: ignore
-        self._seed = seed  # type: ignore
+        super().__init__(pq_key, trad_key)
+        self._seed = seed
 
     def private_numbers(self) -> bytes:
         """Return the 32-byte seed used to derive this key.
@@ -311,13 +294,3 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey):
     def name(self) -> str:
         """Return the algorithm name, ``"xwing"``."""
         return "xwing"
-
-    @property
-    def trad_key(self) -> x25519.X25519PrivateKey:
-        """Return the X25519 private key half."""
-        return self._trad_key
-
-    @property
-    def pq_key(self) -> MLKEMPrivateKey:
-        """Return the ML-KEM-768 private key half."""
-        return self._pq_key

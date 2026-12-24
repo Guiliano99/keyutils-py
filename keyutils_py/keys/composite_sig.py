@@ -9,7 +9,7 @@
 
 """Composite Signature Implementation (draft-ietf-lamps-pq-composite-sigs)."""
 
-from typing import Optional, Union
+from typing import Optional
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -34,7 +34,7 @@ from keyutils_py.oids import (
     COMPOSITE_SIG_PREHASH_OID_2_HASH,
     hash_name_to_instance,
 )
-from keyutils_py.types import ECVerifyKey
+from keyutils_py.types import HybridSigTradPriv, HybridSigTradPub
 
 PREFIX = b"CompositeAlgorithmSignatures2025"
 
@@ -62,17 +62,17 @@ def _get_label(oid: univ.ObjectIdentifier) -> bytes:
     return label
 
 
-class CompositeSigPublicKey(AbstractCompositePublicKey, HybridSigPublicKey):
+class CompositeSigPublicKey(
+    AbstractCompositePublicKey[MLDSAPublicKey, HybridSigTradPub], HybridSigPublicKey[MLDSAPublicKey]
+):
     """Composite Signature public key."""
 
-    _pq_key: MLDSAPublicKey
-    _trad_key: Union[rsa.RSAPublicKey, ECVerifyKey]
     _name = "composite-sig"
 
     def __init__(
         self,
         pq_key: MLDSAPublicKey,
-        trad_key: Union[rsa.RSAPublicKey, ECVerifyKey],
+        trad_key: HybridSigTradPub,
     ) -> None:
         """Initialise the composite public key.
 
@@ -80,8 +80,6 @@ class CompositeSigPublicKey(AbstractCompositePublicKey, HybridSigPublicKey):
         :param trad_key: Traditional public key half (RSA, ECDSA, or EdDSA).
         """
         super().__init__(pq_key, trad_key)
-        self._pq_key = pq_key
-        self._trad_key = trad_key
 
     def _export_public_key(self) -> bytes:
         return self.pq_key.public_bytes_raw() + self.encode_trad_part()
@@ -111,23 +109,6 @@ class CompositeSigPublicKey(AbstractCompositePublicKey, HybridSigPublicKey):
         if oid is None:
             raise InvalidKeyCombination(f"Unsupported composite signature combination: {_name}")
         return oid
-
-    @property
-    def pq_key(self) -> MLDSAPublicKey:
-        """Return the ML-DSA public key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(
-        self,
-    ) -> Union[
-        rsa.RSAPublicKey,
-        ec.EllipticCurvePublicKey,
-        ed25519.Ed25519PublicKey,
-        ed448.Ed448PublicKey,
-    ]:
-        """Return the traditional public key half."""
-        return self._trad_key
 
     @staticmethod
     def prepare_sig_input(domain_oid: univ.ObjectIdentifier, data: bytes, ctx: bytes) -> tuple:
@@ -222,24 +203,17 @@ class CompositeSigPublicKey(AbstractCompositePublicKey, HybridSigPublicKey):
         return alg_id
 
 
-class CompositeSigPrivateKey(AbstractCompositePrivateKey, HybridSigPrivateKey):
+class CompositeSigPrivateKey(
+    AbstractCompositePrivateKey[MLDSAPrivateKey, HybridSigTradPriv], HybridSigPrivateKey[MLDSAPrivateKey]
+):
     """Composite Signature private key."""
 
-    _pq_key: MLDSAPrivateKey
-    _trad_key: Union[
-        rsa.RSAPrivateKey,
-        ec.EllipticCurvePrivateKey,
-        ed25519.Ed25519PrivateKey,
-        ed448.Ed448PrivateKey,
-    ]
     _name = "composite-sig"
 
     def __init__(
         self,
         pq_key: MLDSAPrivateKey,
-        trad_key: Union[
-            rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey
-        ],
+        trad_key: HybridSigTradPriv,
     ) -> None:
         """Initialise the composite private key.
 
@@ -247,8 +221,6 @@ class CompositeSigPrivateKey(AbstractCompositePrivateKey, HybridSigPrivateKey):
         :param trad_key: Traditional private key half (RSA, ECDSA, or EdDSA).
         """
         super().__init__(pq_key, trad_key)
-        self._pq_key = pq_key
-        self._trad_key = trad_key
 
     def _export_trad_key(self) -> bytes:
         if isinstance(self._trad_key, rsa.RSAPrivateKey):
@@ -357,20 +329,3 @@ class CompositeSigPrivateKey(AbstractCompositePrivateKey, HybridSigPrivateKey):
     def key_size(self) -> int:
         """Return the encoded private-key size in bytes."""
         return len(self._export_private_key())
-
-    @property
-    def pq_key(self) -> MLDSAPrivateKey:
-        """Return the ML-DSA private key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(
-        self,
-    ) -> Union[
-        rsa.RSAPrivateKey,
-        ec.EllipticCurvePrivateKey,
-        ed25519.Ed25519PrivateKey,
-        ed448.Ed448PrivateKey,
-    ]:
-        """Return the traditional private key half."""
-        return self._trad_key

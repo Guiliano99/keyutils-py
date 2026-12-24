@@ -48,8 +48,13 @@ ECVerifyKey = Union[ec.EllipticCurvePublicKey, Ed25519PublicKey, Ed448PublicKey]
 ECDHPublicKey = Union[ec.EllipticCurvePublicKey, x25519.X25519PublicKey, x448.X448PublicKey]
 ECDHPrivateKey = Union[ec.EllipticCurvePrivateKey, x25519.X25519PrivateKey, x448.X448PrivateKey]
 
-HybridTradPubComp = Union["TradKEMPublicKey", ECDHPublicKey, rsa.RSAPublicKey, ECVerifyKey]
-HybridTradPrivComp = Union["TradKEMPrivateKey", ECDHPrivateKey, rsa.RSAPrivateKey, ECSignKey]
+HybridKEMTradPub = Union["TradKEMPublicKey", ECDHPublicKey]
+HybridKEMTradPriv = Union["TradKEMPrivateKey", ECDHPrivateKey]
+HybridSigTradPub = Union[rsa.RSAPublicKey, ECVerifyKey]
+HybridSigTradPriv = Union[rsa.RSAPrivateKey, ECSignKey]
+
+HybridTradPubComp = Union[HybridKEMTradPub, HybridSigTradPub]
+HybridTradPrivComp = Union[HybridKEMTradPriv, HybridSigTradPriv]
 
 
 class BaseKey(ABC):
@@ -229,7 +234,7 @@ class KEMPrivateKey(WrapperPrivateKey, ABC):
         """Decapsulate the ciphertext to recover the shared secret."""
 
     @abstractmethod
-    def public_key(self) -> KEMPublicKey:  # type: ignore[override]
+    def public_key(self) -> KEMPublicKey:
         """Return the matching KEM public key."""
 
     @property
@@ -445,13 +450,15 @@ class TradKEMPrivateKey(KEMPrivateKey, ABC):
         return self.public_key().get_trad_name
 
 
-class HybridPublicKey(WrapperPublicKey, ABC):
+class HybridPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp = HybridTradPubComp](
+    WrapperPublicKey, ABC
+):
     """Abstract class for hybrid public keys."""
 
-    _pq_key: PQPublicKey
-    _trad_key: HybridTradPubComp
+    _pq_key: PQT
+    _trad_key: TradT
 
-    def __init__(self, pq_key: PQPublicKey, trad_key: HybridTradPubComp) -> None:
+    def __init__(self, pq_key: PQT, trad_key: TradT) -> None:
         """Initialise the hybrid public key.
 
         :param pq_key: Post-quantum public key half.
@@ -461,31 +468,33 @@ class HybridPublicKey(WrapperPublicKey, ABC):
         self._trad_key = trad_key
 
     def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same hybrid name with identical halves."""
-        if not isinstance(other, HybridPublicKey):
+        """Return True if ``other`` is the same concrete type and hybrid name with identical halves."""
+        if type(other) is not type(self):
             return False
         if other.name != self.name:
             return False
-        return self._pq_key == other.pq_key and self._trad_key == other.trad_key  # type: ignore[comparison-overlap]
+        return self._pq_key == other.pq_key and self._trad_key == other.trad_key
 
     @property
-    def pq_key(self) -> PQPublicKey:
+    def pq_key(self) -> PQT:
         """Return the post-quantum public key half."""
         return self._pq_key
 
     @property
-    def trad_key(self) -> HybridTradPubComp:
+    def trad_key(self) -> TradT:
         """Return the traditional public key half."""
         return self._trad_key
 
 
-class HybridPrivateKey(WrapperPrivateKey, ABC):
+class HybridPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivComp = HybridTradPrivComp](
+    WrapperPrivateKey, ABC
+):
     """Abstract class for hybrid private keys."""
 
-    _pq_key: PQPrivateKey
-    _trad_key: HybridTradPrivComp
+    _pq_key: PQT
+    _trad_key: TradT
 
-    def __init__(self, pq_key: PQPrivateKey, trad_key: HybridTradPrivComp) -> None:
+    def __init__(self, pq_key: PQT, trad_key: TradT) -> None:
         """Initialise the hybrid private key.
 
         :param pq_key: Post-quantum private key half.
@@ -495,12 +504,12 @@ class HybridPrivateKey(WrapperPrivateKey, ABC):
         self._trad_key = trad_key
 
     @property
-    def pq_key(self) -> PQPrivateKey:
+    def pq_key(self) -> PQT:
         """Return the post-quantum private key half."""
         return self._pq_key
 
     @property
-    def trad_key(self) -> HybridTradPrivComp:
+    def trad_key(self) -> TradT:
         """Return the traditional private key half."""
         return self._trad_key
 
@@ -509,29 +518,10 @@ class HybridPrivateKey(WrapperPrivateKey, ABC):
         """Return the matching public key."""
 
 
-class HybridSigPublicKey(HybridPublicKey, ABC):
+class HybridSigPublicKey[PQT: PQPublicKey = PQPublicKey](HybridPublicKey[PQT, HybridSigTradPub], ABC):
     """A public key for a hybrid signature scheme."""
 
-    _trad_key: Union[ECVerifyKey, rsa.RSAPublicKey]
     _name: str = "hybrid-sig"
-
-    def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same hybrid signature key with identical halves."""
-        if not isinstance(other, HybridSigPublicKey):
-            return False
-        if other.name != self.name:
-            return False
-        return self._pq_key == other.pq_key and self._trad_key == other.trad_key
-
-    @property
-    def trad_key(self) -> Union[ECVerifyKey, rsa.RSAPublicKey]:
-        """Return the traditional verification key half."""
-        return self._trad_key
-
-    @property
-    def pq_key(self):  # type: ignore[override]
-        """Return the post-quantum public key half."""
-        return self._pq_key
 
     @abstractmethod
     def verify(self, data: bytes, signature: bytes, hash_alg: Optional[str] = None) -> bool:
@@ -554,21 +544,10 @@ class HybridSigPublicKey(HybridPublicKey, ABC):
         return f"{self._name}-{self._pq_key.name}-{self._get_trad_key_name()}"
 
 
-class HybridSigPrivateKey(HybridPrivateKey, ABC):
+class HybridSigPrivateKey[PQT: PQPrivateKey = PQPrivateKey](HybridPrivateKey[PQT, HybridSigTradPriv], ABC):
     """A private key for a hybrid signature scheme."""
 
-    _trad_key: Union[ECSignKey, RSAPrivateKey]
     _name: str = "hybrid-sig"
-
-    @property
-    def trad_key(self) -> Union[ECSignKey, RSAPrivateKey]:
-        """Return the traditional signing key half."""
-        return self._trad_key
-
-    @property
-    def pq_key(self):  # type: ignore[override]
-        """Return the post-quantum private key half."""
-        return self._pq_key
 
     @abstractmethod
     def sign(self, data: bytes, **kwargs) -> bytes:
@@ -591,7 +570,9 @@ class HybridSigPrivateKey(HybridPrivateKey, ABC):
         return f"{self._name}-{self._pq_key.name}-{self._get_trad_key_name()}"
 
 
-class HybridKEMPublicKey(HybridPublicKey, KEMPublicKey, ABC):
+class HybridKEMPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKEMTradPub = HybridKEMTradPub](
+    HybridPublicKey[PQT, TradT], KEMPublicKey, ABC
+):
     """Abstract class for hybrid KEM public keys."""
 
     @abstractmethod
@@ -608,7 +589,9 @@ class HybridKEMPublicKey(HybridPublicKey, KEMPublicKey, ABC):
         return len(self.encaps()[1])
 
 
-class HybridKEMPrivateKey(HybridPrivateKey, KEMPrivateKey, ABC):
+class HybridKEMPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridKEMTradPriv = HybridKEMTradPriv](
+    HybridPrivateKey[PQT, TradT], KEMPrivateKey, ABC
+):
     """Abstract class for hybrid KEM private keys."""
 
     @abstractmethod
@@ -636,11 +619,10 @@ class HybridKEMPrivateKey(HybridPrivateKey, KEMPrivateKey, ABC):
         raise ValueError(f"Unsupported Hybrid KEM key type: {type(self._trad_key).__name__}")
 
 
-class AbstractCompositePublicKey(HybridPublicKey, ABC):
+class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp = HybridTradPubComp](
+    HybridPublicKey[PQT, TradT], ABC
+):
     """Abstract class for Composite public keys."""
-
-    _pq_key: PQPublicKey
-    _trad_key: Union[ECDHPublicKey, rsa.RSAPublicKey]
 
     def _get_subject_public_key(self) -> bytes:
         return self._export_public_key()
@@ -717,7 +699,9 @@ class AbstractCompositePublicKey(HybridPublicKey, ABC):
         return len(self._export_public_key())
 
 
-class AbstractCompositePrivateKey(HybridPrivateKey, ABC):
+class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivComp = HybridTradPrivComp](
+    HybridPrivateKey[PQT, TradT], ABC
+):
     """Abstract class for Composite private keys."""
 
     @abstractmethod
@@ -741,7 +725,7 @@ class AbstractCompositePrivateKey(HybridPrivateKey, ABC):
             )
             decoded = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())[0]
             return decoded["privateKey"].asOctets()
-        return self._trad_key.encode()  # type: ignore[union-attr]
+        return self._trad_key.encode()
 
     def _export_private_key(self) -> bytes:
         if hasattr(self._pq_key, "private_numbers"):
@@ -777,21 +761,10 @@ class AbstractCompositePrivateKey(HybridPrivateKey, ABC):
         raise ValueError("Unsupported key type: " + str(type(self.trad_key)))
 
 
-class AbstractHybridRawPublicKey(HybridKEMPublicKey, ABC):
+class AbstractHybridRawPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKEMTradPub = HybridKEMTradPub](
+    HybridKEMPublicKey[PQT, TradT], ABC
+):
     """Abstract class for a raw hybrid public key (XWing / Chempat)."""
-
-    _pq_key: PQPublicKey
-    _trad_key: ECDHPublicKey
-
-    def __init__(self, pq_key: PQPublicKey, trad_key: ECDHPublicKey) -> None:
-        """Initialise the raw hybrid public key.
-
-        :param pq_key: Post-quantum public key half.
-        :param trad_key: Traditional ECDH public key half.
-        """
-        super().__init__(pq_key, trad_key)
-        self._pq_key = pq_key
-        self._trad_key = trad_key
 
     @abstractmethod
     def public_bytes_raw(self) -> bytes:
@@ -809,19 +782,18 @@ class AbstractHybridRawPublicKey(HybridKEMPublicKey, ABC):
         return self.public_bytes_raw()
 
 
-class AbstractHybridRawPrivateKey(HybridKEMPrivateKey, ABC):
+class AbstractHybridRawPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridKEMTradPriv = HybridKEMTradPriv](
+    HybridKEMPrivateKey[PQT, TradT], ABC
+):
     """Abstract class for a raw hybrid private key (XWing / Chempat)."""
-
-    _pq_key: PQPrivateKey
-    _trad_key: ECDHPrivateKey
 
     def _encode_trad_part(self) -> bytes:
         if isinstance(self._trad_key, TradKEMPrivateKey):
             return self._trad_key.encode()
         if isinstance(self._trad_key, (x25519.X25519PrivateKey, x448.X448PrivateKey)):
             return self._trad_key.private_bytes_raw()
-        private_numbers = self._trad_key.private_numbers()  # type: ignore[union-attr]
-        return private_numbers.private_value.to_bytes(self._trad_key.key_size, byteorder="big")  # type: ignore[union-attr]
+        private_numbers = self._trad_key.private_numbers()
+        return private_numbers.private_value.to_bytes(self._trad_key.key_size, byteorder="big")
 
     def private_bytes_raw(self) -> bytes:
         """Return the concatenated raw PQ + traditional private-key bytes."""
@@ -841,6 +813,10 @@ __all__ = [
     "ECDHPublicKey",
     "ECSignKey",
     "ECVerifyKey",
+    "HybridKEMTradPub",
+    "HybridKEMTradPriv",
+    "HybridSigTradPub",
+    "HybridSigTradPriv",
     "HybridTradPubComp",
     "HybridTradPrivComp",
     "BaseKey",
