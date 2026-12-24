@@ -403,7 +403,8 @@ or `compute_encaps` and `compute_decaps`, or the leaf index of a stateful key. I
   to `ignore-words-list` in `[tool.codespell]`.
 - Gates, as `.github/workflows/check_quality.yml` runs them: `ruff check`, `ruff format --check`
   (line length 120), `reuse lint`, `codespell . --check-filenames`, `pylint --fail-under=9.4
-  keyutils_py`, `python -m unittest discover -s tests`, `pyright` (skips `keyutils_py/keys/*.py`).
+  keyutils_py`, `python -m unittest discover -s tests`, `pyright` (skips the key modules listed in
+  `pyrightconfig.json`, but checks a new one).
   PR size: one concern, about 400 lines and 10 files.
 
 ## 7. The traps
