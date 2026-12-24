@@ -39,7 +39,8 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mlkem_priv,
     build_native_mlkem_pub,
 )
-from keyutils_py.keys.abstract_pq import PQKEMPrivateKey, PQKEMPublicKey
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
+from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
 from keyutils_py.utils import oqs
 
 VALID_MCELIECE_OPTIONS = {
@@ -207,6 +208,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
             raise ValueError("Private key seed is not available.")
         return self._seed
 
+    def _export_private_key(self) -> bytes:
+        return encode_ml_private_key_choice(self._seed, self._private_key_bytes)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"ML-KEM"
@@ -304,11 +308,6 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
     def key_size(self) -> int:
         """Get the size of the key."""
         return ML_KEM_PRIVATE_KEY_SIZE[self.name]
-
-    @property
-    def nist_level(self) -> int:
-        """Get the claimed NIST level."""
-        return {"ml-kem-768": 3, "ml-kem-512": 1, "ml-kem-1024": 5}[self.name]
 
     @staticmethod
     def _seed_size(name: str) -> int:
@@ -710,10 +709,3 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         if oqs is not None:
             return super().key_size
         return FrodoKEM(self._other_name).len_sk_bytes
-
-    @property
-    def nist_level(self) -> int:
-        """Get the claimed NIST level."""
-        if oqs is not None:
-            return super().nist_level
-        return _FRODOKEM_NIST_LEVEL[self.name]

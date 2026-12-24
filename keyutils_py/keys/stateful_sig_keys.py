@@ -959,8 +959,14 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
 
     @classmethod
     def from_public_bytes(cls, data: bytes) -> "HSSPublicKey":
-        """Load an HSS public key from the provided bytes."""
-        hss_pub = pyhsslms.HssPublicKey.deserialize(data)
+        """Load an HSS public key from the provided bytes.
+
+        :raises InvalidKeyData: If the bytes are not a valid HSS public key.
+        """
+        try:
+            hss_pub = pyhsslms.HssPublicKey.deserialize(data)
+        except ValueError as e:
+            raise InvalidKeyData("Failed to parse HSS public key bytes.") from e
         root_pub = hss_pub.pub
         lms_params = PYHSSLMS_LMS_PARAMS.get(root_pub.lms_type)
         lmots_params = PYHSSLMS_LMOTS_PARAMS.get(root_pub.lmots_type)
@@ -1036,12 +1042,13 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
             raise InvalidSignature("HSS Signature verification failed")
 
     def _can_verify_with_ops(self) -> bool:
-        """Return whether ops-backed verification is supported for this key.
+        """Return whether this key matches a supported single-level liboqs LMS mechanism.
 
-        The ops provider only exposes SHA-2 based parameter sets, so SHAKE
-        variants must fall back to the software verifier.
+        The mechanism mapping describes only the root LMS parameters. liboqs 0.17
+        checks the full hierarchy, so use pyhsslms for multilevel keys and for
+        parameter sets without a matching liboqs mechanism.
         """
-        return self.name in LIBOQS_LMS_NAME_BY_ALG and self.levels < 9
+        return self.levels == 1 and self.name in LIBOQS_LMS_NAME_BY_ALG
 
     def get_leaf_index(self, signature: bytes) -> int:
         """Extract the leaf index from the HSS signature."""
@@ -1165,6 +1172,10 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
                 self._hss = pyhsslms.HssPrivateKey.deserialize(self._private_key_bytes)
             except ValueError as exc:  # pragma: no cover - library validation
                 raise InvalidKeyData("Failed to parse HSS private key bytes.") from exc
+            # pyhsslms does not check that its length-prefixed fields are complete,
+            # so a truncated key would parse into a different key.
+            if self._hss.serialize() != self._private_key_bytes:
+                raise InvalidKeyData("Failed to parse HSS private key bytes: the encoding is incomplete.")
             self._levels = self._hss.levels
             if self._levels != target_levels:
                 raise InvalidKeyData(
@@ -1209,8 +1220,14 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
 
     @classmethod
     def from_private_bytes(cls, data: bytes) -> "HSSPrivateKey":
-        """Load an HSS private key from its serialized byte representation."""
-        hss = pyhsslms.HssPrivateKey.deserialize(data)
+        """Load an HSS private key from its serialized byte representation.
+
+        :raises InvalidKeyData: If the bytes are not a valid HSS private key.
+        """
+        try:
+            hss = pyhsslms.HssPrivateKey.deserialize(data)
+        except ValueError as e:
+            raise InvalidKeyData("Failed to parse HSS private key bytes.") from e
         name = build_hss_name_from_codes(hss.prv[0].lms_type, hss.prv[0].lmots_type)
         return cls(name, private_bytes=data, levels=hss.levels)
 
