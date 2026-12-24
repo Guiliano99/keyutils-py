@@ -323,13 +323,15 @@ class DHKEMPublicKey(TradKEMPublicKey):
         raise ValueError("Public numbers are not available for this key type.")
 
     def public_bytes(
-        self, encoding: Encoding = Encoding.Raw, format: PublicFormat = PublicFormat.SubjectPublicKeyInfo
+        self, encoding: Optional[Encoding] = None, format: PublicFormat = PublicFormat.SubjectPublicKeyInfo
     ) -> bytes:
         """Serialise the wrapped public key.
 
-        :param encoding: Output encoding (defaults to raw bytes).
+        :param encoding: Output encoding. Defaults to ``Raw`` for the ``Raw`` format and ``DER`` otherwise.
         :param format: Output format (defaults to ``SubjectPublicKeyInfo``).
         """
+        if encoding is None:
+            encoding = Encoding.Raw if format == PublicFormat.Raw else Encoding.DER
         return self._public_key.public_bytes(encoding, format)
 
     def encode(self) -> bytes:

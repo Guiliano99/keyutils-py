@@ -115,15 +115,19 @@ class WrapperPublicKey(BaseKey):
 
     def public_bytes(
         self,
-        encoding: Encoding = Encoding.Raw,
+        encoding: Optional[Encoding] = None,
         format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
     ) -> bytes:
         """Serialise the public key.
 
-        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``).
+        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``). Defaults to ``Raw`` for the ``Raw`` format
+            and ``DER`` otherwise.
         :param format: Output format (``Raw`` or ``SubjectPublicKeyInfo``).
         :raises ValueError: For unsupported encoding / format combinations.
         """
+        if encoding is None:
+            encoding = Encoding.Raw if format == PublicFormat.Raw else Encoding.DER
+
         if encoding == Encoding.Raw and format == PublicFormat.Raw:
             return self._export_public_key()
 
@@ -680,12 +684,13 @@ class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTr
 
     def public_bytes(
         self,
-        encoding: Encoding = Encoding.Raw,
+        encoding: Optional[Encoding] = None,
         format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
     ) -> bytes:
         """Serialise the composite public key.
 
-        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``).
+        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``). Defaults to ``Raw`` for the ``Raw`` format
+            and ``DER`` otherwise.
         :param format: Output format. ``DER`` + ``Raw`` returns the bare
             concatenated halves; otherwise falls back to the SPKI helpers.
         """
