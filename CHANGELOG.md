@@ -63,6 +63,26 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- **Breaking:** Chempat puts the traditional key first, as
+  draft-josefsson-chempat-05 does (Section 8:
+  `hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)`; Section 10: the
+  public key is `concat(pk_T, pk_PQ)`). The combiner hashes `pk_T || pk_PQ`,
+  `public_bytes_raw()` returns `pk_T || pk_PQ`, and
+  `ChempatPublicKey.from_public_bytes` reads that order and raises
+  `InvalidKeyData` for input shorter than the traditional half or with
+  trailing bytes. Chempat public keys and shared secrets of earlier versions
+  do not match. The FrodoKEM context strings stay the draft's instance names
+  (for example `Chempat-X25519-FrodoKEM-976`).
+- **Breaking:** the Chempat private key is `sk_T || sk_PQ` with
+  DHKEM.Nsk + PQKEM.Nsk octets (draft-josefsson-chempat-05, Section 10 and
+  the Nsk values of Sections 11 to 19; for example 32 + 2400 = 2432 for
+  Chempat-P256-ML-KEM-768). `private_bytes_raw()`, the OneAsymmetricKey
+  `privateKey` of `private_bytes()`, `HybridKeyFactory.save_private_key_one_asym_key`
+  and `save_key` all write it; the PQ part is the expanded private key and
+  `save_type` does not apply to Chempat. Keys in the old encodings
+  (`len32LE(sk_PQ) || sk_PQ || sk_T`, in saved files with the ML-KEM part as
+  the seed/expandedKey CHOICE) no longer load, and a private key of the wrong
+  length raises `InvalidKeyData`.
 - uv installs `liboqs-python` 0.17.0 from the
   [fork](https://github.com/Guiliano99/liboqs-python-stateful-sig/tree/build/enable-classic-mceliece),
   so that the automatic liboqs build includes Classic McEliece. pip still installs the PyPI wrapper.
@@ -126,6 +146,15 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works
+  for every Chempat algorithm; it read a length prefix that only the PKCS#8
+  export wrote. The PKCS#8 export of a Chempat key with ML-KEM loads with
+  `HybridKeyFactory.from_one_asym_key` (it raised `BadAsn1Data`), and a
+  Chempat key loaded without its ML-KEM seed can be saved with the default
+  save type.
+- `PQKeyFactory.from_private_bytes` no longer generates a key to learn the private key size, which made loading a
+  Chempat key with FrodoKEM take most of a second. It cut the input to that size; now ML-KEM `seed || expandedKey`
+  loads as the right key and extra octets are refused.
 - `DHKEMPrivateKey.encode()` returns an EC private key as ceil(log2(n)/8)
   octets (RFC 5915, Section 3), for example 32 for P-256. It used the bit
   length as the byte count (256 octets for P-256), which also inflated the
