@@ -362,11 +362,8 @@ class PQKeyFactory(AbstractKeyFactory):
         :return: The private key instance.
         """
         pq_name = PQKeyFactory.get_pq_alg_name(name)
-        pq_key = PQKeyFactory.generate_pq_key(pq_name)
-        key_size = pq_key.key_size
-        pq_data = data[:key_size]
-        key = pq_key.from_private_bytes(data=pq_data, name=pq_key.name)
-        return key
+        private_cls = PQKeyFactory.get_class_by_prefix(pq_name, PQKeyFactory._prefixes_2_priv_class)
+        return private_cls.from_private_bytes(data=data, name=pq_name)  # type: ignore[attr-defined]
 
     @staticmethod
     def from_public_bytes(name: str, data: bytes, allow_rest: bool = False) -> Tuple[PQPublicKey, bytes]:
