@@ -268,10 +268,8 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         if len(data) == key_size + 64:
             # The first 64 bytes are the seed, the rest is the private key
-            seed = data[:64]
-            private_key = data[64:]
-            key = cls(alg_name=name, private_bytes=private_key, seed=seed)
-            if key.private_bytes_raw() != private_key:
+            key = cls(alg_name=name, seed=data[:64])
+            if key.private_bytes_raw() != data[64:]:
                 raise InvalidKeyData("Invalid private key data the key does not match the provided seed.")
 
         elif len(data) == key_size:
