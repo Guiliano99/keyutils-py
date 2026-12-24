@@ -468,8 +468,8 @@ class HybridPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp =
         self._trad_key = trad_key
 
     def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same hybrid name with identical halves."""
-        if not isinstance(other, HybridPublicKey):
+        """Return True if ``other`` is the same concrete type and hybrid name with identical halves."""
+        if type(other) is not type(self):
             return False
         if other.name != self.name:
             return False
