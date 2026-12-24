@@ -126,6 +126,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- RSA-KEM encapsulation draws the secret integer from `secrets` in the range `0..n-1` (RFC 9690 Appendix A.1). It used
+  the `random` module, whose output can be predicted.
 - `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
 - `private_bytes` of an ML-DSA or ML-KEM private key writes keys that load again. `privateKey` now holds the
   `seed [0]` alternative of the RFC 9881 or RFC 9935 `CHOICE`, or `expandedKey` for a key without a seed, instead of
