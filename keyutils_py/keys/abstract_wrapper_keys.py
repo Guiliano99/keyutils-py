@@ -207,9 +207,8 @@ class WrapperPrivateKey(BaseKey):
 class KEMPublicKey(WrapperPublicKey, ABC):
     """Abstract base class for KEM public keys."""
 
-    @classmethod
     @abstractmethod
-    def encaps(cls, **kwargs) -> Tuple[bytes, bytes]:
+    def encaps(self) -> Tuple[bytes, bytes]:
         """Encapsulate a shared secret. Returns ``(shared_secret, ciphertext)``."""
 
     @property
@@ -397,10 +396,6 @@ class TradKEMPublicKey(KEMPublicKey, ABC):
             return False
         return self._public_key == other._public_key
 
-    @abstractmethod
-    def encaps(self, **kwargs) -> Tuple[bytes, bytes]:
-        """Encapsulate a shared secret. Returns ``(shared_secret, ciphertext)``."""
-
     @property
     @abstractmethod
     def get_trad_name(self) -> str:
@@ -513,7 +508,7 @@ class HybridPrivateKey(WrapperPrivateKey, ABC):
 class HybridSigPublicKey(HybridPublicKey, ABC):
     """A public key for a hybrid signature scheme."""
 
-    _trad_key: ECVerifyKey
+    _trad_key: Union[ECVerifyKey, rsa.RSAPublicKey]
     _name: str = "hybrid-sig"
 
     def __eq__(self, other: Any) -> bool:
@@ -525,7 +520,7 @@ class HybridSigPublicKey(HybridPublicKey, ABC):
         return self._pq_key == other.pq_key and self._trad_key == other.trad_key
 
     @property
-    def trad_key(self) -> ECVerifyKey:
+    def trad_key(self) -> Union[ECVerifyKey, rsa.RSAPublicKey]:
         """Return the traditional verification key half."""
         return self._trad_key
 
@@ -543,7 +538,7 @@ class HybridSigPublicKey(HybridPublicKey, ABC):
             return "ecdsa-" + self._trad_key.curve.name
         if isinstance(self._trad_key, ed25519.Ed25519PublicKey):
             return "ed25519"
-        if isinstance(self._trad_key, ed448.Ed448PrivateKey):
+        if isinstance(self._trad_key, ed448.Ed448PublicKey):
             return "ed448"
         if isinstance(self._trad_key, rsa.RSAPublicKey):
             return f"rsa-{self._trad_key.key_size}"
@@ -628,7 +623,7 @@ class HybridKEMPrivateKey(HybridPrivateKey, KEMPrivateKey, ABC):
     def _get_trad_key_name(self) -> str:
         if isinstance(self._trad_key, TradKEMPrivateKey):
             return self._trad_key.get_trad_name
-        if isinstance(self._trad_key, ec.EllipticCurvePublicKey):
+        if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):
             return f"ecdh-{self._trad_key.curve.name.lower()}"
         if isinstance(self._trad_key, x25519.X25519PrivateKey):
             return "x25519"

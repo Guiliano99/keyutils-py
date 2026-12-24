@@ -126,6 +126,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `encaps()` of a `DHKEMPublicKey`, such as the traditional half of a composite KEM or Chempat key, works without
+  arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
+- `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
+  RSA key. `HybridKEMPrivateKey` checked for an EC public key where its traditional half is a private key.
 - `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
 - `private_bytes` of an ML-DSA or ML-KEM private key writes keys that load again. `privateKey` now holds the
   `seed [0]` alternative of the RFC 9881 or RFC 9935 `CHOICE`, or `expandedKey` for a key without a seed, instead of
