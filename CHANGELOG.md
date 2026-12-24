@@ -16,6 +16,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 - Public in-memory key helpers: `prepare_one_asymmetric_key`, `generate_different_public_key`,
   `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list`, and
   `verify_composite_signature_with_keys` ([#35](https://github.com/Guiliano99/keyutils-py/issues/35)).
+- `get_pq_stateful_sig_index_from_sig` extracts the index from XMSS, XMSSMT and HSS/LMS
+  signatures without verifying them. For HSS with uniform LMS tree heights it defaults to a
+  hierarchy-wide index; `return_lms_index=True` extracts only the bottom LMS leaf.
+- `is_nist_approved_xmss` and `is_nist_approved_xmssmt` check the exact parameter-set names
+  from NIST SP 800-208, independent of liboqs availability.
+- Documented and regression-tested HSS private-key round trips through the existing plain
+  and encrypted PKCS#8 PEM APIs and the DER `OneAsymmetricKey` loader.
 - Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
