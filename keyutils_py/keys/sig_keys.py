@@ -139,6 +139,10 @@ class MLDSAPublicKey(PQSignaturePublicKey):
 
         hash_alg = self.check_hash_alg(hash_alg=hash_alg, allow_failure=False)
 
+        # FIPS 204 Section 3.6.2: the pure-Python pre-hash path does not check the length itself.
+        if len(signature) != self.sig_size:
+            raise InvalidSignature()
+
         if hash_alg is None and not is_prehashed and self._native_key is not None:
             self._native_key.verify(signature, data, ctx if ctx else None)
             return None
