@@ -1,10 +1,17 @@
 # SPDX-FileCopyrightText: Copyright 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the signature algorithm table (``SIG_ALG_OID_2_INFO``) and ``get_sig_alg_info``."""
+"""Tests for the signature algorithm table (``SIG_ALG_OID_2_INFO``) and ``get_sig_alg_info``.
 
+The golden rows in ``tests/golden/sig_alg_table.tsv`` are not derived from the table under test: they are written
+by ``tests/golden/generate_sig_alg_table.py`` from the facts of the RFCs and cross-checked against the OIDs of
+``pyasn1_alt_modules``.
+"""
+
+import csv
 import dataclasses
 import unittest
+from pathlib import Path
 from typing import Optional
 from unittest import mock
 
@@ -30,6 +37,13 @@ from keyutils_py.oids import (
     hash_name_to_instance,
     sha_alg_name_to_oid,
 )
+
+_GOLDEN = Path(__file__).with_name("golden") / "sig_alg_table.tsv"
+_PARAMS = {
+    "absent": SigAlgParametersSpec.MUST_BE_ABSENT,
+    "null": SigAlgParametersSpec.MUST_BE_NULL,
+    "rsassa_pss_params": SigAlgParametersSpec.MUST_BE_RSASSA_PSS_PARAMS,
+}
 
 # Larger than the 4300 digits that Python converts to a string: formatting it raises a ValueError.
 _HUGE = 10**5000
@@ -66,6 +80,46 @@ def _pss_alg_id(
     if not as_any:
         return _alg_id(rfc9481.id_RSASSA_PSS, params)
     return _alg_id(rfc9481.id_RSASSA_PSS, univ.Any(encoder.encode(params)))
+
+
+class TestGoldenTable(unittest.TestCase):
+    """``SIG_ALG_OID_2_INFO`` equals the golden table, row by row."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Read the golden file once."""
+        with open(_GOLDEN, encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t"))
+        cls.golden = {univ.ObjectIdentifier(row["oid"]): row for row in rows}
+
+    def test_table_and_golden_have_the_same_oids(self):
+        """
+        GIVEN the golden file with 81 rows (80 signature OIDs and rsaEncryption).
+        WHEN its OIDs are compared with those of the table.
+        THEN they are equal.
+        """
+        self.assertEqual(len(self.golden), 81)
+        self.assertEqual(set(SIG_ALG_OID_2_INFO), set(self.golden))
+
+    def test_every_row_equals_its_golden_row(self):
+        """
+        GIVEN a golden row.
+        WHEN it is compared with the row of the table.
+        THEN all facts are equal and no parameter value is set.
+        """
+        for oid, row in self.golden.items():
+            with self.subTest(name=row["name"]):
+                info = SIG_ALG_OID_2_INFO[oid]
+                self.assertEqual(info.name, row["name"])
+                self.assertEqual(info.family, row["family"])
+                self.assertEqual(info.key_name, row["key_name"] or None)
+                self.assertEqual(info.hash_alg, row["hash_alg"] or None)
+                self.assertEqual(info.pre_hash, row["pre_hash"] == "true")
+                self.assertEqual(info.pss, row["pss"] == "true")
+                self.assertEqual(info.params, _PARAMS[row["params"]])
+                self.assertEqual(info.cms_digest, row["cms_digest"] or None)
+                self.assertIsNone(info.mgf1_hash_alg)
+                self.assertIsNone(info.salt_length)
 
 
 class TestSigAlgTable(unittest.TestCase):
