@@ -146,7 +146,10 @@ def estimate_key_security_strength(key: Union[PrivateKey, PublicKey]) -> int:
     For hybrid keys, the strength is the minimum of the PQ and traditional
     components — the conservative "Grover-aware" estimate.
 
-    :raises NotImplementedError: for unsupported key types.
+    DH keys are not covered, by decision: the function is for the keys that
+    X.509 certificates carry.
+
+    :raises NotImplementedError: for unsupported key types, among them DH keys.
     """
     # If it's a private key we can extract the public key from, do so first.
     if isinstance(key, _TRAD_PRIVATE_KEY_TYPES) or hasattr(key, "public_key"):

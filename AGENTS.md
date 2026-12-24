@@ -100,7 +100,8 @@ To add a traditional algorithm, do these in order:
    class there if the package saves it. `compute.py` and `security.py` dispatch with `isinstance`:
    add the class to `sign_data` and `verify_signature` (and to `sign_with_alg_id` and
    `verify_signature_with_alg_id` if it has signature OIDs), and to
-   `estimate_key_security_strength`.
+   `estimate_key_security_strength`; DH keys are the exception, not covered by decision (the
+   function is for the keys that X.509 certificates carry).
 5. A test and a `CHANGELOG.md` entry (see the sections below).
 
 ### Rule 2: key types are imported from `keyutils_py/types.py`
