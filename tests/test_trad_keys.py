@@ -744,8 +744,7 @@ class TestSaveKey(unittest.TestCase):
         save_key(self.key, self.path, password="secret")
         with self.assertRaises(ValueError):
             load_private_key_from_file(self.path, password=None)
-        # A wrong password fails on the padding, or (in 1 of 256 cases) later on the decoded structure.
-        with self.assertRaises((ValueError, InvalidKeyData, BadAsn1Data)):
+        with self.assertRaises(InvalidKeyData):
             load_private_key_from_file(self.path, password="wrong")
 
     def test_save_type_is_ignored(self):

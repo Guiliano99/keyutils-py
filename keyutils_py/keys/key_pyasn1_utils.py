@@ -19,6 +19,7 @@ construction.
 import base64
 import os
 import textwrap
+from typing import Callable, Tuple, TypeVar
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import padding as aes_padding
@@ -27,7 +28,10 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3565, rfc5208, rfc8018, rfc9480
 
-from keyutils_py.utils import encode_to_der, try_decode_pyasn1
+from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.utils import OQS_AVAILABLE, encode_to_der, try_decode_pyasn1
+
+_KeyT = TypeVar("_KeyT")
 
 CUSTOM_KEY_TYPES = [
     b"BASE",
@@ -139,8 +143,8 @@ def encrypt_private_key_pkcs8_pem(
     return pem.encode("ascii")
 
 
-def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> bytes:
-    """Decrypt a DER-encoded EncryptedPrivateKeyInfo (PBES2 / AES-256-CBC / PBKDF2-HMAC-SHA256)."""
+def _derive_decryption_key(encrypted_der: bytes, password: str | bytes) -> Tuple[bytes, bytes, bytes]:
+    """Return the AES key, the IV and the ciphertext of a DER-encoded ``EncryptedPrivateKeyInfo``."""
     if isinstance(password, str):
         password = password.encode("utf-8")
 
@@ -175,14 +179,41 @@ def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> by
     iv = bytes(iv_asn1)
 
     kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=key_length, salt=salt, iterations=iterations)
-    decryption_key = kdf.derive(password)
-
-    encrypted_data = bytes(enc_pki["encryptedData"])
-    return _compute_aes_cbc(key=decryption_key, data=encrypted_data, iv=iv, decrypt=True)
+    return kdf.derive(password), iv, bytes(enc_pki["encryptedData"])
 
 
-def decrypt_private_key_pkcs8_pem(pem_data: bytes, password: str | bytes) -> bytes:
-    """Decrypt a PEM-armoured ``ENCRYPTED PRIVATE KEY`` block."""
+def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> bytes:
+    """Decrypt a DER-encoded EncryptedPrivateKeyInfo (PBES2 / AES-256-CBC / PBKDF2-HMAC-SHA256).
+
+    To load a key from the result, use :func:`load_encrypted_private_key`, which reports every failure the same way.
+    """
+    key, iv, ciphertext = _derive_decryption_key(encrypted_der, password)
+    return _compute_aes_cbc(key=key, data=ciphertext, iv=iv, decrypt=True)
+
+
+def load_encrypted_private_key(encrypted_der: bytes, password: str | bytes, parse: Callable[[bytes], _KeyT]) -> _KeyT:
+    """Decrypt a DER-encoded EncryptedPrivateKeyInfo and return ``parse(plaintext)``.
+
+    The encryption has no integrity check, so a wrong password or a damaged file can fail in the decryption or only in
+    ``parse``. Both are reported the same way, and ``parse`` must not log. Not covered: the run time, and the warnings
+    of ``cryptography`` for a DSA or DH key inside a composite key.
+
+    :raises InvalidKeyData: For every failure after the key derivation, always with the same message and no cause.
+    :raises ValueError: If the encryption parameters are not supported.
+    """
+    key, iv, ciphertext = _derive_decryption_key(encrypted_der, password)
+    try:
+        return parse(_compute_aes_cbc(key=key, data=ciphertext, iv=iv, decrypt=True))
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        pass
+    # Raised outside the handler, so that the cause is not in ``__context__`` either.
+    # The hint depends on the installation only, never on the decrypted data.
+    hint = "" if OQS_AVAILABLE else " (liboqs is not installed)"
+    raise InvalidKeyData(f"Cannot decrypt the private key: wrong password, damaged file or unsupported key type{hint}.")
+
+
+def decode_encrypted_private_key_pem(pem_data: bytes) -> bytes:
+    """Return the DER bytes of a PEM-armoured ``ENCRYPTED PRIVATE KEY`` block."""
     lines = pem_data.splitlines()
     b64_lines = []
     in_block = False
@@ -195,8 +226,12 @@ def decrypt_private_key_pkcs8_pem(pem_data: bytes, password: str | bytes) -> byt
         if in_block:
             b64_lines.append(line.strip())
 
-    encrypted_der = base64.b64decode(b"".join(b64_lines))
-    return decrypt_private_key_pkcs8(encrypted_der, password)
+    return base64.b64decode(b"".join(b64_lines))
+
+
+def decrypt_private_key_pkcs8_pem(pem_data: bytes, password: str | bytes) -> bytes:
+    """Decrypt a PEM-armoured ``ENCRYPTED PRIVATE KEY`` block."""
+    return decrypt_private_key_pkcs8(decode_encrypted_private_key_pem(pem_data), password)
 
 
 def load_enc_key(password: str | bytes, data: bytes) -> bytes:
