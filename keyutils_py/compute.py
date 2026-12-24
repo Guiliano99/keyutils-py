@@ -432,6 +432,23 @@ def _check_composite_sig_oid(oid: univ.ObjectIdentifier, key: Union[HybridSigPri
     )
 
 
+def _check_pq_sig_oid(
+    oid: univ.ObjectIdentifier,
+    key: Union[PQSignaturePrivateKey, PQSignaturePublicKey, PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey],
+) -> Optional[str]:
+    """Return the hash algorithm of the pre-hash mode that ``oid`` selects for ``key``, or None for the pure mode.
+
+    :raises BadSigAlgID: If ``oid`` is not an OID of the key's algorithm and parameter set.
+    """
+    if oid == key.get_oid():
+        return None
+    # For example "ml-dsa-44-sha512": the name of the key, then the hash algorithm.
+    key_name, _, hash_alg = PQ_SIG_PRE_HASH_OID_2_NAME.get(oid, "").rpartition("-")
+    if key_name == key.name:
+        return hash_alg
+    raise BadSigAlgID(f"AlgorithmIdentifier {may_return_oid_to_name(oid)} does not match the {key.name} key.")
+
+
 def _check_eddsa_oid_matches_key(oid: univ.ObjectIdentifier, key: Any) -> None:
     """Ensure an EdDSA ``alg_id`` OID matches the specific Ed key variant.
 
@@ -522,8 +539,11 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     if isinstance(key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey)):
         _check_eddsa_oid_matches_key(oid, key)
         return key.sign(data)
+    pre_hash_alg = _check_pq_sig_oid(oid, key)
     require_oqs_if_needed(name)
-    return key.sign(data)
+    if isinstance(key, PQHashStatefulSigPrivateKey):
+        return key.sign(data)
+    return key.sign(data, hash_alg=pre_hash_alg)
 
 
 def verify_signature_with_alg_id(
@@ -595,12 +615,13 @@ def verify_signature_with_alg_id(
         _check_eddsa_oid_matches_key(oid, public_key)
         public_key.verify(signature, data)
         return
+    pre_hash_alg = _check_pq_sig_oid(oid, public_key)
     require_oqs_if_needed(name)
     if isinstance(public_key, PQHashStatefulSigPublicKey):
         public_key.verify(data=data, signature=signature)
         return
     # Only PQSignaturePublicKey remains (DSA rejected above; RSA/EC/Ed/hybrid handled).
-    public_key.verify(signature=signature, data=data)
+    public_key.verify(signature=signature, data=data, hash_alg=pre_hash_alg)
 
 
 def verify_composite_signature_with_keys(

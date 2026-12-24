@@ -131,8 +131,8 @@ To add a traditional algorithm, do these in order:
   `types.py`. Find the list with `grep '^from keyutils_py.keys' keyutils_py/types.py` (only lines
   that start in column 0 count; lines indented under `if TYPE_CHECKING:` are not imported at run
   time). That is `keys/abstract_pq.py`, `keys/abstract_stateful_hash_sig.py`,
-  `keys/abstract_wrapper_keys.py`, `keys/trad_keys.py` and `keys/key_pyasn1_utils.py`, which
-  `keys/trad_keys.py` imports (the grep shows only direct imports). In those modules import the
+  `keys/abstract_wrapper_keys.py`, `keys/stateful_sig_keys.py`, `keys/trad_keys.py` and
+  `keys/key_pyasn1_utils.py`, which `keys/trad_keys.py` imports (the grep shows only direct imports). In those modules import the
   class from the module that defines it, and do not use an alias that `types.py` defines
   (`PrivateKey`, `PublicKey`, `TradPrivateKey`): name the class itself, for example
   `WrapperPrivateKey` (an abstract base class in `keys/abstract_wrapper_keys.py`). Every `keys/`
