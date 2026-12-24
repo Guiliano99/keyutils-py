@@ -78,5 +78,23 @@ class TestMLDSASignVerify(unittest.TestCase):
         verify_signature(self.key.public_key(), signature, prehashed_data, ctx=self.ctx, hash_alg="sha512", use_pre_hash=True)
 
 
+class TestMLDSAMalformedSignatureLength(unittest.TestCase):
+    def test_wrong_length_signature_is_invalid(self):
+        """
+        GIVEN a genuine ML-DSA signature of each parameter set, pure and with SHA-512 pre-hash,
+        WHEN it is verified with a byte appended, with a byte removed, and as an empty signature,
+        THEN InvalidSignature is raised.
+        """
+        data = b"wrong length signatures"
+        for name in ("ml-dsa-44", "ml-dsa-65", "ml-dsa-87"):
+            key = generate_key(name)
+            for hash_alg in (None, "sha512"):
+                signature = sign_data(data, key, hash_alg=hash_alg)
+                for label, candidate in (("appended", signature + b"\x00"), ("removed", signature[:-1]), ("empty", b"")):
+                    with self.subTest(name=name, hash_alg=hash_alg, variant=label):
+                        with self.assertRaises(InvalidSignature):
+                            verify_signature(key.public_key(), candidate, data, hash_alg=hash_alg)
+
+
 if __name__ == "__main__":
     unittest.main()

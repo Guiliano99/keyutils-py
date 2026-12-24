@@ -7,7 +7,7 @@
 # Ported from branch:
 #   https://github.com/Guiliano99/cmp-test-suite-update-code/tree/AddKeySecStrengthCheck
 
-"""Security-related utilities (key bit-strength estimation).
+"""Security-related utilities for strength estimation and parameter-set policy.
 
 Estimates security strength in bits for traditional, PQ, stateful-hash, and
 hybrid keys. Mappings follow NIST SP 800-57 Part 1 Rev. 5 Tables 2 and 4.
@@ -34,6 +34,37 @@ _NIST_LEVEL_TO_STRENGTH = {
     4: 256,
     5: 256,
 }
+
+# NIST SP 800-208 Sections 5.1–5.4, Tables 10–17. Independent of liboqs support.
+_NIST_XMSS_NAMES = frozenset(
+    f"xmss-{hash_name}_{height}_{bits}"
+    for hash_name in ("sha2", "shake256")
+    for height in (10, 16, 20)
+    for bits in (192, 256)
+)
+_NIST_XMSSMT_NAMES = frozenset(
+    f"xmssmt-{hash_name}_{tree}_{bits}"
+    for hash_name in ("sha2", "shake256")
+    for tree in ("20/2", "20/4", "40/2", "40/4", "40/8", "60/3", "60/6", "60/12")
+    for bits in (192, 256)
+)
+
+
+def is_nist_approved_xmss(name: str) -> bool:
+    """Check whether ``name`` identifies an XMSS parameter set in NIST SP 800-208.
+
+    Names are case-insensitive. This does not assess key generation or state handling.
+    """
+    return name.lower() in _NIST_XMSS_NAMES
+
+
+def is_nist_approved_xmssmt(name: str) -> bool:
+    """Check whether ``name`` identifies an XMSSMT parameter set in NIST SP 800-208.
+
+    Names are case-insensitive. This does not assess key generation or state handling.
+    """
+    return name.lower() in _NIST_XMSSMT_NAMES
+
 
 HASH_ALG_TO_STRENGTH = {
     "sha1": 80,

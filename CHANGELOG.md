@@ -16,6 +16,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 - Public in-memory key helpers: `prepare_one_asymmetric_key`, `generate_different_public_key`,
   `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list`, and
   `verify_composite_signature_with_keys` ([#35](https://github.com/Guiliano99/keyutils-py/issues/35)).
+- `get_pq_stateful_sig_index_from_sig` extracts the index from XMSS, XMSSMT and HSS/LMS
+  signatures without verifying them. For HSS with uniform LMS tree heights it defaults to a
+  hierarchy-wide index; `return_lms_index=True` extracts only the bottom LMS leaf.
+- `is_nist_approved_xmss` and `is_nist_approved_xmssmt` check the exact parameter-set names
+  from NIST SP 800-208, independent of liboqs availability.
+- Documented and regression-tested HSS private-key round trips through the existing plain
+  and encrypted PKCS#8 PEM APIs and the DER `OneAsymmetricKey` loader.
 - Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
@@ -185,6 +192,18 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `DHKEMPublicKey.name` of an RFC 9180 key is `dhkem-` followed by the
   traditional key name (for example `dhkem-ecdh-secp256r1`); it was only
   `dhkem-` because of operator precedence.
+- RSA-KEM encapsulation draws the secret integer from `secrets` in the range `0..n-1` (RFC 9690 Appendix A.1). It used
+  the `random` module, whose output can be predicted.
+- `private_bytes` of the post-quantum, hybrid, stateful-hash and RSA-KEM private keys raises `ValueError` for an
+  encryption other than `NoEncryption` and `BestAvailableEncryption`, for example one made with
+  `PrivateFormat.PKCS12.encryption_builder()`. It returned the private key as unencrypted PEM.
+- `sign_with_alg_id` and `verify_signature_with_alg_id` raise `BadSigAlgID` when a post-quantum or stateful-hash key
+  does not belong to the OID of the algorithm identifier. An ML-DSA-44 key signed and verified under the OID of
+  ML-DSA-65 or of ECDSA before.
+- `sign_with_alg_id` and `verify_signature_with_alg_id` use the pre-hash mode for a HashML-DSA or HashSLH-DSA OID. They
+  used the pure mode, so signatures made under such an OID by an older version no longer verify under it.
+- ML-DSA verification raises `InvalidSignature` for a signature of the wrong length. The pre-hash mode accepted
+  trailing bytes and raised `IndexError` for a short signature.
 - `estimate_key_security_strength` works for ML-DSA and SLH-DSA private and public keys without liboqs (#86).
 - `private_bytes` of an ML-DSA or ML-KEM private key writes keys that load again. `privateKey` now holds the
   `seed [0]` alternative of the RFC 9881 or RFC 9935 `CHOICE`, or `expandedKey` for a key without a seed, instead of
