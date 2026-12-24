@@ -176,6 +176,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Not supported
 
+- `estimate_key_security_strength` for DH keys: the function is for the keys that X.509 certificates carry, so a DH
+  key raises `NotImplementedError`.
 - The eFrodoKEM-976/1344 variants: the draft assigns them OIDs (`.3`, `.4`,
   `.7`, `.8`), but they are not relevant for certificates and neither `liboqs`
   nor the bundled implementation provides them.
