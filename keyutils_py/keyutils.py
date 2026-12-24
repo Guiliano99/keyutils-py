@@ -58,7 +58,6 @@ from keyutils_py.keys.abstract_pq import (
     PQSignaturePrivateKey,
     PQSignaturePublicKey,
 )
-from keyutils_py.keys.abstract_stateful_hash_sig import PQHashStatefulSigPrivateKey
 from keyutils_py.keys.abstract_wrapper_keys import (
     AbstractCompositePrivateKey,
     HybridPrivateKey,
@@ -71,9 +70,9 @@ from keyutils_py.keys.sig_keys import MLDSAPrivateKey, SLHDSAPrivateKey
 from keyutils_py.keys.stateful_sig_keys import (
     HSS_ALGORITHM_DETAILS,
     HSSPrivateKey,
-    HSSPublicKey,
     XMSSMTPrivateKey,
     XMSSPrivateKey,
+    compute_hss_signature_index,
 )
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.keys.xwing import XWingPrivateKey
@@ -107,8 +106,11 @@ from keyutils_py.types import (
     DHPublicKey,
     DSAPrivateKey,
     DSAPublicKey,
+    HSSPublicKey,
     HybridKEMPublicKey,
     HybridSigPublicKey,
+    PQHashStatefulSigPrivateKey,
+    PQHashStatefulSigPublicKey,
     PrivateKey,
     PublicKey,
     X448PrivateKey,
@@ -786,6 +788,35 @@ def load_pq_stfl_keys_from_dir(
 # ---------------------------------------------------------------------------
 # Inspection
 # ---------------------------------------------------------------------------
+
+
+def get_pq_stateful_sig_index_from_sig(
+    signature: bytes,
+    key: PQHashStatefulSigPrivateKey | PQHashStatefulSigPublicKey,
+    return_lms_index: bool = False,
+) -> int:
+    """Extract the index used by an XMSS, XMSSMT, or HSS/LMS signature.
+
+    By default, HSS returns a hierarchy-wide index for keys with the same LMS tree
+    height at every level, not just the leaf in the bottom tree. Set
+    ``return_lms_index=True`` to return that bottom leaf instead. This flag has no
+    effect for XMSS or XMSSMT. Use the hierarchy-wide index to track HSS reuse.
+
+    This function does not verify the signature or establish which key made it.
+    Verify the signature before recording its index as used.
+
+    :raises ValueError: If the signature encoding cannot be parsed.
+    :raises InvalidSignature: If the index or HSS hierarchy is inconsistent with the key.
+    :raises NotImplementedError: If the key type is unsupported or a global HSS index
+        is requested for a signature with different LMS tree heights.
+    """
+    if isinstance(key, PQHashStatefulSigPrivateKey):
+        key = key.public_key()
+    if isinstance(key, HSSPublicKey):
+        return compute_hss_signature_index(signature, key, return_lms_index=return_lms_index)
+    if isinstance(key, PQHashStatefulSigPublicKey):
+        return key.get_leaf_index(signature)
+    raise NotImplementedError(f"Unsupported key type for signature index extraction. Got: {type(key).__name__}")
 
 
 _STFL_FAMILIES = ("hss", "xmss", "xmssmt")

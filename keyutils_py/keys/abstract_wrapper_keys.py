@@ -177,6 +177,10 @@ class WrapperPrivateKey(BaseKey):
         if format != PrivateFormat.PKCS8:
             raise ValueError("Only PKCS8 format is supported.")
 
+        # Fail closed: an unknown encryption type must never fall through to plaintext output.
+        if not isinstance(encryption_algorithm, (NoEncryption, BestAvailableEncryption)):
+            raise ValueError(f"Unsupported encryption for {type(self).__name__}: {encryption_algorithm!r}")
+
         if not isinstance(encryption_algorithm, serialization.NoEncryption) and encoding == Encoding.DER:
             raise ValueError("Encryption is not supported for DER encoding, only for PEM.")
 
@@ -829,9 +833,7 @@ class AbstractHybridRawPrivateKey(HybridKEMPrivateKey, ABC):
         return self._pq_key.private_bytes_raw() + self._encode_trad_part()
 
     def _export_private_key(self) -> bytes:
-        pq_data = self._pq_key.private_bytes_raw()
-        _length = len(pq_data)
-        return _length.to_bytes(4, "little") + pq_data + self._encode_trad_part()
+        return self.private_bytes_raw()
 
     @classmethod
     @abstractmethod

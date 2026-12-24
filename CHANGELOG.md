@@ -16,6 +16,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 - Public in-memory key helpers: `prepare_one_asymmetric_key`, `generate_different_public_key`,
   `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list`, and
   `verify_composite_signature_with_keys` ([#35](https://github.com/Guiliano99/keyutils-py/issues/35)).
+- `get_pq_stateful_sig_index_from_sig` extracts the index from XMSS, XMSSMT and HSS/LMS
+  signatures without verifying them. For HSS with uniform LMS tree heights it defaults to a
+  hierarchy-wide index; `return_lms_index=True` extracts only the bottom LMS leaf.
+- `is_nist_approved_xmss` and `is_nist_approved_xmssmt` check the exact parameter-set names
+  from NIST SP 800-208, independent of liboqs availability.
+- Documented and regression-tested HSS private-key round trips through the existing plain
+  and encrypted PKCS#8 PEM APIs and the DER `OneAsymmetricKey` loader.
 - Post-quantum signature private keys expose `nist_level` through their corresponding public keys.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, exported from `keyutils_py`: load a key from
   a `SubjectPublicKeyInfo` or a `OneAsymmetricKey`, given as DER bytes or a decoded structure. They support the
@@ -63,6 +70,26 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- **Breaking:** Chempat puts the traditional key first, as
+  draft-josefsson-chempat-05 does (Section 8:
+  `hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)`; Section 10: the
+  public key is `concat(pk_T, pk_PQ)`). The combiner hashes `pk_T || pk_PQ`,
+  `public_bytes_raw()` returns `pk_T || pk_PQ`, and
+  `ChempatPublicKey.from_public_bytes` reads that order and raises
+  `InvalidKeyData` for input shorter than the traditional half or with
+  trailing bytes. Chempat public keys and shared secrets of earlier versions
+  do not match. The FrodoKEM context strings stay the draft's instance names
+  (for example `Chempat-X25519-FrodoKEM-976`).
+- **Breaking:** the Chempat private key is `sk_T || sk_PQ` with
+  DHKEM.Nsk + PQKEM.Nsk octets (draft-josefsson-chempat-05, Section 10 and
+  the Nsk values of Sections 11 to 19; for example 32 + 2400 = 2432 for
+  Chempat-P256-ML-KEM-768). `private_bytes_raw()`, the OneAsymmetricKey
+  `privateKey` of `private_bytes()`, `HybridKeyFactory.save_private_key_one_asym_key`
+  and `save_key` all write it; the PQ part is the expanded private key and
+  `save_type` does not apply to Chempat. Keys in the old encodings
+  (`len32LE(sk_PQ) || sk_PQ || sk_T`, in saved files with the ML-KEM part as
+  the seed/expandedKey CHOICE) no longer load, and a private key of the wrong
+  length raises `InvalidKeyData`.
 - uv installs `liboqs-python` 0.17.0 from the
   [fork](https://github.com/Guiliano99/liboqs-python-stateful-sig/tree/build/enable-classic-mceliece),
   so that the automatic liboqs build includes Classic McEliece. pip still installs the PyPI wrapper.
@@ -126,6 +153,42 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works
+  for every Chempat algorithm; it read a length prefix that only the PKCS#8
+  export wrote. The PKCS#8 export of a Chempat key with ML-KEM loads with
+  `HybridKeyFactory.from_one_asym_key` (it raised `BadAsn1Data`), and a
+  Chempat key loaded without its ML-KEM seed can be saved with the default
+  save type.
+- `PQKeyFactory.from_private_bytes` no longer generates a key to learn the private key size, which made loading a
+  Chempat key with FrodoKEM take most of a second. It cut the input to that size; now ML-KEM `seed || expandedKey`
+  loads as the right key and extra octets are refused.
+- `DHKEMPrivateKey.encode()` returns an EC private key as ceil(log2(n)/8)
+  octets (RFC 5915, Section 3), for example 32 for P-256. It used the bit
+  length as the byte count (256 octets for P-256), which also inflated the
+  raw export of Chempat keys with an EC part.
+- `DHKEMPublicKey.key_size` and `ct_length` return the uncompressed point
+  length of RFC 9180 (Npk = Nenc, for example 65 for P-256) instead of
+  `curve.key_size // 8 + 1` (33 for P-256). `DHKEMPrivateKey.key_size` and
+  `ct_length` follow, and so does `CompositeKEMPublicKey.key_size` for ECDH
+  (for example 1249 instead of 1217 for ML-KEM-768 with P-256, now equal to
+  the length of `public_bytes_raw()`). Chempat requires the exact ciphertext
+  length (draft-josefsson-chempat-05 splits at `DHKEM.Nenc`); its `decaps`
+  used to accept a ciphertext with a compressed EC point and return a
+  different shared secret. `ChempatPrivateKey.key_size` is the length of
+  `private_bytes_raw()`; it used to add the public size of the traditional
+  key.
+- `DHKEMPrivateKey.decaps` rejects a ciphertext that is not an uncompressed
+  EC point (RFC 9180, Section 7.1.1, and draft-ietf-lamps-pq-composite-kem-14,
+  Section 4). A compressed point was accepted and gave a different shared
+  secret in RFC 9180 mode and in Composite KEM.
+- `DHKEMPublicKey.name` of an RFC 9180 key is `dhkem-` followed by the
+  traditional key name (for example `dhkem-ecdh-secp256r1`); it was only
+  `dhkem-` because of operator precedence.
+- RSA-KEM encapsulation draws the secret integer from `secrets` in the range `0..n-1` (RFC 9690 Appendix A.1). It used
+  the `random` module, whose output can be predicted.
+- `private_bytes` of the post-quantum, hybrid, stateful-hash and RSA-KEM private keys raises `ValueError` for an
+  encryption other than `NoEncryption` and `BestAvailableEncryption`, for example one made with
+  `PrivateFormat.PKCS12.encryption_builder()`. It returned the private key as unencrypted PEM.
 - `sign_with_alg_id` and `verify_signature_with_alg_id` raise `BadSigAlgID` when a post-quantum or stateful-hash key
   does not belong to the OID of the algorithm identifier. An ML-DSA-44 key signed and verified under the OID of
   ML-DSA-65 or of ECDSA before.
