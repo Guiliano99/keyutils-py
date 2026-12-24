@@ -30,7 +30,10 @@ Public top-level surface (most callers stop here)::
         encrypt_data_with_public_key_alg_id,  # compute
         decrypt_data_with_public_key_alg_id,  # compute
         get_key_name,  # keyutils
+        get_pq_stateful_sig_index_from_sig,  # keyutils
         estimate_key_security_strength,  # security
+        is_nist_approved_xmss,  # security
+        is_nist_approved_xmssmt,  # security
         manipulate_sig_based_on_key,  # keyutils
         prepare_spki,  # keyutils
     )
@@ -75,6 +78,7 @@ from keyutils_py.keyutils import (
     generate_different_public_key,
     generate_key,
     get_key_name,
+    get_pq_stateful_sig_index_from_sig,
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_file,
@@ -86,7 +90,7 @@ from keyutils_py.keyutils import (
     save_key,
     validate_sig_alg_id,
 )
-from keyutils_py.security import estimate_key_security_strength
+from keyutils_py.security import estimate_key_security_strength, is_nist_approved_xmss, is_nist_approved_xmssmt
 from keyutils_py.types import (
     ensure_is_kem_priv_key,
     ensure_is_kem_pub_key,
@@ -145,8 +149,11 @@ __all__ = [
     "check_public_key_is_not_unique",
     "private_key_to_private_numbers",
     "get_key_name",
+    "get_pq_stateful_sig_index_from_sig",
     "estimate_key_security_strength",
     "is_private_key",
+    "is_nist_approved_xmss",
+    "is_nist_approved_xmssmt",
     # Negative tests
     "manipulate_sig_based_on_key",
     # Exceptions
