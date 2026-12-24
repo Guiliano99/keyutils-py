@@ -21,6 +21,15 @@ SPDX-License-Identifier: Apache-2.0 -->
   expanded FrodoKEM key and not a seed, so `save_key` ignores `save_type`. **The OIDs are the prototype OIDs of the
   draft** (`1.3.6.1.4.1.22554.5.12.1` to `.8`): they will change when IANA assigns the final ones, and a key file saved now
   will then no longer load.
+- `get_sig_alg_info`, `SigAlgInfo` and `SIG_ALG_OID_2_INFO`: one table with a row per signature
+  algorithm (family, key name, hash, pre-hash mode, RSASSA-PSS padding, parameter shape, name of
+  the CMS digest). `get_sig_alg_info` takes an OID or an `AlgorithmIdentifier`, reads
+  `RSASSA-PSS-params` with the defaults of RFC 4055, refuses a `saltLength` outside 0 to 65535
+  and, with `strict=True`, absent parameters where NULL is required. The table also has a row for
+  rsaEncryption; `SIG_ALG_OID_2_PARAMETERS_SPEC`, now a view of the table, keeps its content.
+  Signing, verification and `validate_sig_alg_id` do not use `get_sig_alg_info` yet.
+  As hash and MGF1 hash, `RSASSA-PSS-params` may name SHA-1, SHA-2 and SHAKE only, with absent or
+  NULL parameters.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
