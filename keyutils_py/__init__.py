@@ -46,7 +46,7 @@ Submodules (when you need more):
 * ``keyutils_py.asn1utils`` — DER encode/decode and a ``BitString`` builder
 * ``keyutils_py.oids`` — OID maps + curve registry + sig parameter catalog.
 * ``keyutils_py.enums`` — :class:`KeySaveType`, :class:`SigAlgParametersSpec`.
-* ``keyutils_py.data_objects`` — pyasn1 ``CHOICE`` structures + SHAKE wrappers.
+* ``keyutils_py.data_objects`` — SHAKE wrappers with a fixed digest size.
 * ``keyutils_py.types`` — key types and narrowing helpers.
 * ``keyutils_py.utils`` — internal helpers (PEM, OQS gating, predicates).
 * ``keyutils_py.exceptions`` — package-specific error hierarchy.
