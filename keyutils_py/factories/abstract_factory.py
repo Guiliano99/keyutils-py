@@ -49,11 +49,6 @@ class AbstractKeyFactory(metaclass=_SingletonABCMeta):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _get_alg_family(algs: List[str], alg: str) -> list:
-        """Return algorithms from ``algs`` that start with ``alg``."""
-        return [a for a in algs if a.startswith(alg)]
-
-    @staticmethod
     def get_class_by_prefix(algorithm: str, prefix_map: Dict[str, Type]) -> type:
         """Return the key class whose prefix matches ``algorithm``.
 

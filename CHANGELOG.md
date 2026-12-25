@@ -88,6 +88,7 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 - `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
   outside this package must define it before it can be instantiated.
+- `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
 - Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
   took 0.8 to 2.2 seconds for each key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example

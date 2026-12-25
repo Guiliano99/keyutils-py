@@ -31,11 +31,10 @@ SPDX-License-Identifier: Apache-2.0
 | Unions, export | `types.py`: imports, `TradSignKey`, `__all__` | own class |
 | Trad registry | `factories/trad_factory.py`: `_TRAD_ALGORITHMS`, `generate_trad_key` | trad |
 | Names of a family | `supported_algorithms` of the public key class (see below) | PQ, stfl, hybrid |
-| PQ maps `[H]` | `factories/pq_factory.py`: `_prefixes_2_*`; generate, load, save chains | PQ |
-| Stateful `[H]` | `factories/pq_stfl_factory.py`: three listings, prefix maps (3d item 3) | stfl |
+| PQ maps `[H]` | `factories/pq_factory.py`: `_prefixes_2_*`; load, save chains | PQ |
+| Stateful `[H]` | `factories/pq_stfl_factory.py`: both prefix maps (3d item 3) | stfl |
 | Predicates `[H]` | `utils.py`: `is_pq_*_algorithm`, `is_stateful_hash_algorithm` | PQ, stfl |
 | liboqs gate `[H]` | `utils.py`: `_OQS_REQUIRED_PREFIXES`, `algorithm_needs_oqs` | liboqs |
-| Family lists `[H]` | `keyutils.py`: `_PQ_FAMILIES`, `_STFL_FAMILIES`, family listings | family |
 | Private, save `[H]` | `keyutils.py`: `_is_private_key`, `save_key` guard and branch | own class |
 | Sign, verify `[H]` | `compute.py`: `sign_data`, `verify_signature`, `*_with_alg_id` | own class |
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
@@ -53,7 +52,10 @@ and the `save_key` guard through their abstract bases, so do not add them to `ty
 - List the names that `key.name` can have. Pre-hash signature names are left out: they
   share the key of the pure algorithm. Composite signatures list the OID
   names, so their RSA-PSS names (`...-pss`) are listed although `key.name` has no `-pss`.
-- The list does not depend on liboqs.
+- The list does not depend on liboqs. `get_supported_pq_algorithms` and
+  `get_supported_pq_stfl_algorithms` leave out what the installation cannot use.
+- `generate_pq_key` picks the class whose list has the name. The two listings above,
+  `get_supported_keys` and `get_all_kem_algs` follow from the prefix maps and the lists.
 - Traditional keys (3a) do not have the method: `TradKeyFactory.supported_algorithms` names them.
 
 ```python
@@ -147,17 +149,17 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
    `private_bytes(Encoding.PEM, ...)` and of `public_key().public_bytes(Encoding.PEM, ...)`
    (`save_key` ignores the label); `estimate_key_security_strength` returns an `int`; a cut key
    raises `InvalidKeyData`.
-3. Add the prefix to both prefix maps, a branch in `generate_pq_key`, `_load_private_sig_key`,
-   `load_public_key_from_spki` and `save_keys_with_support_seed`, and the class in the
-   `_may_get_pub_key` tuple when the backend derives the public key. A seed/expandedKey/both
+3. Add the prefix to both prefix maps (`generate_pq_key` and the listings follow), a branch in
+   `_load_private_sig_key`, `load_public_key_from_spki` and `save_keys_with_support_seed`, and the
+   class in the `_may_get_pub_key` tuple when the backend derives the public key. A seed/expandedKey/both
    CHOICE private key (the ML-DSA and ML-KEM format) also needs its CHOICE classes,
    from pyasn1-alt-modules if it has them, in `_pq_name_2_ser_structures`, the prefix test in
    `from_one_asym_key` (else the bytes reach the raw loader) and a branch in
    `load_ml_private_key_from_one_asym_key` (its `else` returns `MLKEMPrivateKey`). Proof:
    `save_key` for each `save_type` (`seed`, `raw`, `seed_and_raw`), then
    `load_private_key_from_file`: `assertIsInstance` and equal `public_key()`.
-4. Add `utils.is_pq_sig_algorithm`, `_PQ_FAMILIES` and a line in `get_supported_pq_algorithms`
-   (else the family lists `[]`). List the prefix in `_OQS_REQUIRED_PREFIXES` only when liboqs
+4. Add the prefix to `utils.is_pq_sig_algorithm` (else `generate_key` raises
+   `NotImplementedError`). List the prefix in `_OQS_REQUIRED_PREFIXES` only when liboqs
    is the sole backend (a name without `-<params>` needs a test of its own in
    `algorithm_needs_oqs`). Proof: `generate_key(name)` returns the class; without liboqs a
    liboqs-only name raises `MissingOQSDependencyError`.
@@ -181,11 +183,10 @@ for all PQ and stateful keys, in a PR of its own.
    `(shared_secret, ciphertext)`. Wrong key size MUST raise `InvalidKeyData`: override
    `from_private_bytes`, whose base raises `ValueError`. Define `_get_header_name` and, without
    liboqs, `nist_level`.
-3. In `pq_factory.py` add the prefix to both prefix maps, the names to `get_all_kem_algs`, a
-   branch to `generate_pq_kem_key`, the prefix list of `_load_private_kem_key`, and the save and
-   SPKI branches of 3b item 3 (a CHOICE KEM needs its whole list). Add `is_pq_kem_algorithm`
-   and the liboqs gate (3b item 4), `_PQ_FAMILIES` and a `snapshot[...]` line in
-   `get_supported_pq_algorithms`. Do not add the classes to `types.py` (3b item 5).
+3. In `pq_factory.py` add the prefix to both prefix maps (generation, `get_all_kem_algs` and the
+   listings follow), the prefix list of `_load_private_kem_key`, and the save and SPKI branches of
+   3b item 3 (a CHOICE KEM needs its whole list). Add `is_pq_kem_algorithm` and the liboqs gate
+   (3b item 4). Do not add the classes to `types.py` (3b item 5).
 4. Hybrid: append new Chempat names at the END of `_CHEMPAT_NAMES` and composite KEM names at
    the END of `_COMPOSITE_KEM_MLKEM_NAMES`, or give the family a list of its own as
    `_COMPOSITE_KEM_FRODOKEM_NAMES` (OIDs are positional; a test pins an existing OID).
@@ -219,11 +220,10 @@ for all PQ and stateful keys, in a PR of its own.
    default parameter set: generation by `AlgorithmIdentifier` passes it. Name parameter sets
    `<family>_<params>`: `get_oid` splits on `-` only for `xmss-` and `xmssmt-` names, so
    `qux-<params>` gives `KeyError`.
-3. In `pq_stfl_factory.py` add the family to `get_supported_keys`, `supported_algorithms`,
-   `get_algorithms_by_family` and both prefix maps (a missing `get_supported_keys` entry gives
-   `ValueError` "No matching prefix found"). In `utils.py` extend `is_stateful_hash_algorithm`
-   and, for a liboqs-backed family, `algorithm_needs_oqs` (not `is_xmss_or_xmssmt`: it means
-   XMSS). Extend `_STFL_FAMILIES` in `keyutils.py` and the class tuple of
+3. In `pq_stfl_factory.py` add the family to both prefix maps; `get_supported_keys` and the listings
+   follow (a missing entry gives `ValueError` "No matching prefix found"). In `utils.py` extend
+   `is_stateful_hash_algorithm` and, for a liboqs-backed family, `algorithm_needs_oqs` (not
+   `is_xmss_or_xmssmt`: it means XMSS). Extend the class tuple of
    `_get_pq_stfl_nist_security_strength` in `security.py`.
 4. Negative-test helpers: add an `isinstance` branch to `_manipulate_pq_stateful_signature_bytes`,
    `_mutate_stateful_payload`, `_default_lms_max_sig_size`, `_get_index`,
@@ -252,9 +252,8 @@ do not change.
 1. Selection and fallback (pattern 2): `_initialize_key` of the class picks the backend in one
    fixed order (cryptography native, liboqs, bundled code under `fips/`). Every operation needs a
    branch per backend: sign, verify, encaps, decaps, sizes, `nist_level`, `from_*_bytes`. A
-   liboqs-only algorithm stays in `_OQS_REQUIRED_PREFIXES` until a fallback exists; then move
-   its line in `get_supported_pq_algorithms` out of `if OQS_AVAILABLE:` and register native
-   names in `keys/_crypto_backend.py`.
+   liboqs-only algorithm stays in `_OQS_REQUIRED_PREFIXES` until a fallback exists (the listings
+   read that gate); then remove it there and register native names in `keys/_crypto_backend.py`.
 2. Keep the old contract: `InvalidSignature` on failed verify, `InvalidKeyData` on bad input,
    the keyword names `encoding=` and `format=`, `(ss, ct)` order. Cap input sizes first.
 3. `pyproject.toml`: add the dependency with a bounded range and a comment naming its user

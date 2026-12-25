@@ -6,6 +6,7 @@
 import unittest
 
 from keyutils_py import generate_key
+from keyutils_py.keyutils import get_supported_pq_algorithms, get_supported_pq_stfl_algorithms
 from keyutils_py.types import (
     HybridKEMPrivateKey,
     HybridKEMPublicKey,
@@ -97,6 +98,35 @@ class TestSupportedAlgorithms(unittest.TestCase):
                 key_class.supported_algorithms().clear()
                 self.assertEqual(key_class.supported_algorithms(), expected)
 
+    def test_family_listing_comes_from_the_key_class(self):
+        """GIVEN the public listing of the post-quantum families.
+
+        WHEN it is compared with the lists of the key classes.
+        THEN every name is listed, and the listing adds only the pre-hash names of the signature families.
+        """
+        listing = get_supported_pq_algorithms()
+        self.assertEqual(set(listing), set(PQ_FAMILIES))
+        for family, (name, _) in PQ_FAMILIES.items():
+            with self.subTest(family=family):
+                names = type(self._generate_key(name)).supported_algorithms()
+                self.assertLessEqual(set(names), set(listing[family]))
+                for extra in set(listing[family]) - set(names):
+                    self.assertIn(extra.rsplit("-", 1)[0], names)
+
+    def test_stateful_listing_has_only_names_of_the_key_class(self):
+        """GIVEN the public listing of the stateful families.
+
+        WHEN it is compared with the lists of the key classes.
+        THEN a family lists only names of its class: liboqs does not enable every XMSSMT parameter set.
+        """
+        listing = get_supported_pq_stfl_algorithms()
+        self.assertEqual(set(listing), set(STFL_FAMILIES))
+        for family, (name, _) in STFL_FAMILIES.items():
+            with self.subTest(family=family):
+                names = type(self._generate_key(name)).supported_algorithms()
+                self.assertIn(name, listing[family])
+                self.assertLessEqual(set(listing[family]), set(names))
+
     def test_every_listed_name_generates_a_key_of_the_class(self):
         """GIVEN the names listed by the ML-KEM, ML-DSA, Falcon, composite KEM and Chempat ML-KEM classes.
 
@@ -117,6 +147,16 @@ class TestSupportedAlgorithms(unittest.TestCase):
                         key = self._generate_key(name)
                         self.assertIs(type(key), key_class)
                         self.assertEqual(key.name, name)
+
+    def test_unknown_name_of_a_family_is_refused(self):
+        """GIVEN a name with the prefix of a family that is not in its list.
+
+        WHEN a key is generated.
+        THEN ValueError is raised.
+        """
+        for name in ("ml-kem-513", "ml-dsa-45", "slh-dsa-x", "falcon-1", "frodokem-640-aes", "mceliece-1", "xmss-x"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self._generate_key(name)
 
     def test_new_family_must_define_the_method(self):
         """GIVEN key classes of a new family without ``supported_algorithms``.

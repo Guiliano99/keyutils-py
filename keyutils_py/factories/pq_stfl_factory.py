@@ -34,14 +34,14 @@ class PQStatefulSigFactory(AbstractKeyFactory):
     """Factory class for creating stateful PQ keys."""
 
     _sig_prefix_2_priv_class: Dict[str, Type[PQHashStatefulSigPrivateKey]] = {
+        "hss": HSSPrivateKey,
         "xmss": XMSSPrivateKey,
         "xmssmt": XMSSMTPrivateKey,
-        "hss": HSSPrivateKey,
     }
     _sig_prefix_2_pub_class: Dict[str, Type[PQHashStatefulSigPublicKey]] = {
+        "hss": HSSPublicKey,
         "xmss": XMSSPublicKey,
         "xmssmt": XMSSMTPublicKey,
-        "hss": HSSPublicKey,
     }
 
     @staticmethod
@@ -52,29 +52,27 @@ class PQStatefulSigFactory(AbstractKeyFactory):
     @staticmethod
     def get_supported_keys() -> List[str]:
         """Return a list of supported stateful PQ keys."""
-        return ["xmss", "xmssmt", "hss"]
+        return list(PQStatefulSigFactory._sig_prefix_2_priv_class)
 
     @staticmethod
     def supported_algorithms() -> list:
         """Return a list of supported stateful PQ algorithms."""
-        return (
-            PQStatefulSigFactory.get_algorithms_by_family()["xmss"]
-            + PQStatefulSigFactory.get_algorithms_by_family()["xmssmt"]
-            + PQStatefulSigFactory.get_algorithms_by_family()["hss"]
-        )
+        return [name for names in PQStatefulSigFactory.get_algorithms_by_family().values() for name in names]
 
     @classmethod
     def get_algorithms_by_family(cls) -> Dict[str, List[str]]:
-        """Return a list of algorithms by family."""
-        algorithms = []
+        """Return the usable algorithms of each family; XMSS and XMSSMT need liboqs to enable the parameter set."""
+        enabled = set()
         if oqs is not None and hasattr(oqs, "get_enabled_stateful_sig_mechanisms"):
-            algorithms = oqs.get_enabled_stateful_sig_mechanisms()
-            algorithms = [x.lower() for x in algorithms]
+            enabled = {name.lower() for name in oqs.get_enabled_stateful_sig_mechanisms()}
 
         return {
-            "xmss": cls._get_alg_family(algorithms, "xmss-"),
-            "xmssmt": cls._get_alg_family(algorithms, "xmssmt-"),
-            "hss": HSSPrivateKey.supported_algorithms(),
+            family: [
+                name
+                for name in key_class.supported_algorithms()
+                if name in enabled or not utils.algorithm_needs_oqs(name)
+            ]
+            for family, key_class in cls._sig_prefix_2_priv_class.items()
         }
 
     @staticmethod
