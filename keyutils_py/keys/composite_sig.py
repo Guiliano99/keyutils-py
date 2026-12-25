@@ -21,8 +21,6 @@ from keyutils_py.exceptions import InvalidKeyCombination
 from keyutils_py.keys.abstract_wrapper_keys import (
     AbstractCompositePrivateKey,
     AbstractCompositePublicKey,
-    HybridSigPrivateKey,
-    HybridSigPublicKey,
 )
 from keyutils_py.keys.sig_keys import MLDSAPrivateKey, MLDSAPublicKey
 from keyutils_py.oids import (
@@ -32,7 +30,7 @@ from keyutils_py.oids import (
     COMPOSITE_SIG_PREHASH_OID_2_HASH,
     hash_name_to_instance,
 )
-from keyutils_py.types import HybridSigTradPriv, HybridSigTradPub
+from keyutils_py.types import HybridSigPrivateKey, HybridSigPublicKey, HybridSigTradPriv, HybridSigTradPub
 
 PREFIX = b"CompositeAlgorithmSignatures2025"
 
