@@ -60,12 +60,8 @@ says how to set up. The script `scripts/check_pyasn1_facts.py` needs only pyasn1
   `univ.ObjectIdentifier("...")` literals in `oids.py` and `keyutils.py` equal a constant of pyasn1-alt-modules with the same meaning: `id_sha1` (in `oids.py` and
   in `keyutils.py`), `id_sha224`, `id_sha256`, `id_sha384`, `id_sha512`, `id_shake128`, `id_shake256`,
   `rsaEncryption`, `id_dsa`, `id_alg_xmss_hashsig` and `id_alg_xmssmt_hashsig`. The Falcon OIDs and
-  `1.3.6.1.5.5.7.6` have no constant. The literal `id_rsa_kem_spki` in `oids.py` (under the comment "RSA-KEM SPKI
-  OID (RFC 9690)") is `1.2.840.113549.1.9.16.3`, which is the `rfc9688.id_alg` arc, while `rfc9690.id_rsa_kem_spki` is
-  `1.2.840.113549.1.9.16.3.14`. The literal is probably wrong and is a defect for a fix of its own; do not replace it
-  by `rfc9688.id_alg`. `test_rsa_kem` in `tests/test_rsa_pss.py` asserts the same string, so the fix changes that test
-  too. The literal of `"ecc"` in `_KGA_KEY_NAMES_2_OID` (`keyutils.py`) is `1.2.840.10045.3.1.7`
-  (`rfc5480.secp256r1`), but `_prepare_spki_for_kga` writes it into `spki["algorithm"]["algorithm"]`, where RFC 5480
+  `1.3.6.1.5.5.7.6` have no constant. The literal of `"ecc"` in `_KGA_KEY_NAMES_2_OID` (`keyutils.py`) is
+  `1.2.840.10045.3.1.7` (`rfc5480.secp256r1`), but `_prepare_spki_for_kga` writes it into `spki["algorithm"]["algorithm"]`, where RFC 5480
   puts `id-ecPublicKey` (`rfc5480.id_ecPublicKey`). It is probably wrong and is a defect for a fix of its own; do not
   replace it by `rfc5480.secp256r1`.
 - `prepare_bit_string` and `get_asn1_bytes_value` have no caller. The package calls `univ.BitString.fromOctetString` in

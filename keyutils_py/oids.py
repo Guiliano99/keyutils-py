@@ -336,8 +336,8 @@ id_composite_sig_test_suite = f"{id_hybrid_sig_test_suite}.1"
 id_Chempat = f"{id_hybrid_kems_test_suite}.2"
 id_composite_kem_test_suite = f"{id_hybrid_kems_test_suite}.1"
 
-# RSA-KEM SPKI OID (RFC 9690)
-id_rsa_kem_spki = univ.ObjectIdentifier("1.2.840.113549.1.9.16.3")
+# RSA-KEM SPKI OID: id-rsa-kem-spki is id-rsa-kem, 1.2.840.113549.1.9.16.3.14 (RFC 9690 Appendix B).
+id_rsa_kem_spki = rfc5990.id_rsa_kem
 
 # PKCS #3 dhKeyAgreement: no constant in pyasn1-alt-modules (X9.42 keys use rfc3279.dhpublicnumber).
 dh_key_agreement = univ.ObjectIdentifier("1.2.840.113549.1.3.1")
