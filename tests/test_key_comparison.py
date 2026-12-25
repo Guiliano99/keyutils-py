@@ -7,6 +7,7 @@ import unittest
 import keyutils_py as keys
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from keyutils_py.utils import OQS_AVAILABLE
 
 
 class TestKeyComparison(unittest.TestCase):
@@ -77,3 +78,97 @@ class TestKeyComparison(unittest.TestCase):
         self.assertTrue(keys.check_public_key_is_not_unique(wrapped, bare))
         self.assertTrue(keys.check_public_key_is_not_unique(bare, wrapped))
         self.assertFalse(keys.check_public_key_is_not_unique(wrapped, bare, strict=False))
+
+
+class TestPrivateKeyEquality(unittest.TestCase):
+    """`==` of private keys compares the key, not only its class."""
+
+    ALGORITHMS = (
+        "ml-dsa-44",
+        "ml-kem-512",
+        "ml-kem-768",
+        "slh-dsa-sha2-128f",
+        "hss",
+        "xwing",
+        "composite-sig-ml-dsa-44-ed25519",
+        "composite-kem-ml-kem-768-x25519",
+        "composite-kem-ml-kem-768-rsa2048",
+        "chempat-ml-kem-768-x25519",
+    )
+    OQS_ALGORITHMS = ("falcon-512", "sntrup761", "mceliece-348864", "xmss-sha2_10_256")
+
+    @staticmethod
+    def _reload(key, **kwargs):
+        """Return a copy of the key that went through a OneAsymmetricKey."""
+        return keys.load_private_key_from_one_asym_key(keys.prepare_one_asymmetric_key(key, **kwargs))
+
+    def test_only_a_copy_of_the_key_is_equal(self):
+        """GIVEN two private keys of the same algorithm and a reloaded copy of the first.
+        WHEN comparing them, for hybrid keys also their traditional halves.
+        THEN the copy is equal, and the other key and the public key are not.
+        """
+        for alg in self.ALGORITHMS + (self.OQS_ALGORITHMS if OQS_AVAILABLE else ()):
+            key, other = keys.generate_key(alg), keys.generate_key(alg)
+            copy = self._reload(key)
+            with self.subTest(alg=alg):
+                self.assertEqual(key, copy)
+                self.assertNotEqual(key, other)
+                self.assertNotEqual(key, key.public_key())
+            # The traditional half of a KEM is a key class of this package, that of a signature is not.
+            if alg.startswith(("composite-kem", "chempat")):
+                with self.subTest(alg=alg, half="traditional"):
+                    self.assertEqual(key.trad_key, copy.trad_key)
+                    self.assertNotEqual(key.trad_key, other.trad_key)
+
+    def test_save_type_does_not_matter(self):
+        """GIVEN ML-DSA and ML-KEM keys that were saved as seed, as expanded key and as both.
+        WHEN comparing the loaded keys with the original.
+        THEN they are all equal to it.
+        """
+        for alg in ("ml-dsa-44", "ml-kem-512", "ml-kem-768"):
+            key = keys.generate_key(alg)
+            for save_type in ("seed", "raw", "seed_and_raw"):
+                with self.subTest(alg=alg, save_type=save_type):
+                    self.assertEqual(self._reload(key, key_save_type=save_type), key)
+
+    def test_same_public_key_is_not_enough(self):
+        """GIVEN an ML-KEM key and a copy with another implicit rejection secret z, so with the same public key.
+        WHEN comparing the keys, alone and as one half of a Chempat key.
+        THEN they are not equal.
+        """
+        for alg in ("ml-kem-768", "chempat-ml-kem-768-x25519"):
+            key = keys.generate_key(alg)
+            raw = key.private_bytes_raw()  # ends with z
+            changed = type(key).from_private_bytes(raw[:-1] + bytes([raw[-1] ^ 1]), key.name)
+            with self.subTest(alg=alg):
+                self.assertEqual(key.public_key(), changed.public_key())
+                self.assertNotEqual(key, changed)
+
+    @unittest.skipUnless(OQS_AVAILABLE, "FrodoKEM keys are generated with liboqs")
+    def test_same_bytes_for_another_algorithm_are_not_equal(self):
+        """GIVEN the same private key bytes for two FrodoKEM parameter sets of the same size.
+        WHEN comparing the keys.
+        THEN they are not equal.
+        """
+        key = keys.generate_key("frodokem-976-aes")
+        self.assertNotEqual(key, type(key).from_private_bytes(key.private_bytes_raw(), "frodokem-976-shake"))
+
+    @unittest.skipUnless(OQS_AVAILABLE, "McEliece needs liboqs")
+    def test_copy_without_a_public_key_is_equal(self):
+        """GIVEN a Chempat key with McEliece, whose private key bytes do not contain the public key.
+        WHEN loading a copy from the private key bytes.
+        THEN it is equal to the original.
+        """
+        key = keys.generate_key("chempat-mceliece-348864-x25519")
+        self.assertEqual(key, type(key).from_private_bytes(key.private_bytes_raw(), key.name))
+
+    def test_used_stateful_key_differs_from_its_older_copy(self):
+        """GIVEN an HSS private key and a copy of it.
+        WHEN signing with only one of them.
+        THEN they are no longer equal, as the copy would use the same one-time key again.
+        """
+        key = keys.generate_key("hss")
+        copy = self._reload(key)
+        self.assertEqual(key, copy)
+        key.sign(b"data")
+        self.assertNotEqual(key, copy)

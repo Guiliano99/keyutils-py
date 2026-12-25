@@ -63,12 +63,6 @@ class BaseKey(ABC):
     _name: str
     _other_name: Optional[str]
 
-    def __eq__(self, other: object) -> bool:
-        """Return True if ``other`` is a key of the exact same concrete type."""
-        if not isinstance(other, BaseKey):
-            return False
-        return type(self) is type(other)
-
     @property
     def name(self) -> str:
         """Return the canonical lowercase algorithm name."""
@@ -94,7 +88,7 @@ class WrapperPublicKey(BaseKey):
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` is the same key type with identical raw public bytes."""
-        if not super().__eq__(other):
+        if type(other) is not type(self):
             return False
         assert isinstance(other, WrapperPublicKey)
         return self._public_key_bytes == other._public_key_bytes
@@ -153,6 +147,13 @@ class WrapperPublicKey(BaseKey):
 
 class WrapperPrivateKey(BaseKey):
     """Abstract private key with ``cryptography``-style serialisation helpers."""
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same concrete type with an equal public key."""
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, WrapperPrivateKey)
+        return self.public_key() == other.public_key()
 
     @abstractmethod
     def public_key(self) -> WrapperPublicKey:
@@ -339,6 +340,17 @@ class PQPrivateKey(WrapperPrivateKey, ABC):
         self._seed = seed
         self._initialize_key()
 
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same type and algorithm with identical expanded private bytes.
+
+        The public key is not enough: it leaves out, for example, the implicit rejection secret of ML-KEM
+        and the state of a stateful key, so a key that has signed differs from its older copy.
+        """
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, PQPrivateKey)
+        return self.name == other.name and self.private_bytes_raw() == other.private_bytes_raw()
+
     @property
     def name(self) -> str:
         """Return the canonical algorithm name."""
@@ -506,6 +518,20 @@ class HybridPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivCo
         """
         self._pq_key = pq_key
         self._trad_key = trad_key
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same concrete type and hybrid name with equal halves.
+
+        The traditional halves are compared by their public keys, as ``cryptography`` private keys have no ``__eq__``.
+        """
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, HybridPrivateKey)
+        return (
+            self.name == other.name
+            and self._pq_key == other.pq_key
+            and self._trad_key.public_key() == other.trad_key.public_key()
+        )
 
     @property
     def pq_key(self) -> PQT:
