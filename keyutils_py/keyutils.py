@@ -95,7 +95,7 @@ from keyutils_py.oids import (
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     SLH_DSA_NAME_2_OID,
     TRAD_SIG_NAME_2_OID,
-    get_curve_instance,
+    get_curve_by_oid,
     hash_name_to_instance,
     id_rsa_kem_spki,
     may_return_oid_to_name,
@@ -378,25 +378,6 @@ def generate_different_public_key(
     raise ValueError("Failed to generate a different public key.")
 
 
-def _curve_oid_to_name(oid: univ.ObjectIdentifier) -> str:
-    """Best-effort EC curve OID → name lookup."""
-    from pyasn1_alt_modules import rfc5639  # pylint: disable=import-outside-toplevel
-
-    table: Dict[univ.ObjectIdentifier, str] = {
-        rfc5480.secp192r1: "secp192r1",
-        rfc5480.secp224r1: "secp224r1",
-        rfc5480.secp256r1: "secp256r1",
-        rfc5480.secp384r1: "secp384r1",
-        rfc5480.secp521r1: "secp521r1",
-        rfc5639.brainpoolP256r1: "brainpoolP256r1",
-        rfc5639.brainpoolP384r1: "brainpoolP384r1",
-        rfc5639.brainpoolP512r1: "brainpoolP512r1",
-    }
-    if oid in table:
-        return table[oid]
-    raise ValueError(f"Unsupported EC curve OID: {oid}")
-
-
 def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
     """Generate a DSA / RSA / ECDSA / EdDSA / X25519 / X448 key from an alg_id."""
     oid = alg_id["algorithm"]
@@ -422,8 +403,7 @@ def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
             curve_oid_obj, rest = try_decode_pyasn1(substrate, rfc5480.ECParameters())
             if rest:
                 raise BadAsn1Data("ECParameters")
-            curve_name = _curve_oid_to_name(curve_oid_obj["namedCurve"])
-            return ec.generate_private_key(curve=get_curve_instance(curve_name))
+            return ec.generate_private_key(curve=get_curve_by_oid(curve_oid_obj["namedCurve"]))
         return TradKeyFactory.generate_trad_key("ecdsa")
     raise BadAlg(f"Cannot generate traditional key for OID: {may_return_oid_to_name(oid)}.")
 

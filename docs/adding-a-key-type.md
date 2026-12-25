@@ -167,8 +167,8 @@ for all PQ and stateful keys, in a PR of its own.
    `parse_keys`, a class pair).
 5. Key agreement as KEM: `compute_encaps` wraps a bare EC, X25519 or X448 public key into
    `DHKEMPublicKey`; `compute_decaps` does NOT wrap the private key. A new curve needs
-   `KEY_TYPE_TO_ID`, `CURVE_NAMES_TO_INSTANCES`, `CURVE_2_COFACTORS` and, for generation by
-   `AlgorithmIdentifier`, `_curve_oid_to_name` in `keyutils.py`.
+   `KEY_TYPE_TO_ID`, `CURVE_NAMES_TO_INSTANCES` (generation by `AlgorithmIdentifier` follows) and
+   `CURVE_2_COFACTORS`.
 6. Proof: `ss, ct = compute_encaps(priv.public_key())`; `len(ct) == ct_length`;
    `compute_decaps(priv, ct) == ss`, also after `save_key` and reload; strength > 0.
 
