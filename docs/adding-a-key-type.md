@@ -40,7 +40,7 @@ SPDX-License-Identifier: Apache-2.0
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
 
 "For": the family that needs the row. PQ, KEM and stateful classes pass the `types.py` unions
-and the `save_key` guard through their abstract bases, so `types.py` does not list them.
+and the `save_key` guard through their abstract bases, so do not add them to `types.py`.
 
 ## 3. One checklist per family
 
@@ -66,7 +66,8 @@ files change: split into stacked PRs (classes, tables, factory first).
 4. `types.py`: import both classes and add them to `__all__`, `TradSignKey` and
    `TradVerifyKey` (these feed `TradPrivateKey` and `SignKey`: a class only in
    `TradPrivateKey` gives `BadAlg` "not a signature private key"). Elsewhere import them from
-   `keyutils_py.types`. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
+   `keyutils_py.types`. A key that does not sign goes into `TradPrivateKey`
+   and `TradPublicKey` instead, as DH does. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
 5. Add `_TradAlgorithm(name, public_class, private_class, signature_oids)` to
    `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. SPKI and PKCS#8 loading and
    the certificate path of `compute.py` follow from it; generation by `AlgorithmIdentifier`
@@ -284,7 +285,7 @@ Find names with `grep -n "^class\|def test" tests/<file>.py` (`test_exhaust_stfl
   submodule; `factories`, `keys`, `fips`, `data` are internals). It MUST NOT call a factory class
   or an underscore helper. Methods of a returned object (`key.public_key()`) are fine.
 - Prove private routing by the TYPE of the returned object: `assertIsInstance(x, Cls)` with
-  `Cls` from `keyutils_py.types`, plus a round trip. Every test has a GIVEN/WHEN/THEN
+  `Cls` imported as `AGENTS.md`, Rule 2 says, plus a round trip. Every test has a GIVEN/WHEN/THEN
   docstring. Use `unittest`.
 - Negative cases use the same functions: wrong OID, wrong parameters, truncated key, foreign key
   with the algorithm OID. Write crafted PEM files to a temporary directory (a truncated key:
@@ -395,7 +396,7 @@ for every name of the family table (a pre-hash name gives the pure key, so compa
 with `PQ_NAME_2_OID[key.name]`), `save_key` and reload for each `save_type`, then sign and verify,
 or `compute_encaps` and `compute_decaps`, or the leaf index of a stateful key. Import
 `generate_key`, `compute_encaps`, `compute_decaps` from `keyutils_py` and the classes from
-`keyutils_py.types` (exported there first).
+their `keys/` module (`AGENTS.md`, Rule 2).
 
 ## 6. Docs and housekeeping
 
@@ -446,7 +447,10 @@ Definition of done:
 
 2. Every `[H]` row of section 2 for your family has the new class or name, and every function
    of section 4 whose scope covers your family has a test for the new key.
-3. No test calls a factory, an underscore helper or a `keyutils_py.keys` class:
+3. No test calls a factory, an underscore helper or a `keyutils_py.keys` class. The only
+   matches allowed are the `oqs` patch of section 7 and the import of a PQ, stateful, hybrid or
+   traditional KEM class, for `isinstance` or to wrap a bare private key in `DHKEMPrivateKey` for
+   `compute_decaps`:
    `grep -nE "Factory|factories|keyutils_py\.keys|import .*\b_[a-z]|^ +_[a-z_]+,$" <test file>`.
 4. Round trip and negative cases (section 5) pass; `python -m unittest discover -s tests`
    passes (needs the `pq` extra: `tests/conftest.py` raises `ImportError` without liboqs).
