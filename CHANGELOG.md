@@ -82,6 +82,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
   outside this package must define it before it can be instantiated.
 - `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
+- Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
+  took 0.8 to 2.2 seconds for each key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
@@ -171,6 +173,11 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
+  draft-ietf-lamps-pq-composite-kem-24 Section 4 require: `RSAPublicKey`, `RSAPrivateKey` or `ECPrivateKey`. A PKCS #8
+  private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
+  key were loaded as well. They now raise
+  `InvalidKeyData`, and so does a malformed RSA half of a composite signature public key, which raised `BadAsn1Data`.
 - `encaps()` of a `DHKEMPublicKey`, such as the traditional half of a composite KEM or Chempat key, works without
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
