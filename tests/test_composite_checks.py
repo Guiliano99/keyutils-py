@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Composite keys keep to the combinations and identifiers that are registered for them."""
 
+import os
+import tempfile
 import unittest
 
 import keyutils_py as keys
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from keyutils_py import (
     generate_key,
@@ -45,6 +47,22 @@ def _alg_id(oid) -> rfc5280.AlgorithmIdentifier:
 
 
 class TestGenerateCompositeKey(unittest.TestCase):
+    def test_curve_alone_selects_the_first_combination_with_it(self):
+        """GIVEN only the name of a curve.
+        WHEN a composite signature key is generated.
+        THEN it is the first combination with that curve, and a curve without one raises ValueError.
+        """
+        for curve, name in (
+            ("secp256r1", "composite-sig-ml-dsa-44-ecdsa-secp256r1"),
+            ("secp384r1", "composite-sig-ml-dsa-65-ecdsa-secp384r1"),
+            ("brainpoolP256r1", "composite-sig-ml-dsa-65-ecdsa-brainpoolP256r1"),
+            ("brainpoolP384r1", "composite-sig-ml-dsa-87-ecdsa-brainpoolP384r1"),
+        ):
+            with self.subTest(curve=curve):
+                self.assertEqual(generate_key("composite-sig", curve=curve).name, name)
+        with self.assertRaises(ValueError):
+            generate_key("composite-sig", curve="brainpoolP512r1")
+
     def test_unregistered_combination_raises_invalid_key_combination(self):
         """GIVEN names of composite combinations that have no registered OID.
         WHEN a key is generated.
@@ -61,6 +79,30 @@ class TestGenerateCompositeKey(unittest.TestCase):
         ):
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyCombination):
                 generate_key(alg)
+
+    def test_every_ecdsa_combination_is_generated_from_its_parts(self):
+        """GIVEN the ML-DSA name and the curve of every composite signature algorithm with ECDSA.
+        WHEN a key is generated from these parts.
+        THEN it has the name of that algorithm.
+        """
+        ecdsa_names = [name for name in COMPOSITE_SIG_NAME_TO_OID if "-ecdsa-" in name]
+        self.assertIn("composite-sig-ml-dsa-87-ecdsa-secp521r1", ecdsa_names)
+        for name in ecdsa_names:
+            with self.subTest(name=name):
+                pq_name, curve = name.removeprefix("composite-sig-").split("-ecdsa-")
+                key = generate_key("composite-sig", pq_name=pq_name, trad_name="ecdsa", curve=curve)
+                self.assertEqual(key.name, name)
+
+    def test_p521_key_gets_an_ml_dsa_87_key(self):
+        """GIVEN an existing ECDSA key on secp521r1.
+        WHEN a composite signature key is generated for it.
+        THEN it is combined with ML-DSA-87, and its signature verifies.
+        """
+        trad_key = ec.generate_private_key(ec.SECP521R1())
+        key = generate_key("composite-sig", trad_key=trad_key)
+        self.assertEqual(key.name, "composite-sig-ml-dsa-87-ecdsa-secp521r1")
+        self.assertIs(key.trad_key, trad_key)
+        key.public_key().verify(data=b"message", signature=key.sign(b"message"))
 
 
 class TestCompositeKeyWithUnregisteredRsaSize(unittest.TestCase):
@@ -274,6 +316,24 @@ class TestVerifyCompositeSignatureWithKeys(unittest.TestCase):
         alg_id["parameters"] = univ.Null("")
         with self.assertRaises(BadSigAlgIDParams):
             keys.verify_composite_signature_with_keys(b"message", signature, alg_id, public.pq_key, public.trad_key)
+
+
+class TestSaveCompositeKey(unittest.TestCase):
+    def test_only_the_seed_form_is_saved(self):
+        """GIVEN a composite ML-DSA key and a composite ML-KEM key.
+        WHEN each is saved with every save_type.
+        THEN the seed form loads again, and the other two raise ValueError and write no file.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            for alg in ("composite-sig-ml-dsa-44-ed25519", "composite-kem-ml-kem-768-x25519"):
+                key = generate_key(alg)
+                path = os.path.join(tmp, f"{alg}.pem")
+                for save_type in ("raw", "seed_and_raw"):
+                    with self.subTest(alg=alg, save_type=save_type), self.assertRaisesRegex(ValueError, save_type):
+                        keys.save_key(key, path, save_type=save_type)
+                    self.assertFalse(os.path.exists(path))
+                keys.save_key(key, path, save_type="seed")
+                self.assertEqual(keys.load_private_key_from_file(path), key)
 
 
 if __name__ == "__main__":
