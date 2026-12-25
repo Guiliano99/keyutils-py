@@ -10,7 +10,7 @@
 """Chempat hybrid KEM key classes (draft-josefsson-chempat)."""
 
 import logging
-from typing import Optional, Tuple, Union
+from typing import ClassVar, List, Optional, Tuple, Type, Union
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import x25519
@@ -52,6 +52,16 @@ class ChempatPublicKey(AbstractHybridRawPublicKey[PQKEMPublicKey, DHKEMPublicKey
     """Chempat public key."""
 
     _name = "chempat"
+    # Post-quantum half of a subclass; ``None`` stands for every KEM family.
+    _pq_key_class: ClassVar[Optional[Type[PQKEMPublicKey]]] = None
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Chempat algorithm names, in a subclass only those with its post-quantum KEM."""
+        if cls._pq_key_class is None:
+            return list(CHEMPAT_NAME_2_OID)
+        prefixes = tuple(f"chempat-{pq_name}-" for pq_name in cls._pq_key_class.supported_algorithms())
+        return [name for name in CHEMPAT_NAME_2_OID if name.startswith(prefixes)]
 
     @property
     def name(self) -> str:
@@ -213,6 +223,11 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey[PQKEMPrivateKey, DHKEMPrivat
 
     _name = "chempat"
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Chempat algorithm names, in a subclass only those with its post-quantum KEM."""
+        return ChempatPublicKey.supported_algorithms()
+
     def __init__(self, pq_key: PQKEMPrivateKey, trad_key: Union[ECDHPrivateKey, DHKEMPrivateKey]):
         """Initialise the Chempat private key.
 
@@ -346,9 +361,16 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey[PQKEMPrivateKey, DHKEMPrivat
 class ChempatMLKEMPublicKey(ChempatPublicKey):
     """Chempat ML-KEM public key."""
 
+    _pq_key_class = MLKEMPublicKey
+
 
 class ChempatMLKEMPrivateKey(ChempatPrivateKey):
     """Chempat ML-KEM private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Chempat algorithm names with ML-KEM."""
+        return ChempatMLKEMPublicKey.supported_algorithms()
 
     def public_key(self) -> ChempatMLKEMPublicKey:
         """Return the matching Chempat ML-KEM public key."""
@@ -358,9 +380,16 @@ class ChempatMLKEMPrivateKey(ChempatPrivateKey):
 class ChempatMcEliecePublicKey(ChempatPublicKey):
     """Chempat McEliece public key."""
 
+    _pq_key_class = McEliecePublicKey
+
 
 class ChempatMcEliecePrivateKey(ChempatPrivateKey):
     """Chempat McEliece private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Chempat algorithm names with McEliece."""
+        return ChempatMcEliecePublicKey.supported_algorithms()
 
     def public_key(self) -> ChempatMcEliecePublicKey:
         """Return the matching Chempat McEliece public key."""
@@ -370,9 +399,16 @@ class ChempatMcEliecePrivateKey(ChempatPrivateKey):
 class ChempatSntrup761PublicKey(ChempatPublicKey):
     """Chempat Sntrup761 public key."""
 
+    _pq_key_class = Sntrup761PublicKey
+
 
 class ChempatSntrup761PrivateKey(ChempatPrivateKey):
     """Chempat Sntrup761 private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Chempat algorithm names with Sntrup761."""
+        return ChempatSntrup761PublicKey.supported_algorithms()
 
     @classmethod
     def generate(cls) -> "ChempatSntrup761PrivateKey":
@@ -387,9 +423,16 @@ class ChempatSntrup761PrivateKey(ChempatPrivateKey):
 class ChempatFrodoKEMPublicKey(ChempatPublicKey):
     """Chempat FrodoKEM public key."""
 
+    _pq_key_class = FrodoKEMPublicKey
+
 
 class ChempatFrodoKEMPrivateKey(ChempatPrivateKey):
     """Chempat FrodoKEM private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Chempat algorithm names with FrodoKEM."""
+        return ChempatFrodoKEMPublicKey.supported_algorithms()
 
     def public_key(self) -> ChempatFrodoKEMPublicKey:
         """Return the matching Chempat FrodoKEM public key."""
