@@ -166,6 +166,11 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
+  draft-ietf-lamps-pq-composite-kem-24 Section 4 require: `RSAPublicKey`, `RSAPrivateKey` or `ECPrivateKey`. A PKCS #8
+  private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
+  key were loaded as well. They now raise
+  `InvalidKeyData`, and so does a malformed RSA half of a composite signature public key, which raised `BadAsn1Data`.
 - `encaps()` of a `DHKEMPublicKey`, such as the traditional half of a composite KEM or Chempat key, works without
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
