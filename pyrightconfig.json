@@ -9,9 +9,6 @@
     "./keyutils_py/keys/abstract_pq.py",
     "./keyutils_py/keys/composite_sig.py",
     "./keyutils_py/keys/kem_keys.py",
-    "./keyutils_py/keys/sig_keys.py",
-    "./keyutils_py/keys/stateful_sig_keys.py",
-    "./keyutils_py/keys/trad_kem_keys.py",
-    "./keyutils_py/keys/trad_keys.py"
+    "./keyutils_py/keys/stateful_sig_keys.py"
   ]
 }

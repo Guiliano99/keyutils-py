@@ -172,6 +172,7 @@ __all__ = [
     "ECSignKey",
     "ECVerifyKey",
     "ECPrivateKey",
+    "RSAPublicKey",
     "TradPrivateKey",
     "TradPublicKey",
     "TradSignKey",
