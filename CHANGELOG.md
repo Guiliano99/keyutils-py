@@ -7,6 +7,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `load_private_key_from_file` reads the encrypted PEM format of the cmp-test-suite, a `<NAME> PRIVATE KEY` block with
+  `Proc-Type` and `DEK-Info` headers. Only the label `AES-256-CBC` is accepted, the one that the cmp-test-suite writes;
+  `AES-128-CBC`, `AES-192-CBC` and every other label raise a `ValueError`
+  ([#54](https://github.com/Guiliano99/keyutils-py/issues/54)). Before, such a file failed with a base64 error.
 - Composite FrodoKEM keys, the 8 algorithms of
   [draft-song-lamps-pq-composite-frodokem-02](https://www.ietf.org/archive/id/draft-song-lamps-pq-composite-frodokem-02.txt):
   `composite-kem-frodokem-976-<shake|aes>-<rsa3072|x25519>` and
@@ -162,6 +166,11 @@ SPDX-License-Identifier: Apache-2.0 -->
   rejected. Keys with 9 levels can still be generated for negative tests.
 
 ## Removed
+
+The ASN.1 classes `MLDSA<44|65|87>PrivateKeyASN1`, `MLKEM<512|768|1024>PrivateKeyASN1`, `BothMLDSA<44|65|87>` and
+`BothMLKEM<512|768|1024>` of `keyutils_py.data_objects`. Use `rfc9881.ML_DSA_<44|65|87>_PrivateKey` and
+`rfc9935.ML_KEM_<512|768|1024>_PrivateKey` of `pyasn1-alt-modules`, as the package now does. The DER of saved keys does
+not change ([#47](https://github.com/Guiliano99/keyutils-py/issues/47)).
 
 These FrodoKEM versions are no longer supported because the draft assigns them
 no OID, so they cannot be used in X.509 / PKIX structures:
