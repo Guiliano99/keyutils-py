@@ -19,11 +19,12 @@ from cryptography.hazmat.primitives.serialization import (
     load_der_public_key,
 )
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc3370, rfc5280, rfc5958
+from pyasn1_alt_modules import rfc3370, rfc5280, rfc5915, rfc5958, rfc8017
 
 from keyutils_py.enums import KeySaveType
 from keyutils_py.exceptions import (
     BadAlg,
+    BadAsn1Data,
     BadSigAlgIDParams,
     InvalidKeyCombination,
     InvalidKeyData,
@@ -347,6 +348,7 @@ class HybridKeyFactory(AbstractKeyFactory):
     @staticmethod
     def _try_load_ec_private_from_der(trad_key_bytes: bytes, curve_name: Optional[str] = None):
         """Load an EC private key from DER-encoded ECPrivateKey."""
+        try_decode_pyasn1(trad_key_bytes, rfc5915.ECPrivateKey())  # load_der_private_key takes other forms too
         key = load_der_private_key(trad_key_bytes, password=None)
         if not isinstance(key, EllipticCurvePrivateKey):
             raise InvalidKeyData(f"Expected EC private key, got {type(key)}")
@@ -369,6 +371,7 @@ class HybridKeyFactory(AbstractKeyFactory):
             if trad_name in _RAW_TRAD_KEY_CLASSES:
                 return _RAW_TRAD_KEY_CLASSES[trad_name][0].from_private_bytes(trad_key_bytes)
             if trad_name.startswith("rsa"):
+                try_decode_pyasn1(trad_key_bytes, rfc8017.RSAPrivateKey())  # load_der_private_key also takes PKCS #8
                 trad_key = load_der_private_key(trad_key_bytes, password=None)
                 if not isinstance(trad_key, RSAPrivateKey):
                     raise InvalidKeyData(f"Expected RSA private key, got {type(trad_key)}")
@@ -574,6 +577,28 @@ class HybridKeyFactory(AbstractKeyFactory):
         return ec.EllipticCurvePublicKey.from_encoded_point(curve, data)
 
     @staticmethod
+    def _load_rsa_public_key(data: bytes, trad_name: str, name: str) -> RSAPublicKey:
+        """Load the RSA half of the composite public key ``name``.
+
+        RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-24 Section 4 ask for an ``RSAPublicKey``;
+        ``load_der_public_key`` also takes a ``SubjectPublicKeyInfo``.
+
+        :raises InvalidKeyData: If ``data`` is not exactly one ``RSAPublicKey``.
+        :raises InvalidKeyCombination: If the key does not have the size in ``trad_name``.
+        :raises ValueError: If the key is not DER or its numbers are invalid (``cryptography``).
+        """
+        try:
+            _, rest = try_decode_pyasn1(data, rfc3370.RSAPublicKey())
+        except BadAsn1Data as exc:
+            raise InvalidKeyData(f"The RSA key of {name} must be an RSAPublicKey.") from exc
+        if rest:
+            raise InvalidKeyData(f"Unexpected data after the RSA key of {name}.")
+        key = load_der_public_key(data)
+        if not isinstance(key, RSAPublicKey) or not HybridKeyFactory._has_rsa_size(key, trad_name):
+            raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {name}.")
+        return key
+
+    @staticmethod
     def _load_trad_composite_public_key(trad_name: str, trad_key_bytes: bytes, orig_name: str) -> TradPartPublicKey:
         """Load the traditional half of the composite public key ``orig_name``."""
         if trad_name in _RAW_TRAD_KEY_CLASSES:
@@ -581,10 +606,7 @@ class HybridKeyFactory(AbstractKeyFactory):
         if trad_name.startswith(("ecdsa-", "ecdh-")):
             curve = CURVE_NAMES_TO_INSTANCES[trad_name.partition("-")[2]]
             return HybridKeyFactory._load_uncompressed_ec_point(curve, trad_key_bytes, orig_name)
-        trad_key = load_der_public_key(trad_key_bytes)
-        if not isinstance(trad_key, RSAPublicKey) or not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
-            raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {orig_name}.")
-        return trad_key
+        return HybridKeyFactory._load_rsa_public_key(trad_key_bytes, trad_name, orig_name)
 
     @staticmethod
     def _load_composite_sig_from_spki(oid: univ.ObjectIdentifier, public_key_bytes: bytes) -> CompositeSigPublicKey:
@@ -593,10 +615,6 @@ class HybridKeyFactory(AbstractKeyFactory):
         pq_name, trad_name = HybridKeyFactory._get_pq_and_trad_name(orig_name)
         pq_key, rest = PQKeyFactory.from_public_bytes(pq_name, public_key_bytes, allow_rest=True)
 
-        if trad_name.startswith("rsa"):
-            _, rest_dec = try_decode_pyasn1(rest, rfc3370.RSAPublicKey())
-            if rest_dec:
-                raise InvalidKeyData(f"Unexpected composite-sig traditional key data for {orig_name}")
         trad_key = HybridKeyFactory._load_trad_composite_public_key(trad_name, rest, orig_name)
 
         if not isinstance(pq_key, MLDSAPublicKey):
