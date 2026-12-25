@@ -179,6 +179,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   (4n octets, RFC 9909 Section 7). Before, they wrote the 3n-octet seed, which OpenSSL refuses.
   `save_type="seed"` still writes the seed, and files with the seed still load. A key loaded from the full
   form has its seed too.
+- `PQKeyFactory.validate_pq_key_export` accepts an SLH-DSA key that was saved with `save_type="seed_and_raw"`. It
+  expected the seed in front of the 4n octets, a form that the package never writes.
 - `public_bytes()` without arguments returns the DER-encoded `SubjectPublicKeyInfo` for post-quantum, hybrid,
   RSA-KEM and DHKEM public keys. The old default, `Encoding.Raw` with `SubjectPublicKeyInfo`, always raised an error.
 - `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works

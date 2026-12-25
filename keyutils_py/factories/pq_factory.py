@@ -862,16 +862,11 @@ class PQKeyFactory(AbstractKeyFactory):
                 if private_key_bytes != private_key.private_numbers():  # type: ignore
                     raise InvalidKeyData("The private key bytes do not match the private key data, for type `seed`.")
 
-            elif key_type == KeySaveType.SEED_AND_RAW:
-                data = private_key.private_numbers() + private_key.private_bytes_raw()  # type: ignore
-                if private_key_bytes != data:
-                    raise InvalidKeyData(
-                        "The private key bytes do not match the private key data, for type `seed_and_raw`."
-                    )
-
-            elif key_type == KeySaveType.RAW:
-                if private_key_bytes != private_key.private_bytes_raw():  # type: ignore
-                    raise InvalidKeyData("The private key bytes do not match the private key data, for type `raw`.")
+            # The raw key starts with the seed (RFC 9909 Section 7), so `raw` and `seed_and_raw` are the same bytes.
+            elif private_key_bytes != private_key.private_bytes_raw():
+                raise InvalidKeyData(
+                    f"The private key bytes do not match the private key data, for type `{key_type.value}`."
+                )
 
         else:
             if key_type != KeySaveType.RAW:
