@@ -202,9 +202,9 @@ Power-user helpers live in topic submodules:
   also detects either shared hybrid component. `check_if_private_key_in_list` applies the strict test to the
   corresponding public keys and never exports a private value.
 - `private_key_to_private_numbers` returns **secret bytes**, whose format depends on the key. EC/DH use an
-  unsigned scalar, DSA a DER INTEGER, RSA DER PKCS#1, and EdDSA/XDH raw bytes. ML-DSA, ML-KEM, SLH-DSA, FrodoKEM
-  and X-Wing require a retained seed. Other PQ keys use their raw representation; other hybrids use their
-  serialized private value. Stateful signatures export serialized signing state, not a seed. Do not initialize
+  unsigned scalar, DSA a DER INTEGER, RSA DER PKCS#1, and EdDSA/XDH raw bytes. ML-DSA, ML-KEM, FrodoKEM
+  and X-Wing require a retained seed; SLH-DSA returns its seed, the first 3n octets of the private key. Other PQ
+  keys use their raw representation; other hybrids use their serialized private value. Stateful signatures export serialized signing state, not a seed. Do not initialize
   more than one live signer from that state. These bytes are not a generic key-generation input.
 - `verify_composite_signature_with_keys` verifies using separately supplied ML-DSA and traditional public keys,
   in either order. Both signatures must verify under the supplied `AlgorithmIdentifier`. Trust in the keys is

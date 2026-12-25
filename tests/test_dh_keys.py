@@ -561,13 +561,14 @@ class TestDHKeys(unittest.TestCase):
             "private constructor": lambda: DHPrivateKey(p, g, 5, q),
             "public load": lambda: DHPublicKey.load(_spki_der(p, g, q, y)),
             "private load": lambda: DHPrivateKey.load(pkcs8),
-            "encrypted private load": lambda: DHPrivateKey.load(
-                encrypt_private_key_pkcs8(pkcs8, PASSWORD, iterations=1), password=PASSWORD
-            ),
         }
         for name, attempt in attempts.items():
             with self.subTest(path=name), self.assertRaisesRegex(InvalidKeyData, "at most 8192"):
                 attempt()
+        # Every failed load of an encrypted key raises the same error.
+        encrypted = encrypt_private_key_pkcs8(pkcs8, PASSWORD, iterations=1)
+        with self.assertRaisesRegex(InvalidKeyData, "Cannot decrypt the private key"):
+            DHPrivateKey.load(encrypted, password=PASSWORD)
 
     def test_oversized_p_checked_before_other_values(self):
         """

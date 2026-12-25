@@ -63,12 +63,6 @@ class BaseKey(ABC):
     _name: str
     _other_name: Optional[str]
 
-    def __eq__(self, other: object) -> bool:
-        """Return True if ``other`` is a key of the exact same concrete type."""
-        if not isinstance(other, BaseKey):
-            return False
-        return type(self) is type(other)
-
     @property
     def name(self) -> str:
         """Return the canonical lowercase algorithm name."""
@@ -94,7 +88,7 @@ class WrapperPublicKey(BaseKey):
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` is the same key type with identical raw public bytes."""
-        if not super().__eq__(other):
+        if type(other) is not type(self):
             return False
         assert isinstance(other, WrapperPublicKey)
         return self._public_key_bytes == other._public_key_bytes
@@ -115,15 +109,19 @@ class WrapperPublicKey(BaseKey):
 
     def public_bytes(
         self,
-        encoding: Encoding = Encoding.Raw,
+        encoding: Optional[Encoding] = None,
         format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
     ) -> bytes:
         """Serialise the public key.
 
-        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``).
+        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``). Defaults to ``Raw`` for the ``Raw`` format
+            and ``DER`` otherwise.
         :param format: Output format (``Raw`` or ``SubjectPublicKeyInfo``).
         :raises ValueError: For unsupported encoding / format combinations.
         """
+        if encoding is None:
+            encoding = Encoding.Raw if format == PublicFormat.Raw else Encoding.DER
+
         if encoding == Encoding.Raw and format == PublicFormat.Raw:
             return self._export_public_key()
 
@@ -149,6 +147,13 @@ class WrapperPublicKey(BaseKey):
 
 class WrapperPrivateKey(BaseKey):
     """Abstract private key with ``cryptography``-style serialisation helpers."""
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same concrete type with an equal public key."""
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, WrapperPrivateKey)
+        return self.public_key() == other.public_key()
 
     @abstractmethod
     def public_key(self) -> WrapperPublicKey:
@@ -259,10 +264,13 @@ class PQPublicKey(WrapperPublicKey, ABC):
         self._initialize_key()
 
     def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same concrete type with identical raw bytes."""
+        """Return True if ``other`` is the same type and algorithm with identical raw bytes.
+
+        The bytes are not enough: for example, all SLH-DSA parameter sets of one security level share a key size.
+        """
         if type(other) is not type(self):
             return False
-        return self._public_key_bytes == other._public_key_bytes
+        return self.name == other.name and self._public_key_bytes == other._public_key_bytes
 
     @abstractmethod
     def _initialize_key(self) -> None:
@@ -334,6 +342,17 @@ class PQPrivateKey(WrapperPrivateKey, ABC):
         self._public_key_bytes = public_key  # type: ignore[assignment]
         self._seed = seed
         self._initialize_key()
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same type and algorithm with identical expanded private bytes.
+
+        The public key is not enough: it leaves out, for example, the implicit rejection secret of ML-KEM
+        and the state of a stateful key, so a key that has signed differs from its older copy.
+        """
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, PQPrivateKey)
+        return self.name == other.name and self.private_bytes_raw() == other.private_bytes_raw()
 
     @property
     def name(self) -> str:
@@ -502,6 +521,20 @@ class HybridPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivCo
         """
         self._pq_key = pq_key
         self._trad_key = trad_key
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same concrete type and hybrid name with equal halves.
+
+        The traditional halves are compared by their public keys, as ``cryptography`` private keys have no ``__eq__``.
+        """
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, HybridPrivateKey)
+        return (
+            self.name == other.name
+            and self._pq_key == other.pq_key
+            and self._trad_key.public_key() == other.trad_key.public_key()
+        )
 
     @property
     def pq_key(self) -> PQT:
@@ -680,12 +713,13 @@ class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTr
 
     def public_bytes(
         self,
-        encoding: Encoding = Encoding.Raw,
+        encoding: Optional[Encoding] = None,
         format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
     ) -> bytes:
         """Serialise the composite public key.
 
-        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``).
+        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``). Defaults to ``Raw`` for the ``Raw`` format
+            and ``DER`` otherwise.
         :param format: Output format. ``DER`` + ``Raw`` returns the bare
             concatenated halves; otherwise falls back to the SPKI helpers.
         """
@@ -770,11 +804,6 @@ class AbstractHybridRawPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKE
     def public_bytes_raw(self) -> bytes:
         """Return the public key as raw bytes."""
 
-    @classmethod
-    @abstractmethod
-    def from_public_bytes(cls, data: bytes) -> "AbstractHybridRawPublicKey":
-        """Create a public key from raw bytes."""
-
     def _get_subject_public_key(self) -> bytes:
         return self.public_bytes_raw()
 
@@ -801,11 +830,6 @@ class AbstractHybridRawPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: Hybri
 
     def _export_private_key(self) -> bytes:
         return self.private_bytes_raw()
-
-    @classmethod
-    @abstractmethod
-    def from_private_bytes(cls, data: bytes) -> "AbstractHybridRawPrivateKey":
-        """Create a private key from raw bytes."""
 
 
 __all__ = [

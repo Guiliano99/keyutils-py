@@ -17,7 +17,7 @@ from keyutils_py.factories.hybrid_factory import HybridKeyFactory
 from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
 from keyutils_py.keys.xwing import XWingPrivateKey
-from keyutils_py.keyutils import generate_key
+from keyutils_py.keyutils import generate_key, load_public_key_from_spki, prepare_spki
 from keyutils_py.oids import CHEMPAT_NAME_2_OID
 from keyutils_py.utils import OQS_AVAILABLE
 
@@ -235,6 +235,19 @@ class TestChempatWireOrder(unittest.TestCase):
         for label, data in (("empty", b""), ("20 octets", raw[:20]), ("pk_T only", raw[:65]), ("extra octet", raw + b"\x00")):
             with self.subTest(label), self.assertRaises(InvalidKeyData):
                 ChempatPublicKey.from_public_bytes(data, name)
+
+    def test_loaded_public_key_is_equal_for_every_kem_family(self):
+        """
+        GIVEN a Chempat public key of each PQ KEM family.
+        WHEN loading it from its SubjectPublicKeyInfo,
+        THEN should it have the class of the original and be equal to it.
+        """
+        oqs_names = ("chempat-mceliece-348864-x25519", "chempat-sntrup761-x25519", "chempat-frodokem-976-aes-x25519")
+        for name in self.NAMES[1:] + (oqs_names if OQS_AVAILABLE else ()):
+            with self.subTest(name):
+                public_key = generate_key(name).public_key()
+                self.assertIsNot(type(public_key), ChempatPublicKey)
+                self.assertEqual(load_public_key_from_spki(prepare_spki(public_key)), public_key)
 
     def test_shared_secret_follows_the_draft_combiner(self):
         """
