@@ -477,7 +477,7 @@ ALL_COMPOSITE_SIG_COMBINATIONS = [
     {"pq_name": "ml-dsa-87", "trad_name": "ed448", "curve": None},
     {"pq_name": "ml-dsa-87", "trad_name": "rsa", "length": "3072"},
     {"pq_name": "ml-dsa-87", "trad_name": "rsa", "length": "4096"},
-    {"pq_name": "ml-dsa-87", "trad_name": "ecdsa", "curve": "secp512r1"},
+    {"pq_name": "ml-dsa-87", "trad_name": "ecdsa", "curve": "secp521r1"},
 ]
 
 # Update aggregated KEM map with hybrid entries
@@ -700,6 +700,14 @@ def get_curve_instance(curve_name: str) -> ec.EllipticCurve:
     if curve_name not in CURVE_NAMES_TO_INSTANCES:
         raise ValueError(f"The Curve: {curve_name} is not Supported!")
     return CURVE_NAMES_TO_INSTANCES[curve_name]
+
+
+def get_curve_name_by_oid(oid: univ.ObjectIdentifier) -> str:
+    """Return the name of the curve with the ``namedCurve`` *oid*, as :func:`get_curve_instance` takes it."""
+    for name, curve_oid in CURVE_NAME_2_OID.items():
+        if curve_oid == oid:
+            return name
+    raise ValueError(f"Unsupported EC curve OID: {oid}")
 
 
 def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:

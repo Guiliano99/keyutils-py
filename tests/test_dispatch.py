@@ -28,7 +28,7 @@ from keyutils_py.utils import OQS_AVAILABLE
 from keyutils_py.exceptions import BadAlg, BadSigAlgIDParams, InvalidKeyCombination
 from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.trad_kem_keys import RSADecapKey, RSAEncapKey
-from keyutils_py.oids import PQ_STATEFUL_HASH_SIG_NAME_2_OID
+from keyutils_py.oids import CURVE_NAME_2_OID, PQ_STATEFUL_HASH_SIG_NAME_2_OID
 
 
 def _alg_id(oid, parameters=None) -> rfc9480.AlgorithmIdentifier:
@@ -222,6 +222,19 @@ class TestGenerateKeyBasedOnAlgId(unittest.TestCase):
         out = generate_key_based_on_alg_id(alg_id)
         self.assertIsInstance(out, ec.EllipticCurvePrivateKey)
         self.assertEqual(out.curve.name, "secp256r1")
+
+    def test_every_curve_of_the_package_can_be_generated(self):
+        """GIVEN the EC AlgorithmIdentifier of each curve that the package knows by name.
+
+        WHEN a key is generated for it.
+        THEN the key is on that curve.
+        """
+        for name, oid in CURVE_NAME_2_OID.items():
+            with self.subTest(curve=name):
+                params = rfc5480.ECParameters()
+                params["namedCurve"] = oid
+                key = generate_key_based_on_alg_id(_alg_id(rfc5480.id_ecPublicKey, params))
+                self.assertEqual(key.curve.name.lower(), name.lower())
 
     def test_rsa(self):
         """GIVEN an rsa-sha256 alg_id / WHEN generating / THEN an RSA key."""

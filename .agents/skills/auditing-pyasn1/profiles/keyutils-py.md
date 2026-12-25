@@ -55,11 +55,9 @@ says how to set up. The script `scripts/check_pyasn1_facts.py` needs only pyasn1
     key, and `save_private_key_to_one_asym_key` decodes the `private_bytes` of the key.
   - Some decode the `parameters` of an AlgorithmIdentifier (`keyutils.py`, `compute.py`, and the PBES2 parameters in
     `keys/key_pyasn1_utils.py`).
-- Rule 9: `keyutils_py/data_objects.py` defines ASN.1 classes (`Both*` and `*PrivateKeyASN1`) for the private keys of
-  ML-DSA and ML-KEM. pyasn1-alt-modules 0.4.10 has `rfc9881.ML_DSA_{44,65,87}_PrivateKey` and
-  `rfc9935.ML_KEM_{512,768,1024}_PrivateKey`; for random values in the `seed`, `expandedKey` and `both` forms, the six
-  `*PrivateKeyASN1` classes encode the same bytes as these. Many of the `univ.ObjectIdentifier("...")` literals in
-  `oids.py` and `keyutils.py` equal a constant of pyasn1-alt-modules with the same meaning: `id_sha1` (in `oids.py` and
+- Rule 9: the private keys of ML-DSA and ML-KEM use `rfc9881.ML_DSA_{44,65,87}_PrivateKey` and
+  `rfc9935.ML_KEM_{512,768,1024}_PrivateKey` of pyasn1-alt-modules (`factories/pq_factory.py`). Many of the
+  `univ.ObjectIdentifier("...")` literals in `oids.py` and `keyutils.py` equal a constant of pyasn1-alt-modules with the same meaning: `id_sha1` (in `oids.py` and
   in `keyutils.py`), `id_sha224`, `id_sha256`, `id_sha384`, `id_sha512`, `id_shake128`, `id_shake256`,
   `rsaEncryption`, `id_dsa`, `id_alg_xmss_hashsig` and `id_alg_xmssmt_hashsig`. The Falcon OIDs and
   `1.3.6.1.5.5.7.6` have no constant. The literal `id_rsa_kem_spki` in `oids.py` (under the comment "RSA-KEM SPKI

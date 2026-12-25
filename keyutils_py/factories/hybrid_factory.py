@@ -192,7 +192,7 @@ class HybridKeyFactory(AbstractKeyFactory):
                 continue
             if length and entry.get("length") != length:
                 continue
-            if curve and entry.get("curve", "").lower() != curve:
+            if curve and (entry.get("curve") or "").lower() != curve:
                 continue
             return entry
 
@@ -510,14 +510,12 @@ class HybridKeyFactory(AbstractKeyFactory):
             return private_key.private_bytes_raw()
 
         if isinstance(private_key, (CompositeKEMPrivateKey, CompositeSigPrivateKey)):
-            if key_type == KeySaveType.SEED and hasattr(private_key.pq_key, "private_numbers"):
-                pq_key_bytes = private_key.pq_key.private_numbers()  # type: ignore[union-attr]
-            elif key_type == KeySaveType.SEED_AND_RAW and hasattr(private_key.pq_key, "private_numbers"):
-                pq_key_bytes = private_key.pq_key.private_numbers() + private_key.private_bytes_raw()  # type: ignore[union-attr]
-            else:
-                pq_key_bytes = private_key.pq_key.private_bytes_raw()
-            trad_key_bytes = private_key._export_trad_private_key()  # pylint: disable=protected-access
-            return pq_key_bytes + trad_key_bytes
+            # RFC 10073 and draft-ietf-lamps-pq-composite-kem define only the seed of the post-quantum half, and the
+            # loader splits it off by its fixed size.
+            if key_type != KeySaveType.SEED:
+                raise ValueError(f"{type(private_key).__name__} supports only 'seed', not {key_type.value!r}.")
+            pq_key_bytes = private_key.pq_key.private_numbers()  # type: ignore[attr-defined]
+            return pq_key_bytes + private_key._export_trad_private_key()  # pylint: disable=protected-access
 
         if isinstance(private_key, XWingPrivateKey):
             if key_type == KeySaveType.SEED:
