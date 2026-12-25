@@ -246,6 +246,10 @@ _HASH_NAME_2_OID = {
     "sha512": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.3"),
     "shake128": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.11"),
     "shake256": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.12"),
+    "sha3_224": rfc9688.id_sha3_224,
+    "sha3_256": rfc9688.id_sha3_256,
+    "sha3_384": rfc9688.id_sha3_384,
+    "sha3_512": rfc9688.id_sha3_512,
 }
 
 _HASH_OID_2_NAME = {oid: name for name, oid in _HASH_NAME_2_OID.items()}
@@ -260,22 +264,12 @@ def sha_alg_name_to_oid(name: str) -> univ.ObjectIdentifier:
 
 
 def compute_hash(alg_name: str, data: bytes) -> bytes:
-    """Compute a digest using ``cryptography`` primitives. Mirrors source helper."""
-    name = alg_name.lower()
-    if name == "sha224":
-        digest = hashes.Hash(hashes.SHA224())
-    elif name == "sha256":
-        digest = hashes.Hash(hashes.SHA256())
-    elif name == "sha384":
-        digest = hashes.Hash(hashes.SHA384())
-    elif name == "sha512":
-        digest = hashes.Hash(hashes.SHA512())
-    elif name == "shake128":
-        digest = hashes.Hash(hashes.SHAKE128(32))
-    elif name == "shake256":
-        digest = hashes.Hash(hashes.SHAKE256(64))
-    else:
-        raise ValueError(f"Unsupported hash algorithm: {alg_name}")
+    """Return the digest of ``data`` for a name that :func:`sha_alg_name_to_oid` knows.
+
+    SHAKE128 gives 32 octets and SHAKE256 64.
+    """
+    sha_alg_name_to_oid(alg_name)  # hash_name_to_instance alone also takes e.g. "rsa-sha256"
+    digest = hashes.Hash(hash_name_to_instance(alg_name.lower()))
     digest.update(data)
     return digest.finalize()
 
