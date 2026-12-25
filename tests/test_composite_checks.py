@@ -6,7 +6,7 @@ import unittest
 
 import keyutils_py as keys
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from keyutils_py import (
     generate_key,
@@ -61,6 +61,30 @@ class TestGenerateCompositeKey(unittest.TestCase):
         ):
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyCombination):
                 generate_key(alg)
+
+    def test_every_ecdsa_combination_is_generated_from_its_parts(self):
+        """GIVEN the ML-DSA name and the curve of every composite signature algorithm with ECDSA.
+        WHEN a key is generated from these parts.
+        THEN it has the name of that algorithm.
+        """
+        ecdsa_names = [name for name in COMPOSITE_SIG_NAME_TO_OID if "-ecdsa-" in name]
+        self.assertIn("composite-sig-ml-dsa-87-ecdsa-secp521r1", ecdsa_names)
+        for name in ecdsa_names:
+            with self.subTest(name=name):
+                pq_name, curve = name.removeprefix("composite-sig-").split("-ecdsa-")
+                key = generate_key("composite-sig", pq_name=pq_name, trad_name="ecdsa", curve=curve)
+                self.assertEqual(key.name, name)
+
+    def test_p521_key_gets_an_ml_dsa_87_key(self):
+        """GIVEN an existing ECDSA key on secp521r1.
+        WHEN a composite signature key is generated for it.
+        THEN it is combined with ML-DSA-87, and its signature verifies.
+        """
+        trad_key = ec.generate_private_key(ec.SECP521R1())
+        key = generate_key("composite-sig", trad_key=trad_key)
+        self.assertEqual(key.name, "composite-sig-ml-dsa-87-ecdsa-secp521r1")
+        self.assertIs(key.trad_key, trad_key)
+        key.public_key().verify(data=b"message", signature=key.sign(b"message"))
 
 
 class TestCompositeKeyWithUnregisteredRsaSize(unittest.TestCase):

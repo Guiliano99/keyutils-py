@@ -177,6 +177,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
+  `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
   draft-ietf-lamps-pq-composite-kem-24 Section 4 require: `RSAPublicKey`, `RSAPrivateKey` or `ECPrivateKey`. A PKCS #8
   private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
