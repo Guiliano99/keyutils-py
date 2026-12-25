@@ -128,7 +128,7 @@ SPDX-License-Identifier: Apache-2.0 -->
   its Rust binding `cryptography.hazmat.bindings._rust.openssl.dh`.
 
 - FrodoKEM algorithm identifiers now follow
-  [draft-ietf-lamps-frodokem-certificates-00](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-00.txt)
+  [draft-ietf-lamps-frodokem-certificates-01](https://www.ietf.org/archive/id/draft-ietf-lamps-frodokem-certificates-01.txt)
   (ISO/IEC 18033-2 KEM arc `1.0.18033.2.2.7`) instead of the former ad-hoc
   test-suite arc. The old FrodoKEM OIDs are no longer recognised.
 
@@ -281,9 +281,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 - `estimate_key_security_strength` for DH keys: the function is for the keys that X.509 certificates carry, so a DH
   key raises `NotImplementedError`.
-- The eFrodoKEM-976/1344 variants: the draft assigns them OIDs (`.3`, `.4`,
-  `.7`, `.8`), but they are not relevant for certificates and neither `liboqs`
-  nor the bundled implementation provides them.
+- The eFrodoKEM-976/1344 variants: draft-ietf-lamps-frodokem-certificates-01
+  removed their OIDs (`.3`, `.4`, `.7`, `.8`), because a certificate cannot
+  enforce their limit of 256 ciphertexts per public key. `liboqs`
+  provides them, `keyutils_py` does not use them.
 
 # 0.0.1
 
