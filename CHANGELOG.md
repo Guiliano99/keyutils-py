@@ -169,6 +169,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   liboqs, `decaps` then returned a wrong shared secret.
 - `==` of post-quantum, hybrid and traditional KEM private keys compares the keys. It compared only the class, so two
   different keys of the same class were equal. A stateful key that has signed is not equal to an older copy of itself.
+- `==` of post-quantum public keys compares the algorithm too. The same bytes loaded for two SLH-DSA, FrodoKEM or Falcon
+  parameter sets of the same size were equal.
 - A failed load of an encrypted private key now always raises the same error. A wrong password, a damaged file and an
   unsupported key type all raise `InvalidKeyData` with one message, in `load_private_key_from_file`,
   `DSAPrivateKey.load` and `DHPrivateKey.load`. Before, `load_private_key_from_file` raised `ValueError`, `InvalidKeyData`, `NotImplementedError` or
