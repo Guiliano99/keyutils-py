@@ -171,9 +171,8 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
 
 No change: `sign_data`, `verify_signature`, `get_key_name`, `validate_sig_alg_id`,
 `estimate_key_security_strength` (when `nist_level` exists). `sign_with_alg_id` and
-`verify_signature_with_alg_id` do not check a PQ OID against the key (an ML-DSA key signs under
-an ECDSA OID): omit the foreign-OID test, note the gap under `Not supported`, and fix it once
-for all PQ and stateful keys, in a PR of its own.
+`verify_signature_with_alg_id` compare the OID with `key.get_oid()`. Proof: a foreign OID raises
+`BadSigAlgID` in both (model: `tests/test_key_oid_binding.py`).
 
 ### 3c. KEM key (post-quantum, traditional key agreement as KEM, hybrid)
 
@@ -240,7 +239,7 @@ for all PQ and stateful keys, in a PR of its own.
 7. A liboqs-backed family MUST raise `MissingOQSDependencyError` without liboqs.
 
 No change: `sign_data`, `verify_signature`, `get_key_name`. Different: one OID per family,
-mutable state, no hash; the alg-id functions do not check the OID against the key (3b).
+mutable state, no hash. The alg-id functions check the OID as for a PQ key (3b).
 
 ### 3e. New backend or library for an existing algorithm
 
@@ -295,7 +294,7 @@ new family changes two tests that pin the family listings: `test_pq_keys` and `t
 | `get_key_name` (P) | equal name for both halves | `test_dispatch` |
 | `estimate_key_security_strength` (P) | value for both halves | `test_security_utils` |
 | `sign_data`, `verify_signature` (P) | round trip; tampered: error | `test_ml_dsa_sign_verify` |
-| `*_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises (trad) | `test_trad_keys` |
+| `*_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
 | `prepare_sig_alg_id` (K) | OID per hash; passes `validate_sig_alg_id` | `test_ecdsa_eddsa_sign` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |
@@ -446,11 +445,9 @@ their `keys/` module (`AGENTS.md`, Rule 2).
 
 ## 7. The traps
 
-- The alg-id functions check the OID only for a key class with its own branch. Any other class
-  falls through to `key.sign` and `public_key.verify`, so a foreign OID passes. PQ and stateful
-  keys do that today (composite-sig keys have their own branch): fix it once for all of them, in a
-  PR of its own (3b). A new traditional class has the same hole until it gets its branch (3a item
-  8). Detect, for a traditional class:
+- The alg-id functions treat a key class without its own branch as a PQ or stateful key and call
+  `key.get_oid()`. A new traditional class has no such method, so it fails with `AttributeError`
+  until it gets its branch (3a item 8). Detect:
   `sign_with_alg_id(new_key, prepare_alg_id(<other family OID>), data)` MUST raise `BadSigAlgID`.
 - `get_pq_alg_name` (called by the hybrid paths only) matches by substring over
   `PQ_NAME_2_OID`: a new name containing an old one (`ml-dsa-44-sha512`) can resolve to the old
@@ -459,8 +456,8 @@ their `keys/` module (`AGENTS.md`, Rule 2).
 - `nist_level` of the PQ base classes reads liboqs data, and the suite always has liboqs.
   Detect: patch `oqs` to `None` in `keyutils_py.keys.abstract_pq` and in your key module, THEN
   generate or load the key and call `estimate_key_security_strength`; a key object made before
-  the patch keeps its liboqs handle. ML-DSA and SLH-DSA keys fail this today, so do not copy
-  them here: define `nist_level` yourself (3b).
+  the patch keeps its liboqs handle. Define `nist_level` yourself, as the ML-DSA and SLH-DSA classes
+  do (3b).
 - A liboqs-only name missing from the gate fails late. Detect: in `setUp` set
   `keyutils_py.utils.OQS_AVAILABLE = False`, restore it in `tearDown`, call `generate_key`.
 
