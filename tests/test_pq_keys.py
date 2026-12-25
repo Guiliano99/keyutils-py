@@ -356,5 +356,34 @@ class TestSeedAndExpandedKeyMismatch(unittest.TestCase):
                     type(key).from_private_bytes(seed + bad, name)
 
 
+class TestMLKEMExpandedKeyHashCheck(unittest.TestCase):
+    """An ML-KEM expandedKey is refused if H(ek) is not the hash of its encapsulation key.
+
+    FIPS 203, Section 7.3, and RFC 9935, Section 8: "before use, a "hash check" MUST be performed".
+    """
+
+    def test_wrong_hash_is_refused(self):
+        """
+        GIVEN the expanded private key of every ML-KEM parameter set, stored without the seed.
+        WHEN loading it from a OneAsymmetricKey and as raw bytes, with an octet of ek or of H(ek) changed,
+        THEN should it be refused, and the unchanged key be loaded.
+        """
+        for name in ("ml-kem-512", "ml-kem-768", "ml-kem-1024"):
+            key = generate_key(name)
+            raw = key.private_bytes_raw()
+            der = der_encode(prepare_one_asymmetric_key(key, version="v1", key_save_type=KeySaveType.RAW))
+            self.assertEqual(der.count(raw), 1)
+            self.assertEqual(load_private_key_from_one_asym_key(der).private_bytes_raw(), raw)
+            self.assertEqual(type(key).from_private_bytes(raw, name).private_bytes_raw(), raw)
+            # The expanded key ends with ek || H(ek) || z, where H(ek) and z are 32 octets each.
+            for label, index in (("last octet of ek", -65), ("first octet of H(ek)", -64), ("last of H(ek)", -33)):
+                bad = bytearray(raw)
+                bad[index] ^= 1
+                with self.subTest(f"{name}, OneAsymmetricKey, {label}"), self.assertRaises(InvalidKeyData):
+                    load_private_key_from_one_asym_key(der.replace(raw, bytes(bad)))
+                with self.subTest(f"{name}, raw bytes, {label}"), self.assertRaises(InvalidKeyData):
+                    type(key).from_private_bytes(bytes(bad), name)
+
+
 if __name__ == "__main__":
     unittest.main()
