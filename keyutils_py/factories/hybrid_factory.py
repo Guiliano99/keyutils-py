@@ -32,7 +32,6 @@ from keyutils_py.exceptions import (
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
 from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.factories.trad_factory import TradKeyFactory
-from keyutils_py.keys.abstract_pq import PQKEMPublicKey
 from keyutils_py.keys.abstract_wrapper_keys import HybridPrivateKey, HybridPublicKey, PQPrivateKey, TradKEMPrivateKey
 from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
 from keyutils_py.keys.composite_kem import CompositeKEMPrivateKey, CompositeKEMPublicKey
@@ -60,6 +59,7 @@ from keyutils_py.types import (
     Ed448PublicKey,
     Ed25519PrivateKey,
     Ed25519PublicKey,
+    PQKEMPublicKey,
     Strint,
     X448PrivateKey,
     X448PublicKey,
