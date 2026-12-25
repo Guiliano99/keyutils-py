@@ -27,11 +27,11 @@ from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import TradKEMPrivateKey, TradKEMPublicKey
 from keyutils_py.keys.kem_mechanism import DHKEMRFC9180, ECDHKEM, RSAKem, RSAOaepKem
 from keyutils_py.oids import get_curve_instance, id_rsa_kem_spki
-from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
+from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey, RSAPublicKey
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
 
-class RSAEncapKey(TradKEMPublicKey[rsa.RSAPublicKey]):
+class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
     """Wrapper class to support encaps method using RSA-OAEP or RSA-KEM."""
 
     def __init__(self, public_key: Union[rsa.RSAPublicKey, "RSAEncapKey"]):
