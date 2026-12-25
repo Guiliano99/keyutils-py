@@ -374,11 +374,14 @@ class PQKeyFactory(AbstractKeyFactory):
         :return: The public key instance.
         """
         pq_name = PQKeyFactory.get_pq_alg_name(name)
-        pq_key = PQKeyFactory.generate_pq_key(pq_name)
-        key_size = pq_key.public_key().key_size
+        public_cls = PQKeyFactory.get_class_by_prefix(pq_name, PQKeyFactory._prefixes_2_pub_class)
+        if pq_name.startswith(("frodokem", "mceliece")):
+            # Slow to generate, and these classes know their key size whatever the data is.
+            key_size = public_cls(pq_name, data).key_size
+        else:
+            key_size = PQKeyFactory.generate_pq_key(pq_name).public_key().key_size
 
-        pq_data = data[:key_size]
-        key = pq_key.public_key().from_public_bytes(data=pq_data, name=pq_key.name)
+        key = public_cls.from_public_bytes(data=data[:key_size], name=pq_name)
 
         if not allow_rest and len(data) != key_size:
             raise InvalidKeyData(f"Invalid key data length, for the provided {pq_name} key.")
