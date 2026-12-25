@@ -447,9 +447,10 @@ Definition of done:
 
 2. Every `[H]` row of section 2 for your family has the new class or name, and every function
    of section 4 whose scope covers your family has a test for the new key.
-3. No test calls a factory, an underscore helper or a `keyutils_py.keys` class. The import of a PQ,
-   hybrid or traditional KEM class is the only match allowed, for `isinstance` or to wrap a bare
-   private key in `DHKEMPrivateKey` for `compute_decaps`:
+3. No test calls a factory, an underscore helper or a `keyutils_py.keys` class. The only
+   matches allowed are the `oqs` patch of section 7 and the import of a PQ, stateful, hybrid or
+   traditional KEM class, for `isinstance` or to wrap a bare private key in `DHKEMPrivateKey` for
+   `compute_decaps`:
    `grep -nE "Factory|factories|keyutils_py\.keys|import .*\b_[a-z]|^ +_[a-z_]+,$" <test file>`.
 4. Round trip and negative cases (section 5) pass; `python -m unittest discover -s tests`
    passes (needs the `pq` extra: `tests/conftest.py` raises `ImportError` without liboqs).
