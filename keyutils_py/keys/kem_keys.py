@@ -301,6 +301,7 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         :param ct: The ciphertext to decapsulate the shared secret from.
         :return: The shared secret.
+        :raises ValueError: If the ciphertext length is invalid.
         """
         if self._native_key is not None:
             return self._native_key.decapsulate(ct)
@@ -308,10 +309,12 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         if oqs is not None:
             return super().decaps(ct)
 
-        try:
-            return self.ml_class.decaps_internal(dk=self.private_bytes_raw(), c=ct)
-        except IndexError as e:
-            raise ValueError("Invalid ciphertext.") from e
+        # Ciphertext type check of FIPS 203, Section 7.3, which `decaps_internal` leaves to its caller.
+        if len(ct) != self.ct_length:
+            raise ValueError(
+                f"Invalid ciphertext length for {self.name}. Expected {self.ct_length} bytes, got {len(ct)} bytes."
+            )
+        return self.ml_class.decaps_internal(dk=self.private_bytes_raw(), c=ct)
 
     @property
     def ct_length(self) -> int:
@@ -570,10 +573,8 @@ class FrodoKEMPublicKey(PQKEMPublicKey):
 
     @classmethod
     def from_public_bytes(cls, data: bytes, name: str) -> "FrodoKEMPublicKey":
-        """Load an ML-KEM public key from raw bytes."""
-        if oqs is not None:
-            return super().from_public_bytes(data, name)  # type: ignore
-        return cls(alg_name=name, public_key=data)
+        """Load a FrodoKEM public key from raw bytes."""
+        return super().from_public_bytes(data, name)  # type: ignore
 
     @property
     def key_size(self) -> int:
@@ -715,9 +716,11 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         if cls._seed_size(name) == len(data):
             # If the data is a seed, create a key from it
             return cls.from_seed(alg_name=name, seed=data)
-        if oqs is not None:
-            return super().from_private_bytes(data, name)  # type: ignore
-        return cls(alg_name=name, private_bytes=data)  # type: ignore
+
+        key_size = cls.expanded_key_size(name)
+        if len(data) != key_size:
+            raise InvalidKeyData(f"Invalid key size expected {key_size}, but got: {len(data)}")
+        return cls(alg_name=name, private_bytes=data)
 
     @staticmethod
     def _seed_size(name: str) -> int:

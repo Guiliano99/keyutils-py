@@ -31,6 +31,12 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa as crypto_mldsa
 from cryptography.hazmat.primitives.asymmetric import mlkem as crypto_mlkem
 
+from keyutils_py import (
+    compute_decaps,
+    generate_key,
+    load_private_key_from_one_asym_key,
+    prepare_one_asymmetric_key,
+)
 from keyutils_py.enums import KeySaveType
 from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.keys._crypto_backend import is_cryptography_native_alg
@@ -336,6 +342,21 @@ class TestNoOqsFallback(unittest.TestCase):
         self.assertIsNone(key._native_key)
         ss, ct = key.public_key().encaps()
         self.assertEqual(ss, key.decaps(ct))
+
+    def test_ml_kem_ciphertext_of_the_wrong_length_is_refused(self):
+        """GIVEN ML-KEM keys, generated and loaded from the expanded form, which only FIPS-203 handles without liboqs.
+        WHEN an empty, a too short or a too long ciphertext is decapsulated.
+        THEN ValueError, as FIPS 203 Section 7.3 requires.
+        """
+        for name in ("ml-kem-512", "ml-kem-768", "ml-kem-1024"):
+            generated = generate_key(name)
+            expanded = load_private_key_from_one_asym_key(prepare_one_asymmetric_key(generated, key_save_type="raw"))
+            ss, ct = generated.public_key().encaps()
+            for form, key in (("generated", generated), ("expanded", expanded)):
+                self.assertEqual(compute_decaps(key, ct), ss)
+                for changed in (b"", ct[:-1], ct + b"\x00"):
+                    with self.subTest(alg=name, form=form, length=len(changed)), self.assertRaises(ValueError):
+                        compute_decaps(key, changed)
 
     def test_prehashed_ml_dsa_falls_back_to_fips_when_oqs_absent(self):
         """Pre-hash skips both cryptography (no API) and liboqs (patched out)."""
