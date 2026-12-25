@@ -181,6 +181,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `to_spki()` of a composite KEM public key works; it raised a `TypeError`.
 - `==` of post-quantum public keys compares the algorithm too. The same bytes loaded for two SLH-DSA, FrodoKEM or Falcon
   parameter sets of the same size were equal.
+- An HSS private key that states another number of levels than its data has is refused with `InvalidKeyData` at once.
+  The loader generated a new key for each missing level first, so a malformed key could block it.
 - A failed load of an encrypted private key now always raises the same error. A wrong password, a damaged file and an
   unsupported key type all raise `InvalidKeyData` with one message, in `load_private_key_from_file`,
   `DSAPrivateKey.load` and `DHPrivateKey.load`. Before, `load_private_key_from_file` raised `ValueError`, `InvalidKeyData`, `NotImplementedError` or

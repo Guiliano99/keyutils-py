@@ -902,6 +902,28 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
         )
 
 
+def _parse_hss_private_key(data: bytes) -> pyhsslms.HssPrivateKey:
+    """Parse a serialized HSS private key.
+
+    ``pyhsslms`` generates a new key for each level that ``data`` does not have, so the levels are counted first.
+    A key with more than the 8 levels of RFC 8554 Section 6 is accepted, for negative tests.
+
+    :raises InvalidKeyData: If ``data`` is malformed or does not have the number of levels that it states.
+    """
+    levels = int.from_bytes(data[:4], "big")
+    # After the 8-octet header: the root key, then a signature and a key per further level, each with its length.
+    position, fields = 8, 0
+    while position < len(data):
+        position += 4 + int.from_bytes(data[position : position + 4], "big")
+        fields += 1
+    if fields != 2 * levels - 1:
+        raise InvalidKeyData(f"The HSS private key states {levels} levels, but does not have exactly that many keys.")
+    try:
+        return pyhsslms.HssPrivateKey.deserialize(data)
+    except ValueError as exc:
+        raise InvalidKeyData("Failed to parse HSS private key bytes.") from exc
+
+
 class HSSPublicKey(PQHashStatefulSigPublicKey):
     """Representation of an HSS public key."""
 
@@ -1144,10 +1166,7 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
         target_levels = self._requested_levels or 1
 
         if self._private_key_bytes is not None:
-            try:
-                self._hss = pyhsslms.HssPrivateKey.deserialize(self._private_key_bytes)
-            except ValueError as exc:  # pragma: no cover - library validation
-                raise InvalidKeyData("Failed to parse HSS private key bytes.") from exc
+            self._hss = _parse_hss_private_key(self._private_key_bytes)
             # pyhsslms does not check that its length-prefixed fields are complete,
             # so a truncated key would parse into a different key.
             if self._hss.serialize() != self._private_key_bytes:
@@ -1200,10 +1219,7 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
 
         :raises InvalidKeyData: If the bytes are not a valid HSS private key.
         """
-        try:
-            hss = pyhsslms.HssPrivateKey.deserialize(data)
-        except ValueError as e:
-            raise InvalidKeyData("Failed to parse HSS private key bytes.") from e
+        hss = _parse_hss_private_key(data)
         name = build_hss_name_from_codes(hss.prv[0].lms_type, hss.prv[0].lmots_type)
         return cls(name, private_bytes=data, levels=hss.levels)
 

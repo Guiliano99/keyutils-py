@@ -127,6 +127,19 @@ class TestPrivateBytesRoundTrip(unittest.TestCase):
 
 
 class TestLoadPrivateKeyFromOneAsymKey(unittest.TestCase):
+    def test_hss_key_with_a_wrong_level_count_raises_invalid_key_data(self):
+        """GIVEN the data of an HSS private key with one level that states another number of levels.
+        WHEN it is loaded.
+        THEN InvalidKeyData is raised for the number itself: pyhsslms generates a new key for each level that the
+        data does not have, so a large number would make the loader run for years.
+        """
+        structure, _ = try_decode_pyasn1(_saved_der(generate_key(ALGORITHMS[2])), rfc5958.OneAsymmetricKey())
+        content = structure["privateKey"].asOctets()
+        for levels in (0, 2, 9):
+            malformed = _without_public_key(structure, levels.to_bytes(4, "big") + content[4:])
+            with self.subTest(levels=levels), self.assertRaisesRegex(InvalidKeyData, f"states {levels} levels"):
+                load_private_key_from_one_asym_key(malformed)
+
     def test_bytes_and_structure_round_trip(self):
         """GIVEN post-quantum, stateful-hash and hybrid private keys.
         WHEN each is loaded from DER bytes and from a decoded OneAsymmetricKey.
