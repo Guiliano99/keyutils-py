@@ -157,41 +157,13 @@ def is_stateful_hash_algorithm(algorithm: str) -> bool:
 
 def is_pq_sig_algorithm(algorithm: str) -> bool:
     """Return True for ML-DSA / SLH-DSA / Falcon names (with and without pre-hash)."""
-    from keyutils_py.oids import (  # local import: avoids load-order issues at package init
-        FALCON_NAME_2_OID,
-        ML_DSA_NAME_2_OID,
-        SLH_DSA_NAME_2_OID,
-    )
-
-    name = algorithm.lower()
-    return (
-        name in ML_DSA_NAME_2_OID
-        or name in SLH_DSA_NAME_2_OID
-        or name in FALCON_NAME_2_OID
-        or name.startswith("ml-dsa-")
-        or name.startswith("slh-dsa-")
-        or name.startswith("falcon-")
-    )
+    return algorithm.lower().startswith(("ml-dsa-", "slh-dsa-", "falcon-"))
 
 
 def is_pq_kem_algorithm(algorithm: str) -> bool:
     """Return True for ML-KEM / McEliece / FrodoKEM / SNTRUP761."""
-    from keyutils_py.oids import (
-        FRODOKEM_NAME_2_OID,
-        MCELIECE_NAME_2_OID,
-        ML_KEM_NAME_2_OID,
-    )
-
     name = algorithm.lower()
-    return (
-        name in ML_KEM_NAME_2_OID
-        or name in MCELIECE_NAME_2_OID
-        or name in FRODOKEM_NAME_2_OID
-        or name == "sntrup761"
-        or name.startswith("ml-kem-")
-        or name.startswith("mceliece-")
-        or name.startswith("frodokem-")
-    )
+    return name == "sntrup761" or name.startswith(("ml-kem-", "mceliece-", "frodokem-"))
 
 
 def is_supported_pq_algorithm(algorithm: str) -> bool:

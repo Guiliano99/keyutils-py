@@ -881,29 +881,6 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 
         return s_key
 
-    @classmethod
-    def _verify_loaded_key(cls, alg_name: str, data: bytes, public_key: Optional[bytes] = None) -> "SLHDSAPrivateKey":
-        """Verify the loaded key."""
-        obj = cls(alg_name=alg_name)
-        _n = obj._slh_class.n
-
-        if len(data) == 3 * _n:
-            s_key = cls.from_seed(alg_name=alg_name, seed=data)
-
-        elif len(data) != 4 * _n:
-            raise ValueError(f"Invalid private key size. Expected: {4 * _n}, got: {len(data)}")
-        else:
-            s_key = SLHDSAPrivateKey(alg_name=alg_name, private_bytes=data, public_key=public_key)
-
-        if public_key is not None:
-            if len(public_key) != 2 * _n:
-                raise ValueError(f"Invalid public key size. Expected: {2 * _n}, got: {len(public_key)}")
-
-            if s_key.public_key().public_bytes_raw() != public_key:
-                raise ValueError("The provided public key does not match the private key.")
-
-        return s_key
-
     @staticmethod
     def _seed_size(name: str) -> int:
         """Return the size of the seed used for SLH-DSA key generation."""

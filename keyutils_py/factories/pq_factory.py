@@ -13,7 +13,6 @@ import os
 from typing import Dict, List, Optional, Tuple, Type, Union
 
 from pyasn1.error import PyAsn1Error, ValueConstraintError
-from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280, rfc5958
 from pyasn1_alt_modules.rfc9881 import ML_DSA_44_PrivateKey, ML_DSA_65_PrivateKey, ML_DSA_87_PrivateKey
 from pyasn1_alt_modules.rfc9935 import ML_KEM_512_PrivateKey, ML_KEM_768_PrivateKey, ML_KEM_1024_PrivateKey
@@ -104,20 +103,19 @@ class PQKeyFactory(AbstractKeyFactory):
         return any(s.startswith(p) for p in prefixes)
 
     @staticmethod
-    def _load_and_validate(
-        private_cls: "Type[PQPrivateKey]",
-        name: str,
-        private_bytes: bytes,
-        public_bytes: Optional[bytes],
-    ) -> PQPrivateKey:
-        key = private_cls.from_private_bytes(data=private_bytes, name=name)  # type: ignore
+    def _load_slh_dsa_private_key(name: str, private_bytes: bytes, public_bytes: Optional[bytes]) -> SLHDSAPrivateKey:
+        """Load an SLH-DSA private key and check the public key, if there is one."""
+        if name in PQ_SIG_PRE_HASH_NAME_2_OID:
+            name = name.rsplit("-", 1)[0]
+
+        key = SLHDSAPrivateKey.from_private_bytes(data=private_bytes, name=name)
 
         if public_bytes:
             pub = key.public_key().from_public_bytes(data=public_bytes, name=name)
             if key.public_key() != pub:
                 raise MismatchingKey(f"{name} public key does not match the private key.")
 
-        return private_cls(
+        return SLHDSAPrivateKey(
             alg_name=name,
             private_bytes=key.private_bytes_raw(),
             public_key=public_bytes,
@@ -125,34 +123,22 @@ class PQKeyFactory(AbstractKeyFactory):
         )
 
     @staticmethod
-    def _load_from_one_asym_key_bytes(
-        name: str,
-        private_bytes: bytes,
-        public_bytes: Optional[bytes],
-    ) -> PQPrivateKey:
-        if name in PQ_SIG_PRE_HASH_NAME_2_OID:
-            name = name.rsplit("-", 1)[0]
+    def _decode_ml_private_key(name: str, private_bytes: bytes) -> Tuple[KeySaveType, Optional[bytes], Optional[bytes]]:
+        """Decode the CHOICE of an ML-KEM or ML-DSA private key.
 
-        if name.startswith("ml-dsa-"):
-            cls_name: Type[PQPrivateKey] = MLDSAPrivateKey
-        elif name.startswith("slh-dsa"):
-            cls_name = SLHDSAPrivateKey
-        elif name.startswith("ml-kem"):
-            cls_name = MLKEMPrivateKey
-        else:
-            raise NotImplementedError(f"Unimplemented algorithm: {name}")
-
-        return PQKeyFactory._load_and_validate(cls_name, name, private_bytes, public_bytes)
-
-    @staticmethod
-    def _get_choice_type_and_key_data(
-        data,
-    ) -> Tuple[KeySaveType, Optional[bytes], Optional[bytes]]:
-        """Get the choice type for the given algorithm name.
-
-        :param data: The ML-KEM or ML-DSA structure, which contains the key data.
+        :param name: The name of the algorithm.
+        :param private_bytes: The DER-encoded CHOICE.
         :return: The save type, seed, and raw bytes.
+        :raises NotImplementedError: If ``name`` is no ML-DSA or ML-KEM algorithm.
+        :raises InvalidKeyData: If there is data after the CHOICE.
         """
+        if name not in PQKeyFactory._pq_name_2_ser_structures:
+            raise NotImplementedError(f"Unimplemented algorithm: {name}. For loading a Choice ML-DSA or ML-KEM key.")
+
+        data, rest = try_decode_pyasn1(private_bytes, PQKeyFactory._pq_name_2_ser_structures[name]())
+        if rest:
+            raise InvalidKeyData(BadAsn1Data(type(data).__name__).message)
+
         if not data.isValue:
             raise ValueError("The provided data is not a valid ASN.1 structure.")
 
@@ -195,17 +181,7 @@ class PQKeyFactory(AbstractKeyFactory):
         :raises InvalidKeyData: If the key data is invalid or does not match the expected format.
         :raises MismatchingKey: If the public key does not match the private key.
         """
-        if name not in PQKeyFactory._pq_name_2_ser_structures:
-            raise NotImplementedError(f"Unimplemented algorithm: {name}. For loading a Choice ML-DSA or ML-KEM key.")
-
-        structure = PQKeyFactory._pq_name_2_ser_structures[name]
-        data, rest = try_decode_pyasn1(private_bytes, structure())
-
-        if rest:
-            class_name = type(data).__name__
-            raise InvalidKeyData(BadAsn1Data(class_name).message)
-
-        got_type, seed, raw_bytes = PQKeyFactory._get_choice_type_and_key_data(data)
+        got_type, seed, raw_bytes = PQKeyFactory._decode_ml_private_key(name, private_bytes)
 
         if got_type != must_be_type and must_be_type is not None:
             raise ValueError(f"Invalid key save type. Expected: {must_be_type}, Got: {got_type}.")
@@ -215,20 +191,10 @@ class PQKeyFactory(AbstractKeyFactory):
         else:
             class_name = MLKEMPrivateKey
 
-        if seed is not None and raw_bytes is not None:
-            key = class_name.from_private_bytes(name=name, data=seed)
-
-            if key.private_bytes_raw() != raw_bytes:
-                raise MismatchingKey(f"{name} private key does not match the seed and raw bytes.")
-
-        elif seed is not None:
-            key = class_name.from_private_bytes(name=name, data=seed)
-
-        else:
-            if raw_bytes is None:
-                raise NotImplementedError("The if case is not possible, if both are None.")
-
-            key = class_name.from_private_bytes(name=name, data=raw_bytes)
+        # The CHOICE has at least one of the two.
+        key = class_name.from_private_bytes(name=name, data=seed if seed is not None else raw_bytes)  # type: ignore
+        if raw_bytes is not None and key.private_bytes_raw() != raw_bytes:
+            raise MismatchingKey(f"{name} private key does not match the seed and raw bytes.")
 
         if public_key_bytes is not None:
             pub = key.public_key().from_public_bytes(data=public_key_bytes, name=name)
@@ -557,7 +523,7 @@ class PQKeyFactory(AbstractKeyFactory):
                 ) from e
 
         if name.startswith("slh-dsa"):
-            return PQKeyFactory._load_from_one_asym_key_bytes(name, private_bytes, public_bytes)
+            return PQKeyFactory._load_slh_dsa_private_key(name, private_bytes, public_bytes)
 
         return PQKeyFactory._load_private_key_from_pkcs8(
             alg_id=one_asym_key["privateKeyAlgorithm"],
@@ -607,31 +573,13 @@ class PQKeyFactory(AbstractKeyFactory):
                 f"Got: {spki['algorithm'].prettyPrint()}"
             )
 
-        if name.startswith("ml-dsa-"):
-            hash_alg = PQ_SIG_PRE_HASH_OID_2_NAME.get(oid)
-            if hash_alg is not None:
-                name = name.replace("-" + name.split("-")[-1], "")
-
-            public_key = MLDSAPublicKey(public_key=public_bytes, alg_name=name.upper().replace("-SHA512", ""))
-
-        elif name.startswith("slh-dsa"):
-            hash_alg = PQ_SIG_PRE_HASH_OID_2_NAME.get(oid)
-            if hash_alg is not None:
-                name = name.replace("-" + name.split("-")[-1], "")
-
-            public_key = SLHDSAPublicKey(public_key=public_bytes, alg_name=name)
-
-        elif name.startswith("falcon"):
-            public_key = FalconPublicKey(alg_name=name, public_key=public_bytes)
-
-        elif name in PQKeyFactory.get_all_kem_algs():
-            public_key = PQKeyFactory.load_pq_kem_public_key_from_spki(
-                public_bytes=public_bytes,
-                name=name,
-            )
-
+        if name in PQKeyFactory.get_all_kem_algs():
+            public_key = PQKeyFactory.load_pq_kem_public_key_from_spki(public_bytes=public_bytes, name=name)
         else:
-            raise NotImplementedError(f"Unimplemented algorithm identifier: {name}")
+            if oid in PQ_SIG_PRE_HASH_OID_2_NAME:
+                name = name.rsplit("-", 1)[0]
+            key_class = PQKeyFactory.get_class_by_prefix(name, PQKeyFactory._prefixes_2_pub_class)
+            public_key = key_class(alg_name=name, public_key=public_bytes)
 
         if len(public_bytes) != public_key.key_size:
             raise InvalidKeyData(
@@ -801,20 +749,7 @@ class PQKeyFactory(AbstractKeyFactory):
         :param key_type: The type of key export (e.g., "seed", "raw", "seed_and_raw").
         :raises InvalidKeyData: If the key data is invalid.
         """
-        name = private_key.name
-        if name not in PQKeyFactory._pq_name_2_ser_structures:
-            raise NotImplementedError(f"Unimplemented algorithm: {name}. For loading a Choice ML-DSA or ML-KEM key.")
-        structure = PQKeyFactory._pq_name_2_ser_structures[name]
-        data, rest = try_decode_pyasn1(private_key_bytes, structure())  # type: ignore
-        data: univ.Choice
-
-        if rest:
-            raise InvalidKeyData(BadAsn1Data(type(data).__name__).message)
-
-        if not data.isValue:
-            raise ValueError("The provided data is not a valid ASN.1 structure.")
-
-        got_type, seed, raw_bytes = PQKeyFactory._get_choice_type_and_key_data(data)
+        got_type, seed, raw_bytes = PQKeyFactory._decode_ml_private_key(private_key.name, private_key_bytes)
         if got_type != key_type:
             raise InvalidKeyData(f"Invalid key save type. Expected: {key_type}, Got: {got_type}.")
 
