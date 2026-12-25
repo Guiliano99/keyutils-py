@@ -172,13 +172,6 @@ class CompositeKEMPrivateKey(
             )
         return super()._export_trad_private_key()
 
-    def _export_private_key(self) -> bytes:
-        if hasattr(self._pq_key, "private_numbers"):
-            _pq_export = self._pq_key.private_numbers()
-        else:
-            _pq_export = self.pq_key.private_bytes_raw()
-        return _pq_export + self._export_trad_private_key()
-
     def private_bytes_raw(self) -> bytes:
         """Return the raw byte concatenation of the PQ and traditional private keys."""
         return self._export_private_key()

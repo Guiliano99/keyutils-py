@@ -4,7 +4,7 @@
 
 import unittest
 
-from keyutils_py import generate_key
+from keyutils_py import generate_key, load_public_key_from_spki, prepare_spki
 from keyutils_py.types import HybridSigPublicKey
 from pyasn1.type import univ
 
@@ -45,6 +45,24 @@ class TestEncapsWithoutArguments(unittest.TestCase):
                 trad_key = generate_key(alg).trad_key
                 shared_secret, ct = trad_key.public_key().encaps()
                 self.assertEqual(trad_key.decaps(ct), shared_secret)
+
+
+class TestCompositePublicKeyToSpki(unittest.TestCase):
+    def test_to_spki_of_a_composite_kem_key(self):
+        """GIVEN a composite KEM public key with an X25519, an EC and an RSA half.
+        WHEN to_spki is called.
+        THEN the result is the structure that prepare_spki returns, and it loads to the same key.
+        """
+        for alg in (
+            "composite-kem-ml-kem-768-x25519",
+            "composite-kem-ml-kem-768-ecdh-secp256r1",
+            "composite-kem-ml-kem-768-rsa2048",
+        ):
+            with self.subTest(alg=alg):
+                public_key = generate_key(alg).public_key()
+                spki = public_key.to_spki()
+                self.assertEqual(spki, prepare_spki(public_key))
+                self.assertEqual(load_public_key_from_spki(spki), public_key)
 
 
 class TestHybridSigPublicKeyName(unittest.TestCase):
