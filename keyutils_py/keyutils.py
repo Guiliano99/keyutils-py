@@ -65,7 +65,7 @@ from keyutils_py.keys.abstract_wrapper_keys import (
 from keyutils_py.keys.chempat_key import ChempatPrivateKey
 from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPublicKey
 from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
-from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8_pem
+from keyutils_py.keys.key_pyasn1_utils import decode_encrypted_private_key_pem, load_encrypted_private_key
 from keyutils_py.keys.sig_keys import MLDSAPrivateKey, SLHDSAPrivateKey
 from keyutils_py.keys.stateful_sig_keys import (
     HSS_ALGORITHM_DETAILS,
@@ -123,7 +123,6 @@ from keyutils_py.utils import (
     OQS_AVAILABLE,
     encode_to_der,
     is_stateful_hash_algorithm,
-    is_xmss_or_xmssmt,
     load_and_decode_pem_file,
     manipulate_first_byte,
     require_oqs_if_needed,
@@ -458,9 +457,17 @@ def save_key(
     key,
     path: str,
     password: Optional[str] = "11111",
-    save_type: str = "seed",
+    save_type: Optional[str] = None,
 ) -> None:
-    """Write ``key`` to ``path`` as a (optionally encrypted) PEM file."""
+    """Write ``key`` to ``path`` as a (optionally encrypted) PEM file.
+
+    :param key: The private key.
+    :param path: The file to write.
+    :param password: The password, or an empty value for an unencrypted file.
+    :param save_type: ``"seed"``, ``"raw"`` or ``"seed_and_raw"``. By default the seed form for a key type whose
+        standard defines one, and otherwise the private key itself, as RFC 9909 Section 7 requires for SLH-DSA.
+        For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``.
+    """
     if not isinstance(
         key,
         (
@@ -473,6 +480,9 @@ def save_key(
         ),
     ):
         raise NotImplementedError(f"{type(key).__name__}: {NOT_IMPLEMENTED_HINT}")
+
+    if save_type is None:
+        save_type = _one_asymmetric_key_save_type(key, None).value
 
     if password:
         enc_alg: Union[serialization.NoEncryption, serialization.BestAvailableEncryption] = (
@@ -611,8 +621,9 @@ def private_key_to_private_numbers(private_key: PrivateKey) -> bytes:
 
     EC and finite-field DH return a minimal unsigned scalar; DSA returns a DER
     INTEGER; RSA returns DER PKCS#1. EdDSA and XDH return raw private bytes.
-    ML-DSA, ML-KEM, SLH-DSA, FrodoKEM and X-Wing require a retained seed; an
+    ML-DSA, ML-KEM, FrodoKEM and X-Wing require a retained seed; an
     expanded-only key must not silently return a different representation.
+    SLH-DSA returns its seed, the first 3n octets of the private key.
     Other PQ keys return raw material, and other hybrids their serialized
     private value. Stateful signatures return current serialized signer state;
     never use it to create two active signers or treat it as a keygen seed.
@@ -679,15 +690,21 @@ def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricK
 
 
 def load_private_key_from_file(filepath: str, password: Optional[str] = "11111"):
-    """Load a private key from a PEM file (PKCS#8 or plain)."""
+    """Load a private key from a PEM file (PKCS#8 or plain).
+
+    :raises InvalidKeyData: If an encrypted key cannot be decrypted or loaded. The message is the same for a wrong
+        password, a damaged file and an unsupported key type, see ``load_encrypted_private_key``.
+    :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
+    """
     with open(filepath, "rb") as fh:
         raw = fh.read()
     if b"-----BEGIN ENCRYPTED PRIVATE KEY-----" in raw:
         if password is None:
             raise ValueError("Password required to decrypt PKCS#8 encrypted private key.")
-        der = decrypt_private_key_pkcs8_pem(pem_data=raw, password=password)
-    else:
-        der = load_and_decode_pem_file(filepath)
+        return load_encrypted_private_key(
+            decode_encrypted_private_key_pem(raw), password, load_private_key_from_one_asym_key
+        )
+    der = load_and_decode_pem_file(filepath)
     try:
         one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
     except Exception as exc:  # noqa: BLE001
@@ -766,10 +783,9 @@ def load_pq_stfl_keys_from_dir(
         algorithm = _stateful_hash_filename_to_algorithm(entry)
         if algorithm is None:
             continue
-        if not OQS_AVAILABLE and is_xmss_or_xmssmt(algorithm):
-            skipped_xmss += 1
-            continue
         try:
+            # Checked before the file is read: an encrypted file does not tell why it cannot be loaded.
+            require_oqs_if_needed(algorithm)
             loaded = load_private_key_from_file(path, password=password)
         except MissingOQSDependencyError:
             skipped_xmss += 1

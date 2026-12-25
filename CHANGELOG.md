@@ -167,6 +167,14 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.
+- A failed load of an encrypted private key now always raises the same error. A wrong password, a damaged file and an
+  unsupported key type all raise `InvalidKeyData` with one message, in `load_private_key_from_file`,
+  `DSAPrivateKey.load` and `DHPrivateKey.load`. Before, `load_private_key_from_file` raised `ValueError`, `InvalidKeyData`, `NotImplementedError` or
+  `MissingOQSDependencyError`, depending on the decrypted data.
+- `private_bytes` and `save_key` write an SLH-DSA private key as `SK.seed || SK.prf || PK.seed || PK.root`
+  (4n octets, RFC 9909 Section 7). Before, they wrote the 3n-octet seed, which OpenSSL refuses.
+  `save_type="seed"` still writes the seed, and files with the seed still load. A key loaded from the full
+  form has its seed too.
 - `public_bytes()` without arguments returns the DER-encoded `SubjectPublicKeyInfo` for post-quantum, hybrid,
   RSA-KEM and DHKEM public keys. The old default, `Encoding.Raw` with `SubjectPublicKeyInfo`, always raised an error.
 - `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works
