@@ -9,6 +9,7 @@ from keyutils_py import load_private_key_from_one_asym_key, load_public_key_from
 from keyutils_py.asn1utils import prepare_bit_string
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.oids import PQ_NAME_2_OID
+from keyutils_py.utils import OQS_AVAILABLE
 from pyasn1_alt_modules import rfc5280, rfc5958
 
 
@@ -27,6 +28,7 @@ def _spki(family: str, public_key: bytes) -> rfc5280.SubjectPublicKeyInfo:
     return structure
 
 
+@unittest.skipUnless(OQS_AVAILABLE, "XMSS and XMSSMT require liboqs")
 class TestUnknownXMSSParameterSet(unittest.TestCase):
     """The first four bytes of an XMSS or XMSSMT key name its parameter set."""
 
