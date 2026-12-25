@@ -85,10 +85,27 @@ class MLKEMPublicKey(PQKEMPublicKey):
         """Initialize the ML-KEM public key."""
         self.ml_class = ML_KEM(self.name)
         self._native_key = None
+        self._check_encapsulation_key(self._public_key_bytes)
         if self.name in NATIVE_MLKEM_NAMES:
             self._native_key = build_native_mlkem_pub(self.name, self._public_key_bytes)
         if oqs is not None:
             self._kem_method = oqs.KeyEncapsulation(self._other_name)
+
+    def _check_encapsulation_key(self, ek: bytes) -> None:
+        """Perform the encapsulation key check (FIPS 203, Section 7.2).
+
+        Done here and not left to the backend: liboqs only checks it on encapsulation, the bundled FIPS-203
+        fallback does not, and ``cryptography`` raises a ``ValueError`` that always names the length.
+
+        :param ek: The encapsulation key, ``k`` encoded polynomials and the seed ``rho``.
+        :raises InvalidKeyData: If the length is wrong or a coefficient is not smaller than ``q``.
+        """
+        if len(ek) != self.key_size:
+            raise InvalidKeyData(f"Invalid key size expected {self.key_size}, but got: {len(ek)}")
+        for i in range(0, 384 * self.ml_class.k, 3):
+            # Three octets hold two 12-bit coefficients.
+            if max(ek[i] | (ek[i + 1] & 0x0F) << 8, ek[i + 1] >> 4 | ek[i + 2] << 4) >= self.ml_class.q:
+                raise InvalidKeyData(f"Invalid {self.name} public key: a coefficient is not smaller than q.")
 
     def _check_name(self, name: str):
         """Validate the provided algorithm name.

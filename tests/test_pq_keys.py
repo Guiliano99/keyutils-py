@@ -22,7 +22,9 @@ from keyutils_py import (
     generate_key,
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
+    load_public_key_from_spki,
     prepare_one_asymmetric_key,
+    prepare_spki,
     private_key_to_private_numbers,
     save_key,
     sign_data,
@@ -165,6 +167,50 @@ class TestPQKEMRoundTrip(unittest.TestCase):
                     structure["privateKey"] = univ.OctetString(changed)
                     with self.subTest(backend=backend, length=len(changed)), self.assertRaises(InvalidKeyData):
                         load_private_key_from_one_asym_key(structure)
+
+
+class TestMLKEMPublicKeyCheck(unittest.TestCase):
+    """The encapsulation key check of FIPS 203, Section 7.2, does not depend on the backend."""
+
+    def _assert_refused(self, change, message):
+        """Assert that a changed raw key is refused with InvalidKeyData, with liboqs, if installed, and without it."""
+        without_oqs = mock.patch("keyutils_py.keys.kem_keys.oqs", None)
+        for alg in ("ml-kem-512", "ml-kem-768", "ml-kem-1024"):
+            spki = prepare_spki(generate_key(alg).public_key())
+            spki["subjectPublicKey"] = univ.BitString.fromOctetString(change(spki["subjectPublicKey"].asOctets()))
+            for backend, context in (("default", nullcontext()), ("Python", without_oqs)):
+                with context, self.subTest(alg=alg, backend=backend), self.assertRaisesRegex(InvalidKeyData, message):
+                    load_public_key_from_spki(spki)
+
+    def test_public_key_with_a_coefficient_out_of_range_is_refused(self):
+        """GIVEN ML-KEM public keys, whose first or last coefficient is 3329, the smallest invalid value.
+        WHEN they are loaded from a SubjectPublicKeyInfo.
+        THEN InvalidKeyData that names the coefficient.
+        """
+        # Three octets hold two 12-bit coefficients, 3329 is 0xD01; the last 32 octets are the seed rho.
+        self._assert_refused(lambda ek: bytes([0x01, ek[1] & 0xF0 | 0x0D]) + ek[2:], "coefficient")
+        self._assert_refused(lambda ek: ek[:-34] + bytes([ek[-34] & 0x0F | 0x10, 0xD0]) + ek[-32:], "coefficient")
+
+    def test_public_key_of_the_wrong_length_is_refused(self):
+        """GIVEN ML-KEM public keys that are empty, cut off within the coefficients, or one octet too long.
+        WHEN they are loaded from a SubjectPublicKeyInfo.
+        THEN InvalidKeyData.
+        """
+        for change in (lambda ek: b"", lambda ek: ek[:500], lambda ek: ek + b"\x00"):
+            self._assert_refused(change, "")
+
+    def test_public_key_with_the_largest_coefficient_is_accepted(self):
+        """GIVEN ML-KEM public keys, whose first two coefficients are 3328, the largest valid value.
+        WHEN they are loaded and used to encapsulate.
+        THEN no error.
+        """
+        for alg in ("ml-kem-512", "ml-kem-768", "ml-kem-1024"):
+            with self.subTest(alg=alg):
+                spki = prepare_spki(generate_key(alg).public_key())
+                ek = b"\x00\x0d\xd0" + spki["subjectPublicKey"].asOctets()[3:]
+                spki["subjectPublicKey"] = univ.BitString.fromOctetString(ek)
+                public_key = load_public_key_from_spki(spki)
+                self.assertEqual(len(public_key.encaps()[1]), public_key.ct_length)
 
 
 class TestFrodoKEMOIDTable(unittest.TestCase):
