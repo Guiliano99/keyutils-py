@@ -57,9 +57,6 @@ from keyutils_py.oids import (
 from keyutils_py.types import PQSignaturePrivateKey, PQSignaturePublicKey
 from keyutils_py.utils import encode_to_der, oqs
 
-FALCON_NAMES = ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
-ML_DSA_NAMES = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
-
 # Mapping of SLH-DSA algorithm names to their liboqs counterparts.
 SLH_DSA_LIBOQS_NAME_MAP = {
     "slh-dsa-sha2-128s": "SLH_DSA_PURE_SHA2_128S",
@@ -209,7 +206,7 @@ class MLDSAPublicKey(PQSignaturePublicKey):
         :param name: The name to check.
         """
         name = name.lower()
-        if name not in ML_DSA_NAMES:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid signature algorithm name provided: {name}.")
 
         return name, name.upper()
@@ -410,7 +407,7 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
     def _check_name(self, name: str):
         """Check if the name is valid."""
         name = name.lower()
-        if name not in ML_DSA_NAMES:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid signature algorithm name provided.: {name}")
 
         return name, name.upper()
@@ -913,8 +910,8 @@ class FalconPublicKey(PQSignaturePublicKey):
 
     def _check_name(self, name: str):
         """Check if the parsed name is valid."""
-        if name not in FALCON_NAMES:
-            names = ", ".join(f"`{name}`" for name in FALCON_NAMES)
+        if name not in self.supported_algorithms():
+            names = ", ".join(f"`{name}`" for name in self.supported_algorithms())
             raise ValueError(f"Invalid `Falcon` signature algorithm name provided.: {name} Supported names: {names}")
 
         return name, name.capitalize()
@@ -955,7 +952,7 @@ class FalconPrivateKey(PQSignaturePrivateKey):
 
         :param name: The name to check.
         """
-        names = ", ".join(f"`{name}`" for name in FALCON_NAMES)
-        if name not in FALCON_NAMES:
+        names = ", ".join(f"`{name}`" for name in self.supported_algorithms())
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid `Falcon` signature algorithm name provided.: {name} Supported names: {names}")
         return name, name.capitalize()
