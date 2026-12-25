@@ -95,7 +95,7 @@ from keyutils_py.oids import (
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     SLH_DSA_NAME_2_OID,
     TRAD_SIG_NAME_2_OID,
-    get_curve_by_oid,
+    get_curve_name_by_oid,
     hash_name_to_instance,
     id_rsa_kem_spki,
     may_return_oid_to_name,
@@ -403,7 +403,8 @@ def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
             curve_oid_obj, rest = try_decode_pyasn1(substrate, rfc5480.ECParameters())
             if rest:
                 raise BadAsn1Data("ECParameters")
-            return ec.generate_private_key(curve=get_curve_by_oid(curve_oid_obj["namedCurve"]))
+            curve_name = get_curve_name_by_oid(curve_oid_obj["namedCurve"])
+            return TradKeyFactory.generate_trad_key("ecdsa", curve=curve_name)
         return TradKeyFactory.generate_trad_key("ecdsa")
     raise BadAlg(f"Cannot generate traditional key for OID: {may_return_oid_to_name(oid)}.")
 
