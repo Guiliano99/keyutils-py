@@ -361,8 +361,6 @@ class McEliecePublicKey(PQKEMPublicKey):
     This class provides functionality for validating and managing McEliece public keys.
     """
 
-    _other_name: str
-
     @classmethod
     def supported_algorithms(cls) -> List[str]:
         """Return the McEliece algorithm names."""
@@ -535,6 +533,14 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
 ##########################
 
 
+def _frodokem_variant(name: str) -> str:
+    """Return ``name`` as liboqs and :class:`FrodoKEM` spell it, or raise ``ValueError`` if it is not supported."""
+    supported = FrodoKEMPublicKey.supported_algorithms()
+    if name not in supported:
+        raise ValueError(f"Invalid key name '{name}'. Expected one of {supported}.")
+    return name.upper().replace("FRODOKEM", "FrodoKEM")
+
+
 class FrodoKEMPublicKey(PQKEMPublicKey):
     """Represents a FrodoKEM public key."""
 
@@ -615,12 +621,7 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
 
     def _initialize_key(self):
         """Initialize the FrodoKEM private key."""
-        if self._private_key_bytes is not None and self._public_key_bytes is not None:
-            if oqs is not None:
-                self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
-            else:
-                self._kem_method = FrodoKEM(self._other_name)
-        elif self._private_key_bytes is None and self._public_key_bytes is None:
+        if self._private_key_bytes is None and self._public_key_bytes is None:
             self._seed = self._seed or os.urandom(self.seed_size)
 
             if len(self._seed) != self.seed_size:
@@ -630,25 +631,12 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
             self._public_key_bytes = public_key
             self._private_key_bytes = private_key
 
-            if oqs is not None:
-                self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
-            else:
-                self._kem_method = FrodoKEM(self._other_name)
-        elif self._private_key_bytes is not None:
-            # If only the private key is provided, derive the public key
-            if oqs is not None:
-                self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
-            else:
-                self._kem_method = FrodoKEM(self._other_name)
+        if oqs is not None and self._private_key_bytes is not None:
+            self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
 
-    @classmethod
-    def _check_name(cls, name: str) -> Tuple[str, str]:
+    def _check_name(self, name: str) -> Tuple[str, str]:
         """Validate the provided algorithm name."""
-        if name not in cls.supported_algorithms():
-            raise ValueError(f"Invalid key name '{name}'. Expected one of {cls.supported_algorithms()}.")
-
-        _other = name.upper().replace("FRODOKEM", "FrodoKEM")
-        return name, _other
+        return name, _frodokem_variant(name)
 
     def _get_header_name(self) -> bytes:
         """Return the key name to write the PEM-header for the key."""
@@ -669,12 +657,11 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
             )
 
         _seed_size = sum(_FRODOKEM_SEEDS_SIZE[alg_name].values()) // 8
+        # The constructor would replace an empty seed with a random one.
         if len(seed) != _seed_size:
             msg = f"Invalid seed length for {alg_name}. Expected {_seed_size} bytes, got {len(seed)} bytes."
             raise InvalidKeyData(msg)
-        _, other_name = cls._check_name(alg_name)
-        public_key, private_key = FrodoKEM(other_name).kem_keygen(seed)
-        return cls(alg_name=alg_name, private_bytes=private_key, public_key=public_key, seed=seed)
+        return cls(alg_name=alg_name, seed=seed)
 
     def private_numbers(self) -> bytes:
         """Return the private key seed, if available.
@@ -691,7 +678,7 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         """Get the length of the ciphertext."""
         if oqs is not None:
             return super().ct_length
-        return self._kem_method.len_ct_bytes
+        return FrodoKEM(self._other_name).len_ct_bytes
 
     def decaps(self, ct: bytes) -> bytes:
         """Decapsulate a shared secret using the private key.
@@ -708,22 +695,9 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
                 f"Invalid ciphertext length for {self.name}. Expected {self.ct_length} bytes, got {len(ct)} bytes."
             )
         try:
-            return self._kem_method.kem_decaps(self._private_key_bytes, ct)
+            return FrodoKEM(self._other_name).kem_decaps(self._private_key_bytes, ct)
         except IndexError as e:
             raise ValueError("Invalid ciphertext.") from e
-
-    @classmethod
-    def _from_seed(cls, alg_name: str, seed: bytes) -> Tuple[bytes, bytes, bytes]:
-        """Generate a new FrodoKEM private key from a seed.
-
-        :param alg_name: The algorithm name (e.g., "frodokem-976-aes").
-        :param seed: The seed to use for key generation.
-        :return: The private key, public key, and seed.
-        """
-        if len(seed) != cls._seed_size(alg_name):
-            raise ValueError(f"Invalid seed length for {alg_name}. Expected {cls._seed_size(alg_name)} bytes.")
-        public_key, private_key = FrodoKEM(alg_name).kem_keygen(seed)
-        return private_key, public_key, seed
 
     @classmethod
     def from_private_bytes(cls, data: bytes, name: str) -> "FrodoKEMPrivateKey":
@@ -750,10 +724,10 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         """Return the size of the seed used for key generation."""
         return sum(_FRODOKEM_SEEDS_SIZE[name.lower()].values()) // 8
 
-    @classmethod
-    def expanded_key_size(cls, name: str) -> int:
+    @staticmethod
+    def expanded_key_size(name: str) -> int:
         """Return the size of the expanded private key ``s || seedA || b || S^T || pkh`` in bytes."""
-        return FrodoKEM(cls._check_name(name)[1]).len_sk_bytes
+        return FrodoKEM(_frodokem_variant(name)).len_sk_bytes
 
     @property
     def key_size(self) -> int:

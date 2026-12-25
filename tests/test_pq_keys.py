@@ -20,6 +20,7 @@ from keyutils_py import (
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
     prepare_one_asymmetric_key,
+    private_key_to_private_numbers,
     save_key,
     sign_data,
     verify_signature,
@@ -132,6 +133,19 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         """
         with self.assertRaises(ValueError):
             FrodoKEMPrivateKey(alg_name="frodokem-640-aes")
+
+    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
+    def test_frodokem_key_is_rebuilt_from_its_seed(self):
+        """GIVEN a FrodoKEM key structure that holds the seed.
+        WHEN it is loaded.
+        THEN the key equals the original one and keeps the seed.
+        """
+        key = generate_key("frodokem-976-shake")
+        structure = prepare_one_asymmetric_key(key, key_save_type="seed")
+        self.assertEqual(len(structure["privateKey"].asOctets()), 88)
+        loaded = load_private_key_from_one_asym_key(structure)
+        self.assertEqual(loaded, key)
+        self.assertEqual(private_key_to_private_numbers(loaded), private_key_to_private_numbers(key))
 
 
 class TestFrodoKEMOIDTable(unittest.TestCase):
