@@ -39,6 +39,7 @@ from cryptography.hazmat.primitives.serialization import (
 from pyasn1.type import tag, univ
 from pyasn1_alt_modules import rfc5280, rfc5958
 
+from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.oids import PQ_NAME_2_OID
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
@@ -316,11 +317,11 @@ class PQPublicKey(WrapperPublicKey, AlgorithmFamily, ABC):
 
         :param data: Raw public-key bytes.
         :param name: Canonical algorithm name.
-        :raises ValueError: If ``data`` does not match the expected key size.
+        :raises InvalidKeyData: If ``data`` does not match the expected key size.
         """
         key = cls(name, data)  # type: ignore[call-arg]
         if len(data) != key.key_size:
-            raise ValueError(f"Invalid key size. Expected {key.key_size}, but got: {len(data)}")
+            raise InvalidKeyData(f"Invalid key size. Expected {key.key_size}, but got: {len(data)}")
         return key
 
     def _get_subject_public_key(self) -> bytes:

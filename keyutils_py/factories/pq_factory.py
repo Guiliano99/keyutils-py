@@ -413,6 +413,8 @@ class PQKeyFactory(AbstractKeyFactory):
 
         if name.startswith("falcon"):
             _ = FalconPrivateKey.from_private_bytes(data=private_key_bytes, name=name)
+            if public_key_bytes is not None:
+                FalconPublicKey.from_public_bytes(data=public_key_bytes, name=name)  # checks the length
             return FalconPrivateKey(alg_name=name, private_bytes=private_key_bytes, public_key=public_key_bytes)
         raise NotImplementedError(f"Unimplemented algorithm: {name}")
 

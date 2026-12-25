@@ -213,6 +213,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   Section 7.2 requires. An ML-KEM-512 key was loaded before: `encaps` then raised `RuntimeError` with liboqs, and used the
   invalid key without liboqs. An ML-KEM-768 or ML-KEM-1024 key with such a coefficient or of the wrong length raised
   `ValueError`.
+- An ML-DSA or Falcon public key of the wrong length is refused with `InvalidKeyData`, in a `SubjectPublicKeyInfo` and as
+  the public key of a `OneAsymmetricKey`. ML-DSA raised `ValueError`. Falcon loaded the key, even an empty one, and failed
+  only in `verify`.
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.

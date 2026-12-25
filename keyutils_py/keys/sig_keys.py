@@ -106,6 +106,12 @@ class MLDSAPublicKey(PQSignaturePublicKey):
         """Initialize the ML-DSA public key."""
         self.ml_class = ML_DSA(self.name)
         self._native_key = None
+        # Before `cryptography` gets the key, which raises a ValueError.
+        if self.key_size != len(self._public_key_bytes):
+            raise InvalidKeyData(
+                f"Invalid public key size, for: {self.name}. "
+                f"Expected: {self.key_size}, got: {len(self._public_key_bytes)}"
+            )
         if self.name in NATIVE_MLDSA_NAMES:
             self._native_key = build_native_mldsa_pub(self.name, self._public_key_bytes)
         if oqs is not None:
@@ -217,13 +223,9 @@ class MLDSAPublicKey(PQSignaturePublicKey):
 
         :param data: The byte string to create the public key from.
         :param name: The name of the signature algorithm.
+        :raises InvalidKeyData: If the length does not match the parameter set.
         """
-        key = MLDSAPublicKey(alg_name=name, public_key=data)
-        if key.key_size != len(data):
-            raise InvalidKeyData(
-                f"Invalid public key size, for: {key.name}. Expected: {key.key_size}, got: {len(data)}"
-            )
-        return key
+        return MLDSAPublicKey(alg_name=name, public_key=data)
 
 
 ML_DSA_PRIVATE_KEY_SIZE = {"ml-dsa-44": 2560, "ml-dsa-65": 4032, "ml-dsa-87": 4896}
@@ -907,6 +909,11 @@ class FalconPublicKey(PQSignaturePublicKey):
     def _get_header_name(self) -> bytes:
         """Return the algorithm name, for the PEM header."""
         return b"FALCON"
+
+    @property
+    def key_size(self) -> int:
+        """Return the size of the public key."""
+        return 897 if self.name.endswith("512") else 1793
 
     def _check_name(self, name: str):
         """Check if the parsed name is valid."""
