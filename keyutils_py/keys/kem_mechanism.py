@@ -53,20 +53,20 @@ def _compute_kdf3(shared_secret: bytes, key_length: int) -> bytes:
     return keying_material[:key_length]
 
 
-class ECDHKEM:
-    """ECDH-KEM mechanism using ephemeral ECDH."""
+class _ECDHMechanism:
+    """The private key and the public key encoding of the two ECDH-based KEMs."""
 
     def __init__(self, private_key: Optional[ECDHPrivateKey] = None):
         """Initialise the mechanism.
 
         :param private_key: Optional pre-existing private key; one is generated
-            on demand if omitted.
+            on demand by ``encaps`` if omitted.
         """
         self.private_key = private_key
 
     @staticmethod
     def encode_public_key(pubkey: ECDHPublicKey) -> bytes:
-        """Encode an ECDH public key to its raw / uncompressed byte form.
+        """Encode an ECDH public key to its raw or uncompressed byte form (RFC 9180 § 7.1.1).
 
         :param pubkey: The public key to encode.
         :raises TypeError: If ``pubkey`` is not a supported ECDH key type.
@@ -76,6 +76,20 @@ class ECDHKEM:
         if isinstance(pubkey, (x25519.X25519PublicKey, x448.X448PublicKey)):
             return pubkey.public_bytes_raw()
         raise TypeError("Unsupported public key type for encoding.")
+
+    def _decode_public_key(self, enc: Union[bytes, ECDHPublicKey]) -> ECDHPublicKey:
+        """Load an encoded public key of the type of the private key; a key object is returned as it is."""
+        if isinstance(enc, ECDHPublicKey):
+            return enc
+        if isinstance(self.private_key, ec.EllipticCurvePrivateKey):
+            return ec.EllipticCurvePublicKey.from_encoded_point(self.private_key.curve, enc)
+        if isinstance(self.private_key, x25519.X25519PrivateKey):
+            return x25519.X25519PublicKey.from_public_bytes(enc)
+        return x448.X448PublicKey.from_public_bytes(enc)
+
+
+class ECDHKEM(_ECDHMechanism):
+    """ECDH-KEM mechanism using ephemeral ECDH."""
 
     @staticmethod
     def generate_matching_private_key(peer_pubkey: ECDHPublicKey) -> ECDHPrivateKey:
@@ -111,15 +125,7 @@ class ECDHKEM:
         return self._exchange_from_bytes(ct)
 
     def _exchange_from_bytes(self, enc: Union[bytes, ECDHPublicKey]) -> bytes:
-        if not isinstance(enc, ECDHPublicKey):
-            if isinstance(self.private_key, ec.EllipticCurvePrivateKey):
-                enc_pub_key = ec.EllipticCurvePublicKey.from_encoded_point(self.private_key.curve, enc)
-            elif isinstance(self.private_key, x25519.X25519PrivateKey):
-                enc_pub_key = x25519.X25519PublicKey.from_public_bytes(enc)
-            else:
-                enc_pub_key = x448.X448PublicKey.from_public_bytes(enc)
-        else:
-            enc_pub_key = enc
+        enc_pub_key = self._decode_public_key(enc)
         if self.private_key is None:
             raise ValueError("Private key is not set for decapsulation.")
         return _perform_ecdh(self.private_key, enc_pub_key)
@@ -157,7 +163,7 @@ def _i2osp(num: int, size: int) -> bytes:
     return num.to_bytes(size, byteorder="big", signed=False)
 
 
-class DHKEMRFC9180:
+class DHKEMRFC9180(_ECDHMechanism):
     """DHKEM per RFC 9180."""
 
     def __init__(self, private_key: Optional[ECDHPrivateKey] = None):
@@ -166,25 +172,12 @@ class DHKEMRFC9180:
         :param private_key: Optional pre-existing private key; one is generated
             on demand by :meth:`encaps` if omitted.
         """
+        super().__init__(private_key)
         self.context = b"HPKE-v1"
-        self.private_key = private_key
         self.hash_algorithm = hashes.SHA256()
 
     def _get_hash_length(self) -> int:
         return self.hash_algorithm.digest_size
-
-    @staticmethod
-    def encode_public_key(pubkey: ECDHPublicKey) -> bytes:
-        """Encode an ECDH public key per RFC 9180 § 7.1.
-
-        :param pubkey: The public key to encode.
-        :raises TypeError: If ``pubkey`` is not a supported ECDH key type.
-        """
-        if isinstance(pubkey, ec.EllipticCurvePublicKey):
-            return pubkey.public_bytes(encoding=Encoding.X962, format=PublicFormat.UncompressedPoint)
-        if isinstance(pubkey, (x25519.X25519PublicKey, x448.X448PublicKey)):
-            return pubkey.public_bytes_raw()
-        raise TypeError("Unsupported public key type for encoding.")
 
     def _extract_and_expand(self, dh: bytes, kem_context: bytes, cipher_id: int) -> bytes:
         suite_id = b"KEM" + _i2osp(cipher_id, 2)
@@ -218,16 +211,7 @@ class DHKEMRFC9180:
         return self.private_key.exchange(peer_pubkey)  # type: ignore
 
     def _exchange_from_bytes(self, enc: Union[bytes, ECDHPublicKey]) -> bytes:
-        if not isinstance(enc, ECDHPublicKey):
-            if isinstance(self.private_key, ec.EllipticCurvePrivateKey):
-                enc_pub_key = ec.EllipticCurvePublicKey.from_encoded_point(self.private_key.curve, enc)
-            elif isinstance(self.private_key, x25519.X25519PrivateKey):
-                enc_pub_key = x25519.X25519PublicKey.from_public_bytes(enc)
-            else:
-                enc_pub_key = x448.X448PublicKey.from_public_bytes(enc)
-        else:
-            enc_pub_key = enc
-        return self._perform_exchange(enc_pub_key)
+        return self._perform_exchange(self._decode_public_key(enc))
 
     def decaps(self, enc: bytes) -> bytes:
         """Decapsulate the encoded peer public key ``enc`` using this private key.
