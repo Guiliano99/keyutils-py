@@ -118,9 +118,10 @@ To add a traditional algorithm, do these in order:
 - Functions and constants still come from `cryptography`, for example
   `from cryptography.hazmat.primitives.asymmetric import ec, padding` for
   `ec.generate_private_key(...)`.
-- Exception: import a concrete post-quantum or hybrid key class (`MLKEMPrivateKey`, `FrodoKEMPrivateKey`,
-  `CompositeSigPrivateKey`, ...) from the `keys/` module that defines it, and do not add it to `types.py`. Those
-  modules import `types.py`, so that would create an import cycle.
+- Exception: import a concrete post-quantum, hybrid or traditional KEM class (`MLKEMPrivateKey`,
+  `CompositeSigPrivateKey`, `RSAEncapKey`, ...) from the `keys/` module that defines it, and do not add it to
+  `types.py`: most of those modules import `types.py`, so that would create an import cycle. Only `HSSPublicKey`
+  is in `types.py`; import it from there.
 - If `types.py` lacks any other class, or `__all__` does not list it, add it to `types.py` first.
   `__all__` lists the aliases, the KEM and hybrid wrapper classes (`KEMPrivateKey`,
   `HybridSigPrivateKey`, ...), the PQ abstract classes (`PQSignaturePrivateKey`,
@@ -151,8 +152,8 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   RSA and EC algorithm identifier, and `compute.py` and `security.py` dispatch keys with
   `isinstance`. Only `_public_key_from_cert` in `compute.py` calls a factory.
 - `factories/hybrid_factory.py`, the hybrid key modules, `keyutils.py`, `compute.py`,
-  `security.py` and most tests still import key classes from `keys/*` and `cryptography`, and
-  `pq_factory.py` and `pq_stfl_factory.py` from `keys/*` (`keys/kem_mechanism.py` and
+  `security.py` and most tests still import key classes that `types.py` provides from `keys/*` and
+  `cryptography`, and `pq_factory.py` and `pq_stfl_factory.py` from `keys/*` (`keys/kem_mechanism.py` and
   `keys/serialize_utils.py` name classes such as `rsa.RSAPrivateKey` through the `cryptography`
   module).
 
@@ -206,15 +207,16 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   it: write a crafted PEM to a temporary file and load it with `load_private_key_from_file` or
   `load_public_key_from_file`. Take the valid key from a bundled fixture in `keyutils_py/data/`
   (through `tests/conftest.py`) or create it with `generate_key` and `save_key`. A test that needs
-  a key class for `isinstance` imports it as Rule 2 says: from `keyutils_py.types`, or a concrete
-  post-quantum or hybrid class from its `keys/` module. `InvalidKeyData` comes from `keyutils_py.exceptions`.
+  a key class for `isinstance` imports it as Rule 2 says: from `keyutils_py.types`, or a class of
+  the exception from its `keys/` module. `InvalidKeyData` comes from `keyutils_py.exceptions`.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key` take DER bytes or a
   decoded structure, so a test of a crafted structure needs no temporary file.
 - Many existing test files reach into internals.
   `grep -rlE '^\s*from keyutils_py\.(factories|keys)' tests` lists those that import factories or
   key modules. `tests/test_security_utils.py` and `tests/test_helpers.py` also import private `_`
   functions, and `grep -rln manipulate_first_byte tests` lists the files that import the internal
-  `manipulate_first_byte`. Do not copy these patterns into new tests.
+  `manipulate_first_byte`. Do not copy these patterns into new tests, except the import of a key
+  class that Rule 2 takes from its `keys/` module.
 - Style: `unittest` (no pytest), and a three-line GIVEN/WHEN/THEN docstring per test (see
   `tests/test_ml_kem_encaps.py`). Many test files, among them `tests/test_trad_keys.py`, use a
   one-line form `"""GIVEN x / WHEN y / THEN z."""` that `check_gwt_docstrings.py` rejects.
