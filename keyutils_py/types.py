@@ -22,6 +22,7 @@ would accept and wrap a bare traditional key.
 
 from typing import TypeIs, Union, cast
 
+from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, EllipticCurvePublicKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from cryptography.hazmat.primitives.asymmetric.x448 import X448PrivateKey, X448PublicKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -172,6 +173,8 @@ __all__ = [
     "ECSignKey",
     "ECVerifyKey",
     "ECPrivateKey",
+    "EllipticCurvePrivateKey",
+    "EllipticCurvePublicKey",
     "RSAPublicKey",
     "TradPrivateKey",
     "TradPublicKey",

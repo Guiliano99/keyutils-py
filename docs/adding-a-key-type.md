@@ -30,6 +30,7 @@ SPDX-License-Identifier: Apache-2.0
 | Stateful OID | `oids.py`: `PQ_STATEFUL_HASH_SIG_NAME_2_OID` | stfl |
 | Unions, export | `types.py`: imports, `TradSignKey`, `__all__` | own class |
 | Trad registry | `factories/trad_factory.py`: `_TRAD_ALGORITHMS`, `generate_trad_key` | trad |
+| Names of a family | `supported_algorithms` of the public key class (see below) | PQ, stfl, hybrid |
 | PQ maps `[H]` | `factories/pq_factory.py`: `_prefixes_2_*`; generate, load, save chains | PQ |
 | Stateful `[H]` | `factories/pq_stfl_factory.py`: three listings, prefix maps (3d item 3) | stfl |
 | Predicates `[H]` | `utils.py`: `is_pq_*_algorithm`, `is_stateful_hash_algorithm` | PQ, stfl |
@@ -40,7 +41,35 @@ SPDX-License-Identifier: Apache-2.0
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
 
 "For": the family that needs the row. PQ, KEM and stateful classes pass the `types.py` unions
-and the `save_key` guard through their abstract bases, so `types.py` does not list them.
+and the `save_key` guard through their abstract bases, so do not add them to `types.py`.
+
+`supported_algorithms()` is an abstract classmethod of every PQ, stateful and hybrid key class
+(`AlgorithmFamily` in `keys/abstract_wrapper_keys.py`): a class without it cannot be instantiated.
+
+- The public class returns the names from the one table that defines them: `<FAM>_NAME_2_OID` of
+  `oids.py`, or the parameter table of a stateful family. The private class returns
+  `<Fam>PublicKey.supported_algorithms()`. Do not write the names again as a list or in a branch.
+- `_check_name` of a new class tests `name in self.supported_algorithms()`.
+- List the names that `key.name` can have. Pre-hash signature names are left out: they
+  share the key of the pure algorithm. Composite signatures list the OID
+  names, so their RSA-PSS names (`...-pss`) are listed although `key.name` has no `-pss`.
+- The list does not depend on liboqs.
+- Traditional keys (3a) do not have the method: `TradKeyFactory.supported_algorithms` names them.
+
+```python
+class QuxPublicKey(PQKEMPublicKey):
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Qux algorithm names."""
+        return list(QUX_NAME_2_OID)
+
+
+class QuxPrivateKey(PQKEMPrivateKey):
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Qux algorithm names."""
+        return QuxPublicKey.supported_algorithms()
+```
 
 ## 3. One checklist per family
 
@@ -66,7 +95,8 @@ files change: split into stacked PRs (classes, tables, factory first).
 4. `types.py`: import both classes and add them to `__all__`, `TradSignKey` and
    `TradVerifyKey` (these feed `TradPrivateKey` and `SignKey`: a class only in
    `TradPrivateKey` gives `BadAlg` "not a signature private key"). Elsewhere import them from
-   `keyutils_py.types`. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
+   `keyutils_py.types`. A key that does not sign goes into `TradPrivateKey`
+   and `TradPublicKey` instead, as DH does. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
 5. Add `_TradAlgorithm(name, public_class, private_class, signature_oids)` to
    `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. SPKI and PKCS#8 loading and
    the certificate path of `compute.py` follow from it; generation by `AlgorithmIdentifier`
@@ -110,9 +140,9 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
    carries the OID with absent parameters; `validate_sig_alg_id` with NULL raises
    `BadSigAlgIDParams`.
 2. Subclass `PQSignaturePublicKey` and `PQSignaturePrivateKey` in `keys/sig_keys.py`; copy the
-   member set of `MLDSAPublicKey`/`MLDSAPrivateKey`. Define `_get_header_name` on BOTH classes
-   (without it the public PEM label is `PQ`, the private one `BASE`), `nist_level` when liboqs
-   is not the backend (the default reads liboqs data), and `from_private_bytes` raising
+   member set of `MLDSAPublicKey`/`MLDSAPrivateKey`, with `supported_algorithms` (section 2).
+   Define `_get_header_name` on BOTH classes (without it the public PEM label is `PQ`, the private
+   one `BASE`), `nist_level` when liboqs is not the backend (the default reads liboqs data), and `from_private_bytes` raising
    `InvalidKeyData` (the base raises `ValueError`). Proof: the first line of
    `private_bytes(Encoding.PEM, ...)` and of `public_key().public_bytes(Encoding.PEM, ...)`
    (`save_key` ignores the label); `estimate_key_security_strength` returns an `int`; a cut key
@@ -120,9 +150,9 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
 3. Add the prefix to both prefix maps, a branch in `generate_pq_key`, `_load_private_sig_key`,
    `load_public_key_from_spki` and `save_keys_with_support_seed`, and the class in the
    `_may_get_pub_key` tuple when the backend derives the public key. A seed/expandedKey/both
-   CHOICE private key (the ML-DSA and ML-KEM format) also needs CHOICE classes in
-   `data_objects.py`, `_pq_name_2_ser_structures`, the prefix test in `from_one_asym_key`
-   (else the bytes reach the raw loader) and a branch in
+   CHOICE private key (the ML-DSA and ML-KEM format) also needs its CHOICE classes,
+   from pyasn1-alt-modules if it has them, in `_pq_name_2_ser_structures`, the prefix test in
+   `from_one_asym_key` (else the bytes reach the raw loader) and a branch in
    `load_ml_private_key_from_one_asym_key` (its `else` returns `MLKEMPrivateKey`). Proof:
    `save_key` for each `save_type` (`seed`, `raw`, `seed_and_raw`), then
    `load_private_key_from_file`: `assertIsInstance` and equal `public_key()`.
@@ -147,9 +177,10 @@ for all PQ and stateful keys, in a PR of its own.
 
 1. `oids.py`: add `<FAM>_NAME_2_OID`, its `_OID_2_NAME`, and merge it into `PQ_KEM_NAME_2_OID`.
 2. Subclass `PQKEMPublicKey` and `PQKEMPrivateKey` in `keys/kem_keys.py`; copy the member set of
-   the ML-KEM classes. `encaps` MUST return `(shared_secret, ciphertext)`. Wrong key size MUST
-   raise `InvalidKeyData`: override `from_private_bytes`, whose base raises `ValueError`. Define
-   `_get_header_name` and, without liboqs, `nist_level`.
+   the ML-KEM classes, with `supported_algorithms` (section 2). `encaps` MUST return
+   `(shared_secret, ciphertext)`. Wrong key size MUST raise `InvalidKeyData`: override
+   `from_private_bytes`, whose base raises `ValueError`. Define `_get_header_name` and, without
+   liboqs, `nist_level`.
 3. In `pq_factory.py` add the prefix to both prefix maps, the names to `get_all_kem_algs`, a
    branch to `generate_pq_kem_key`, the prefix list of `_load_private_kem_key`, and the save and
    SPKI branches of 3b item 3 (a CHOICE KEM needs its whole list). Add `is_pq_kem_algorithm`
@@ -158,17 +189,18 @@ for all PQ and stateful keys, in a PR of its own.
 4. Hybrid: append new Chempat names at the END of `_CHEMPAT_NAMES` and composite KEM names at
    the END of `_COMPOSITE_KEM_MLKEM_NAMES`, or give the family a list of its own as
    `_COMPOSITE_KEM_FRODOKEM_NAMES` (OIDs are positional; a test pins an existing OID).
-   Also edit the combination lists in `hybrid_factory.py`, `COMPOSITE_KEM_LABELS`,
-   `CURVE_NAME_2_CONTEXT_NAME`. A composite KEM with a new KEM family also needs its class and
-   private key size in `_load_composite_kem_from_private_bytes`, and, if it carries the expanded
-   key, the FrodoKEM checks of `_save_keys_with_support_seed`, `_export_private_key` and
-   `_one_asymmetric_key_save_type`. A Chempat with a new KEM family also needs
+   `supported_algorithms` and the Chempat combinations of `hybrid_factory.py` follow. Also edit
+   `_COMPOSITE_KEM_COMBINATIONS` (its order sets the default of an incomplete request),
+   `COMPOSITE_KEM_LABELS`, `CURVE_NAME_2_CONTEXT_NAME`. A composite KEM with a new KEM family also
+   needs its class and private key size in `_load_composite_kem_from_private_bytes`, and, if it
+   carries the expanded key, the FrodoKEM checks of `_save_keys_with_support_seed`,
+   `_export_private_key` and `_one_asymmetric_key_save_type`. A Chempat with a new KEM family also needs
    `keys/chempat_key.py` (the `isinstance` chains of `from_public_bytes`, `get_context` and
-   `parse_keys`, a class pair).
+   `parse_keys`, a class pair whose public class sets `_pq_key_class`).
 5. Key agreement as KEM: `compute_encaps` wraps a bare EC, X25519 or X448 public key into
    `DHKEMPublicKey`; `compute_decaps` does NOT wrap the private key. A new curve needs
-   `KEY_TYPE_TO_ID`, `CURVE_NAMES_TO_INSTANCES`, `CURVE_2_COFACTORS` and, for generation by
-   `AlgorithmIdentifier`, `_curve_oid_to_name` in `keyutils.py`.
+   `KEY_TYPE_TO_ID`, `CURVE_NAMES_TO_INSTANCES` (generation by `AlgorithmIdentifier` follows) and
+   `CURVE_2_COFACTORS`.
 6. Proof: `ss, ct = compute_encaps(priv.public_key())`; `len(ct) == ct_length`;
    `compute_decaps(priv, ct) == ss`, also after `save_key` and reload; strength > 0.
 
@@ -178,6 +210,7 @@ for all PQ and stateful keys, in a PR of its own.
    family changes the parameter tables in `keys/stateful_sig_keys.py` and, for HSS, the name
    lists and regexes in `keys/hss_validation.py`.
 2. Subclass `PQHashStatefulSigPublicKey` and `PQHashStatefulSigPrivateKey`. Implement
+   `supported_algorithms` from the parameter table of the family (section 2). Implement
    `from_private_bytes(data)` yourself: the base classmethod is not abstract and returns `None`,
    and the factory passes no name. Implement `from_public_bytes(data)`, `sign`, `verify`,
    `get_leaf_index`, `max_sig_size`, `sigs_remaining`, `used_keys`, `hash_alg`,
@@ -284,7 +317,7 @@ Find names with `grep -n "^class\|def test" tests/<file>.py` (`test_exhaust_stfl
   submodule; `factories`, `keys`, `fips`, `data` are internals). It MUST NOT call a factory class
   or an underscore helper. Methods of a returned object (`key.public_key()`) are fine.
 - Prove private routing by the TYPE of the returned object: `assertIsInstance(x, Cls)` with
-  `Cls` from `keyutils_py.types`, plus a round trip. Every test has a GIVEN/WHEN/THEN
+  `Cls` imported as `AGENTS.md`, Rule 2 says, plus a round trip. Every test has a GIVEN/WHEN/THEN
   docstring. Use `unittest`.
 - Negative cases use the same functions: wrong OID, wrong parameters, truncated key, foreign key
   with the algorithm OID. Write crafted PEM files to a temporary directory (a truncated key:
@@ -395,7 +428,7 @@ for every name of the family table (a pre-hash name gives the pure key, so compa
 with `PQ_NAME_2_OID[key.name]`), `save_key` and reload for each `save_type`, then sign and verify,
 or `compute_encaps` and `compute_decaps`, or the leaf index of a stateful key. Import
 `generate_key`, `compute_encaps`, `compute_decaps` from `keyutils_py` and the classes from
-`keyutils_py.types` (exported there first).
+their `keys/` module (`AGENTS.md`, Rule 2).
 
 ## 6. Docs and housekeeping
 
@@ -446,7 +479,10 @@ Definition of done:
 
 2. Every `[H]` row of section 2 for your family has the new class or name, and every function
    of section 4 whose scope covers your family has a test for the new key.
-3. No test calls a factory, an underscore helper or a `keyutils_py.keys` class:
+3. No test calls a factory, an underscore helper or a `keyutils_py.keys` class. The only
+   matches allowed are the `oqs` patch of section 7 and the import of a PQ, stateful, hybrid or
+   traditional KEM class, for `isinstance` or to wrap a bare private key in `DHKEMPrivateKey` for
+   `compute_decaps`:
    `grep -nE "Factory|factories|keyutils_py\.keys|import .*\b_[a-z]|^ +_[a-z_]+,$" <test file>`.
 4. Round trip and negative cases (section 5) pass; `python -m unittest discover -s tests`
    passes (needs the `pq` extra: `tests/conftest.py` raises `ImportError` without liboqs).

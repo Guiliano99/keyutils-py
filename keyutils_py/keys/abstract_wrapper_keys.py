@@ -19,7 +19,7 @@ imports rewired to :mod:`keyutils_py.oids`.
 import base64
 import textwrap
 from abc import ABC, abstractmethod
-from typing import Any, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x448, x25519
@@ -247,7 +247,23 @@ class KEMPrivateKey(WrapperPrivateKey, ABC):
         return self.public_key().ct_length
 
 
-class PQPublicKey(WrapperPublicKey, ABC):
+class AlgorithmFamily(ABC):
+    """Base of the key classes that name the algorithms of their family.
+
+    The list of the class is the one place that names the family: the name check of the class and the
+    factories read it. The private class returns the list of its public class.
+    """
+
+    @classmethod
+    @abstractmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the algorithm names of this key family, as a new list.
+
+        The names do not depend on liboqs: a listed name can still raise ``MissingOQSDependencyError``.
+        """
+
+
+class PQPublicKey(WrapperPublicKey, AlgorithmFamily, ABC):
     """Post-quantum public key base class."""
 
     _other_name: str
@@ -316,7 +332,7 @@ class PQPublicKey(WrapperPublicKey, ABC):
         return len(self.public_bytes_raw())
 
 
-class PQPrivateKey(WrapperPrivateKey, ABC):
+class PQPrivateKey(WrapperPrivateKey, AlgorithmFamily, ABC):
     """Post-quantum private key base class."""
 
     _other_name: str
@@ -473,7 +489,7 @@ class TradKEMPrivateKey(KEMPrivateKey, ABC):
 
 
 class HybridPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp = HybridTradPubComp](
-    WrapperPublicKey, ABC
+    WrapperPublicKey, AlgorithmFamily, ABC
 ):
     """Abstract class for hybrid public keys."""
 
@@ -509,7 +525,7 @@ class HybridPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp =
 
 
 class HybridPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivComp = HybridTradPrivComp](
-    WrapperPrivateKey, ABC
+    WrapperPrivateKey, AlgorithmFamily, ABC
 ):
     """Abstract class for hybrid private keys."""
 
@@ -784,24 +800,6 @@ class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: Hybri
         """
         predefined_values = [2048, 3072, 4096]
         return min(predefined_values, key=lambda x: abs(x - value))
-
-    def _get_trad_key_name(self) -> str:
-        if isinstance(self.trad_key, rsa.RSAPrivateKey):
-            return f"rsa{self._get_rsa_size(self.trad_key.key_size)}"
-        if isinstance(self.trad_key, ec.EllipticCurvePrivateKey):
-            _curve = self.trad_key.curve.name
-            if "kem" in self.name:
-                return f"ecdh-{_curve}"
-            return f"ecdsa-{_curve}"
-        if isinstance(self.trad_key, ed25519.Ed25519PrivateKey):
-            return "ed25519"
-        if isinstance(self.trad_key, ed448.Ed448PrivateKey):
-            return "ed448"
-        if isinstance(self.trad_key, x25519.X25519PrivateKey):
-            return "x25519"
-        if isinstance(self.trad_key, x448.X448PrivateKey):
-            return "x448"
-        raise ValueError("Unsupported key type: " + str(type(self.trad_key)))
 
 
 class AbstractHybridRawPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKEMTradPub = HybridKEMTradPub](

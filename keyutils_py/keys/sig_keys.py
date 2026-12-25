@@ -28,7 +28,7 @@ and format.
 
 import logging
 import os
-from typing import Optional, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -45,12 +45,17 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mldsa_pub,
 )
 from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
-from keyutils_py.oids import SLH_DSA_PRE_HASH_NAME_2_OID, compute_hash, sha_alg_name_to_oid
+from keyutils_py.oids import (
+    FALCON_NAME_2_OID,
+    ML_DSA_NAME_2_OID,
+    PQ_SIG_PRE_HASH_NAME_2_OID,
+    SLH_DSA_NAME_2_OID,
+    SLH_DSA_PRE_HASH_NAME_2_OID,
+    compute_hash,
+    sha_alg_name_to_oid,
+)
 from keyutils_py.types import PQSignaturePrivateKey, PQSignaturePublicKey
 from keyutils_py.utils import encode_to_der, oqs
-
-FALCON_NAMES = ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
-ML_DSA_NAMES = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
 
 # Mapping of SLH-DSA algorithm names to their liboqs counterparts.
 SLH_DSA_LIBOQS_NAME_MAP = {
@@ -91,6 +96,11 @@ class MLDSAPublicKey(PQSignaturePublicKey):
     """
 
     _native_key: Optional[NativeMLDSAPub]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return [name for name in ML_DSA_NAME_2_OID if name not in PQ_SIG_PRE_HASH_NAME_2_OID]
 
     def _initialize_key(self) -> None:
         """Initialize the ML-DSA public key."""
@@ -196,7 +206,7 @@ class MLDSAPublicKey(PQSignaturePublicKey):
         :param name: The name to check.
         """
         name = name.lower()
-        if name not in ML_DSA_NAMES:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid signature algorithm name provided: {name}.")
 
         return name, name.upper()
@@ -237,6 +247,11 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
     """
 
     _native_key: Optional[NativeMLDSAPriv]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return MLDSAPublicKey.supported_algorithms()
 
     def _derive_public_key(self, sk: bytes) -> bytes:
         """Derive the public key from the given ML-DSA secret key.
@@ -392,7 +407,7 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
     def _check_name(self, name: str):
         """Check if the name is valid."""
         name = name.lower()
-        if name not in ML_DSA_NAMES:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid signature algorithm name provided.: {name}")
 
         return name, name.upper()
@@ -509,6 +524,11 @@ def _get_liboqs_slh_dsa_name(alg_name: str, hash_alg: Optional[str]) -> str:
 
 class SLHDSAPublicKey(PQSignaturePublicKey):
     """Represent an SLH-DSA public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return [name for name in SLH_DSA_NAME_2_OID if name not in PQ_SIG_PRE_HASH_NAME_2_OID]
 
     @property
     def nist_level(self) -> int:
@@ -640,6 +660,11 @@ class SLHDSAPublicKey(PQSignaturePublicKey):
 
 class SLHDSAPrivateKey(PQSignaturePrivateKey):
     """Represents an SLH-DSA private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return SLHDSAPublicKey.supported_algorithms()
 
     @property
     def key_size(self) -> int:
@@ -853,29 +878,6 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 
         return s_key
 
-    @classmethod
-    def _verify_loaded_key(cls, alg_name: str, data: bytes, public_key: Optional[bytes] = None) -> "SLHDSAPrivateKey":
-        """Verify the loaded key."""
-        obj = cls(alg_name=alg_name)
-        _n = obj._slh_class.n
-
-        if len(data) == 3 * _n:
-            s_key = cls.from_seed(alg_name=alg_name, seed=data)
-
-        elif len(data) != 4 * _n:
-            raise ValueError(f"Invalid private key size. Expected: {4 * _n}, got: {len(data)}")
-        else:
-            s_key = SLHDSAPrivateKey(alg_name=alg_name, private_bytes=data, public_key=public_key)
-
-        if public_key is not None:
-            if len(public_key) != 2 * _n:
-                raise ValueError(f"Invalid public key size. Expected: {2 * _n}, got: {len(public_key)}")
-
-            if s_key.public_key().public_bytes_raw() != public_key:
-                raise ValueError("The provided public key does not match the private key.")
-
-        return s_key
-
     @staticmethod
     def _seed_size(name: str) -> int:
         """Return the size of the seed used for SLH-DSA key generation."""
@@ -897,14 +899,19 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 class FalconPublicKey(PQSignaturePublicKey):
     """Represent a Falcon public key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Falcon algorithm names."""
+        return list(FALCON_NAME_2_OID)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name, for the PEM header."""
         return b"FALCON"
 
     def _check_name(self, name: str):
         """Check if the parsed name is valid."""
-        if name not in FALCON_NAMES:
-            names = ", ".join(f"`{name}`" for name in FALCON_NAMES)
+        if name not in self.supported_algorithms():
+            names = ", ".join(f"`{name}`" for name in self.supported_algorithms())
             raise ValueError(f"Invalid `Falcon` signature algorithm name provided.: {name} Supported names: {names}")
 
         return name, name.capitalize()
@@ -927,6 +934,11 @@ class FalconPublicKey(PQSignaturePublicKey):
 class FalconPrivateKey(PQSignaturePrivateKey):
     """Represent a Falcon private key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Falcon algorithm names."""
+        return FalconPublicKey.supported_algorithms()
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"FALCON"
@@ -940,7 +952,7 @@ class FalconPrivateKey(PQSignaturePrivateKey):
 
         :param name: The name to check.
         """
-        names = ", ".join(f"`{name}`" for name in FALCON_NAMES)
-        if name not in FALCON_NAMES:
+        names = ", ".join(f"`{name}`" for name in self.supported_algorithms())
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid `Falcon` signature algorithm name provided.: {name} Supported names: {names}")
         return name, name.capitalize()

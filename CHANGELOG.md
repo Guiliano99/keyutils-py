@@ -7,6 +7,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `load_private_key_from_file` reads the encrypted PEM format of the cmp-test-suite, a `<NAME> PRIVATE KEY` block with
+  `Proc-Type` and `DEK-Info` headers. Only the label `AES-256-CBC` is accepted, the one that the cmp-test-suite writes;
+  `AES-128-CBC`, `AES-192-CBC` and every other label raise a `ValueError`
+  ([#54](https://github.com/Guiliano99/keyutils-py/issues/54)). Before, such a file failed with a base64 error.
 - Composite FrodoKEM keys, the 8 algorithms of
   [draft-song-lamps-pq-composite-frodokem-02](https://www.ietf.org/archive/id/draft-song-lamps-pq-composite-frodokem-02.txt):
   `composite-kem-frodokem-976-<shake|aes>-<rsa3072|x25519>` and
@@ -17,6 +21,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
+- Every post-quantum, stateful-hash and hybrid key class has the classmethod `supported_algorithms`, which returns
+  the algorithm names of its family (a Chempat subclass: those with its KEM).
 - DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
   `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
   `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
@@ -77,6 +83,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
+  outside this package must define it before it can be instantiated.
 - Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
   took 0.8 to 2.2 seconds for each key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
@@ -158,6 +166,11 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Removed
 
+The ASN.1 classes `MLDSA<44|65|87>PrivateKeyASN1`, `MLKEM<512|768|1024>PrivateKeyASN1`, `BothMLDSA<44|65|87>` and
+`BothMLKEM<512|768|1024>` of `keyutils_py.data_objects`. Use `rfc9881.ML_DSA_<44|65|87>_PrivateKey` and
+`rfc9935.ML_KEM_<512|768|1024>_PrivateKey` of `pyasn1-alt-modules`, as the package now does. The DER of saved keys does
+not change ([#47](https://github.com/Guiliano99/keyutils-py/issues/47)).
+
 These FrodoKEM versions are no longer supported because the draft assigns them
 no OID, so they cannot be used in X.509 / PKIX structures:
 
@@ -168,6 +181,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
+  `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
   draft-ietf-lamps-pq-composite-kem-24 Section 4 require: `RSAPublicKey`, `RSAPrivateKey` or `ECPrivateKey`. A PKCS #8
   private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
@@ -177,6 +192,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
   RSA key. `HybridKEMPrivateKey` checked for an EC public key where its traditional half is a private key.
+- `generate_key("composite-sig", curve=...)` works with a curve alone and generates the first combination with it. It
+  raised `AttributeError`. A curve that no combination has raises `ValueError`.
 - An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as
   RFC 9881 Section 8.2 and RFC 9935 Section 8 require: `MismatchingKey` from the loaders, `InvalidKeyData` from
   `MLKEMPrivateKey.from_private_bytes`. Such a key was loaded before.
@@ -189,11 +206,15 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.
+- An XMSSMT public or private key that names an unknown or unsupported parameter set is refused with `InvalidKeyData`,
+  as an XMSS key already was. It raised `KeyError`.
 - `==` of post-quantum, hybrid and traditional KEM private keys compares the keys. It compared only the class, so two
   different keys of the same class were equal. A stateful key that has signed is not equal to an older copy of itself.
 - `to_spki()` of a composite KEM public key works; it raised a `TypeError`.
 - `==` of post-quantum public keys compares the algorithm too. The same bytes loaded for two SLH-DSA, FrodoKEM or Falcon
   parameter sets of the same size were equal.
+- An HSS private key that states another number of levels than its data has is refused with `InvalidKeyData` at once.
+  The loader generated a new key for each missing level first, so a malformed key could block it.
 - A failed load of an encrypted private key now always raises the same error. A wrong password, a damaged file and an
   unsupported key type all raise `InvalidKeyData` with one message, in `load_private_key_from_file`,
   `DSAPrivateKey.load` and `DHPrivateKey.load`. Before, `load_private_key_from_file` raised `ValueError`, `InvalidKeyData`, `NotImplementedError` or
@@ -204,8 +225,13 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   form has its seed too.
 - `PQKeyFactory.validate_pq_key_export` accepts an SLH-DSA key that was saved with `save_type="seed_and_raw"`. It
   expected the seed in front of the 4n octets, a form that the package never writes.
+- `generate_key_based_on_alg_id` generates an EC key on `secp256k1`. It raised `ValueError` for this curve, because it had
+  its own list of curves.
 - `public_bytes()` without arguments returns the DER-encoded `SubjectPublicKeyInfo` for post-quantum, hybrid,
   RSA-KEM and DHKEM public keys. The old default, `Encoding.Raw` with `SubjectPublicKeyInfo`, always raised an error.
+- `save_key` refuses `save_type="raw"` and `"seed_and_raw"` for a composite ML-DSA or ML-KEM key with `ValueError`, as
+  `prepare_one_asymmetric_key` does: the standards define only the seed form. It wrote a file that could not be loaded,
+  or raised `AttributeError`.
 - `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works
   for every Chempat algorithm; it read a length prefix that only the PKCS#8
   export wrote. The PKCS#8 export of a Chempat key with ML-KEM loads with
