@@ -9,7 +9,7 @@
 
 """Composite Signature Implementation (draft-ietf-lamps-pq-composite-sigs)."""
 
-from typing import Optional
+from typing import List, Optional
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
@@ -76,6 +76,11 @@ class CompositeSigPublicKey(
     """Composite Signature public key."""
 
     _name = "composite-sig"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
+        return list(COMPOSITE_SIG_NAME_TO_OID)
 
     def __init__(
         self,
@@ -209,6 +214,11 @@ class CompositeSigPrivateKey(
     """Composite Signature private key."""
 
     _name = "composite-sig"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
+        return CompositeSigPublicKey.supported_algorithms()
 
     def __init__(
         self,

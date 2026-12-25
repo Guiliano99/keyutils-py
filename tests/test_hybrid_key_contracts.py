@@ -12,6 +12,10 @@ from pyasn1.type import univ
 class _HybridSigKey(HybridSigPublicKey):
     """Smallest concrete key that inherits ``name`` from ``HybridSigPublicKey``."""
 
+    @classmethod
+    def supported_algorithms(cls):
+        return ["hybrid-sig-ml-dsa-87-ed448"]
+
     def get_oid(self):
         return univ.ObjectIdentifier("1.2.3")
 
