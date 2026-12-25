@@ -107,45 +107,24 @@ class PQKeyFactory(AbstractKeyFactory):
         return any(s.startswith(p) for p in prefixes)
 
     @staticmethod
-    def _load_and_validate(
-        private_cls: "Type[PQPrivateKey]",
-        name: str,
-        private_bytes: bytes,
-        public_bytes: Optional[bytes],
-    ) -> PQPrivateKey:
-        key = private_cls.from_private_bytes(data=private_bytes, name=name)  # type: ignore
+    def _load_slh_dsa_private_key(name: str, private_bytes: bytes, public_bytes: Optional[bytes]) -> SLHDSAPrivateKey:
+        """Load an SLH-DSA private key and check the public key, if there is one."""
+        if name in PQ_SIG_PRE_HASH_NAME_2_OID:
+            name = name.rsplit("-", 1)[0]
+
+        key = SLHDSAPrivateKey.from_private_bytes(data=private_bytes, name=name)
 
         if public_bytes:
             pub = key.public_key().from_public_bytes(data=public_bytes, name=name)
             if key.public_key() != pub:
                 raise MismatchingKey(f"{name} public key does not match the private key.")
 
-        return private_cls(
+        return SLHDSAPrivateKey(
             alg_name=name,
             private_bytes=key.private_bytes_raw(),
             public_key=public_bytes,
             seed=key._seed,  # pylint: disable=protected-access
         )
-
-    @staticmethod
-    def _load_from_one_asym_key_bytes(
-        name: str,
-        private_bytes: bytes,
-        public_bytes: Optional[bytes],
-    ) -> PQPrivateKey:
-        if name in PQ_SIG_PRE_HASH_NAME_2_OID:
-            name = name.rsplit("-", 1)[0]
-
-        if name.startswith("ml-dsa-"):
-            cls_name: Type[PQPrivateKey] = MLDSAPrivateKey
-        elif name.startswith("slh-dsa"):
-            cls_name = SLHDSAPrivateKey
-        elif name.startswith("ml-kem"):
-            cls_name = MLKEMPrivateKey
-        else:
-            raise NotImplementedError(f"Unimplemented algorithm: {name}")
-
-        return PQKeyFactory._load_and_validate(cls_name, name, private_bytes, public_bytes)
 
     @staticmethod
     def _decode_ml_private_key(name: str, private_bytes: bytes) -> Tuple[KeySaveType, Optional[bytes], Optional[bytes]]:
@@ -555,7 +534,7 @@ class PQKeyFactory(AbstractKeyFactory):
                 ) from e
 
         if name.startswith("slh-dsa"):
-            return PQKeyFactory._load_from_one_asym_key_bytes(name, private_bytes, public_bytes)
+            return PQKeyFactory._load_slh_dsa_private_key(name, private_bytes, public_bytes)
 
         return PQKeyFactory._load_private_key_from_pkcs8(
             alg_id=one_asym_key["privateKeyAlgorithm"],
