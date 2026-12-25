@@ -702,6 +702,14 @@ def get_curve_instance(curve_name: str) -> ec.EllipticCurve:
     return CURVE_NAMES_TO_INSTANCES[curve_name]
 
 
+def get_curve_name_by_oid(oid: univ.ObjectIdentifier) -> str:
+    """Return the name of the curve with the ``namedCurve`` *oid*, as :func:`get_curve_instance` takes it."""
+    for name, curve_oid in CURVE_NAME_2_OID.items():
+        if curve_oid == oid:
+            return name
+    raise ValueError(f"Unsupported EC curve OID: {oid}")
+
+
 def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:
     """Return the :mod:`cryptography` hash instance for *alg* (e.g. ``"sha256"``)."""
     try:
