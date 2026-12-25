@@ -235,9 +235,12 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey[MLKEMPrivateKey, x25519.X25519
         """Decapsulate an XWing ciphertext.
 
         :param ct: 1120-byte concatenation of ML-KEM-768 (1088) and X25519 (32) ciphertexts.
+        :raises ValueError: If ``ct`` is not exactly 1120 bytes long.
         """
+        if len(ct) != 1120:
+            raise ValueError(f"Invalid X-Wing ciphertext length. Expected: 1120, got: {len(ct)}")
         ct_M = ct[:1088]
-        ct_X = ct[1088:1120]
+        ct_X = ct[1088:]
         ss_M = self.pq_key.decaps(ct_M)
         ss_X = self._trad_key.exchange(x25519.X25519PublicKey.from_public_bytes(ct_X))
         pk_X = self._trad_key.public_key().public_bytes_raw()

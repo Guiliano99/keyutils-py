@@ -204,6 +204,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - Without liboqs, `decaps` of an ML-KEM key refuses a ciphertext that is too long with `ValueError`, as FIPS 203
   Section 7.3 requires. It returned a wrong shared secret for ML-KEM-512, and for ML-KEM-768 and ML-KEM-1024 keys that
   were loaded in the expanded form.
+- `decaps` of an X-Wing key refuses a ciphertext that is longer than 1120 octets with `ValueError`. It ignored the
+  additional octets and returned the shared secret.
 - The FrodoKEM key classes check the length of raw keys without liboqs too. They accepted any length, so a Chempat
   public key with a FrodoKEM key that was cut off was loaded. A private key of the wrong length now raises
   `InvalidKeyData` with liboqs as well, like a public key and an ML-KEM key. It raised `ValueError`.

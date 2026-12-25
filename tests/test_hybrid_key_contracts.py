@@ -4,7 +4,7 @@
 
 import unittest
 
-from keyutils_py import generate_key, load_public_key_from_spki, prepare_spki
+from keyutils_py import compute_decaps, compute_encaps, generate_key, load_public_key_from_spki, prepare_spki
 from keyutils_py.types import HybridSigPublicKey
 from pyasn1.type import univ
 
@@ -49,6 +49,20 @@ class TestEncapsWithoutArguments(unittest.TestCase):
                 trad_key = generate_key(alg).trad_key
                 shared_secret, ct = trad_key.public_key().encaps()
                 self.assertEqual(trad_key.decaps(ct), shared_secret)
+
+
+class TestXWingCiphertextLength(unittest.TestCase):
+    def test_ciphertext_of_the_wrong_length_is_refused(self):
+        """GIVEN an X-Wing key and a valid ciphertext of 1120 octets.
+        WHEN an empty, a too short or a too long ciphertext is decapsulated.
+        THEN ValueError that names the length, instead of a shared secret or an error about one half.
+        """
+        key = generate_key("xwing")
+        shared_secret, ct = compute_encaps(key.public_key())
+        self.assertEqual(compute_decaps(key, ct), shared_secret)
+        for changed in (b"", ct[:-1], ct + b"\x00", ct + ct):
+            with self.subTest(length=len(changed)), self.assertRaisesRegex(ValueError, f"got: {len(changed)}"):
+                compute_decaps(key, changed)
 
 
 class TestCompositePublicKeyToSpki(unittest.TestCase):
