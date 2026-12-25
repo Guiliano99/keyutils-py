@@ -32,7 +32,7 @@ crypto library:
 |---|---|
 | `keyutils_py/keyutils.py` | Generate, save, load, SPKI (`prepare_spki`), alg-id builders, negative-test helpers |
 | `keyutils_py/compute.py` | Sign, verify, encaps, decaps, ECDH, RSA key transport |
-| `keyutils_py/types.py` | Key classes and aliases: the one place key types are imported from |
+| `keyutils_py/types.py` | Aliases, abstract, DSA and DH key classes: import them from here, with the exception in Rule 2 |
 | `keyutils_py/security.py` | Key security strength (`estimate_key_security_strength`) |
 | `keyutils_py/keys/`, `keyutils_py/factories/` | Key classes and per-family factories that generate and load them (internal) |
 | `keyutils_py/fips/` | Vendored FIPS 203/204/205 and FrodoKEM code: keep as is, ruff, pylint and pyright skip it |
@@ -152,7 +152,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   RSA and EC algorithm identifier, and `compute.py` and `security.py` dispatch keys with
   `isinstance`. Only `_public_key_from_cert` in `compute.py` calls a factory.
 - `factories/hybrid_factory.py`, the hybrid key modules, `keyutils.py`, `compute.py`,
-  `security.py` and most tests still import key classes that `types.py` provides from `keys/*` and
+  `security.py` and some tests still import key classes that `types.py` provides from `keys/*` and
   `cryptography`, and `pq_factory.py` and `pq_stfl_factory.py` from `keys/*` (`keys/kem_mechanism.py` and
   `keys/serialize_utils.py` name classes such as `rsa.RSAPrivateKey` through the `cryptography`
   module).
