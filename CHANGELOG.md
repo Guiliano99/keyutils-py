@@ -166,6 +166,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
+  `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
 - `encaps()` of a `DHKEMPublicKey`, such as the traditional half of a composite KEM or Chempat key, works without
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
