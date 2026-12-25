@@ -12,8 +12,11 @@
 import os
 import tempfile
 import unittest
+from contextlib import nullcontext
+from unittest import mock
 
 from pyasn1.codec.der.encoder import encode as der_encode
+from pyasn1.type import univ
 
 from keyutils_py import (
     generate_key,
@@ -146,6 +149,22 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         loaded = load_private_key_from_one_asym_key(structure)
         self.assertEqual(loaded, key)
         self.assertEqual(private_key_to_private_numbers(loaded), private_key_to_private_numbers(key))
+
+    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
+    def test_frodokem_private_key_of_the_wrong_length_is_refused(self):
+        """GIVEN a FrodoKEM key structure, whose private key is empty, one octet too short or one too long.
+        WHEN it is loaded, with liboqs and with the Python implementation.
+        THEN InvalidKeyData.
+        """
+        structure = prepare_one_asymmetric_key(generate_key("frodokem-976-shake"), key_save_type="raw")
+        private_key = structure["privateKey"].asOctets()
+        without_oqs = mock.patch("keyutils_py.keys.kem_keys.oqs", None)
+        for backend, context in (("liboqs", nullcontext()), ("Python", without_oqs)):
+            with context:
+                for changed in (b"", private_key[:-1], private_key + b"\x00"):
+                    structure["privateKey"] = univ.OctetString(changed)
+                    with self.subTest(backend=backend, length=len(changed)), self.assertRaises(InvalidKeyData):
+                        load_private_key_from_one_asym_key(structure)
 
 
 class TestFrodoKEMOIDTable(unittest.TestCase):

@@ -180,6 +180,12 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as
   RFC 9881 Section 8.2 and RFC 9935 Section 8 require: `MismatchingKey` from the loaders, `InvalidKeyData` from
   `MLKEMPrivateKey.from_private_bytes`. Such a key was loaded before.
+- Without liboqs, `decaps` of an ML-KEM key refuses a ciphertext that is too long with `ValueError`, as FIPS 203
+  Section 7.3 requires. It returned a wrong shared secret for ML-KEM-512, and for ML-KEM-768 and ML-KEM-1024 keys that
+  were loaded in the expanded form.
+- The FrodoKEM key classes check the length of raw keys without liboqs too. They accepted any length, so a Chempat
+  public key with a FrodoKEM key that was cut off was loaded. A private key of the wrong length now raises
+  `InvalidKeyData` with liboqs as well, like a public key and an ML-KEM key. It raised `ValueError`.
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.
