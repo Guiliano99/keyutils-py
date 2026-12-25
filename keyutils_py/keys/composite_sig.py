@@ -12,9 +12,8 @@
 from typing import List, Optional
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
-from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280
 
@@ -25,7 +24,6 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     HybridSigPrivateKey,
     HybridSigPublicKey,
 )
-from keyutils_py.keys.serialize_utils import prepare_rsa_private_key
 from keyutils_py.keys.sig_keys import MLDSAPrivateKey, MLDSAPublicKey
 from keyutils_py.oids import (
     COMPOSITE_SIG_INNER_HASH_OID_2_NAME,
@@ -81,25 +79,6 @@ class CompositeSigPublicKey(
     def supported_algorithms(cls) -> List[str]:
         """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
         return list(COMPOSITE_SIG_NAME_TO_OID)
-
-    def __init__(
-        self,
-        pq_key: MLDSAPublicKey,
-        trad_key: HybridSigTradPub,
-    ) -> None:
-        """Initialise the composite public key.
-
-        :param pq_key: ML-DSA public key half.
-        :param trad_key: Traditional public key half (RSA, ECDSA, or EdDSA).
-        """
-        super().__init__(pq_key, trad_key)
-
-    def _export_public_key(self) -> bytes:
-        return self.pq_key.public_bytes_raw() + self.encode_trad_part()
-
-    def public_bytes_raw(self) -> bytes:
-        """Return the raw byte concatenation of the PQ and traditional public keys."""
-        return self._export_public_key()
 
     @property
     def name(self) -> str:
@@ -188,11 +167,6 @@ class CompositeSigPublicKey(
         self.pq_key.verify(data=m_prime, signature=mldsa_sig, ctx=label)
         self._verify_trad(data=m_prime, signature=trad_sig, use_pss=use_pss)
 
-    @property
-    def key_size(self) -> int:
-        """Return the encoded public-key size in bytes."""
-        return len(self.public_bytes_raw())
-
     def to_spki(
         self,
         use_pss: Optional[bool] = None,
@@ -219,29 +193,6 @@ class CompositeSigPrivateKey(
     def supported_algorithms(cls) -> List[str]:
         """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
         return CompositeSigPublicKey.supported_algorithms()
-
-    def __init__(
-        self,
-        pq_key: MLDSAPrivateKey,
-        trad_key: HybridSigTradPriv,
-    ) -> None:
-        """Initialise the composite private key.
-
-        :param pq_key: ML-DSA private key half.
-        :param trad_key: Traditional private key half (RSA, ECDSA, or EdDSA).
-        """
-        super().__init__(pq_key, trad_key)
-
-    def _export_trad_key(self) -> bytes:
-        if isinstance(self._trad_key, rsa.RSAPrivateKey):
-            return prepare_rsa_private_key(self._trad_key)
-        if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):
-            return self._trad_key.private_bytes(
-                encoding=Encoding.DER,
-                format=PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption(),
-            )
-        return self._trad_key.private_bytes_raw()
 
     def public_key(self) -> CompositeSigPublicKey:
         """Return the matching composite public key."""
@@ -333,8 +284,3 @@ class CompositeSigPrivateKey(
         mldsa_sig = self._pq_key.sign(data=m_prime, ctx=label)
         trad_sig = self._sign_trad(data=m_prime, use_pss=use_pss)
         return mldsa_sig + trad_sig
-
-    @property
-    def key_size(self) -> int:
-        """Return the encoded private-key size in bytes."""
-        return len(self._export_private_key())

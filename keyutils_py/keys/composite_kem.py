@@ -143,13 +143,6 @@ class CompositeKEMPublicKey(
         combined_ss = self.kem_combiner(mlkem_ss, trad_ss, trad_ct, self.encode_trad_part(), use_in_cms=use_in_cms)
         return combined_ss, mlkem_ct + trad_ct
 
-    def _export_public_key(self) -> bytes:
-        return self.pq_key.public_bytes_raw() + self._trad_key.encode()
-
-    def public_bytes_raw(self) -> bytes:
-        """Return the raw byte concatenation of the PQ and traditional public keys."""
-        return self._export_public_key()
-
 
 class CompositeKEMPrivateKey(
     HybridKEMPrivateKey[PQKEMPrivateKey, TradKEMPrivateKey],
