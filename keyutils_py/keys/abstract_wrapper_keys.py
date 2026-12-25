@@ -801,24 +801,6 @@ class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: Hybri
         predefined_values = [2048, 3072, 4096]
         return min(predefined_values, key=lambda x: abs(x - value))
 
-    def _get_trad_key_name(self) -> str:
-        if isinstance(self.trad_key, rsa.RSAPrivateKey):
-            return f"rsa{self._get_rsa_size(self.trad_key.key_size)}"
-        if isinstance(self.trad_key, ec.EllipticCurvePrivateKey):
-            _curve = self.trad_key.curve.name
-            if "kem" in self.name:
-                return f"ecdh-{_curve}"
-            return f"ecdsa-{_curve}"
-        if isinstance(self.trad_key, ed25519.Ed25519PrivateKey):
-            return "ed25519"
-        if isinstance(self.trad_key, ed448.Ed448PrivateKey):
-            return "ed448"
-        if isinstance(self.trad_key, x25519.X25519PrivateKey):
-            return "x25519"
-        if isinstance(self.trad_key, x448.X448PrivateKey):
-            return "x448"
-        raise ValueError("Unsupported key type: " + str(type(self.trad_key)))
-
 
 class AbstractHybridRawPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKEMTradPub = HybridKEMTradPub](
     HybridKEMPublicKey[PQT, TradT], ABC
