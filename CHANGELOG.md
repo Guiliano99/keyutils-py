@@ -167,6 +167,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.
+- `==` of post-quantum, hybrid and traditional KEM private keys compares the keys. It compared only the class, so two
+  different keys of the same class were equal. A stateful key that has signed is not equal to an older copy of itself.
 - A failed load of an encrypted private key now always raises the same error. A wrong password, a damaged file and an
   unsupported key type all raise `InvalidKeyData` with one message, in `load_private_key_from_file`,
   `DSAPrivateKey.load` and `DHPrivateKey.load`. Before, `load_private_key_from_file` raised `ValueError`, `InvalidKeyData`, `NotImplementedError` or
