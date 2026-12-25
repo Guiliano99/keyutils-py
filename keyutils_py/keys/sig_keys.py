@@ -664,8 +664,6 @@ class SLHDSAPublicKey(PQSignaturePublicKey):
 class SLHDSAPrivateKey(PQSignaturePrivateKey):
     """Represents an SLH-DSA private key."""
 
-    _other_name: str  # type: ignore
-
     @classmethod
     def supported_algorithms(cls) -> List[str]:
         """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
