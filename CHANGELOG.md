@@ -196,6 +196,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.
+- An XMSSMT public or private key that names an unknown or unsupported parameter set is refused with `InvalidKeyData`,
+  as an XMSS key already was. It raised `KeyError`.
 - `==` of post-quantum, hybrid and traditional KEM private keys compares the keys. It compared only the class, so two
   different keys of the same class were equal. A stateful key that has signed is not equal to an older copy of itself.
 - `to_spki()` of a composite KEM public key works; it raised a `TypeError`.
