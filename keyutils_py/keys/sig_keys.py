@@ -641,8 +641,6 @@ class SLHDSAPublicKey(PQSignaturePublicKey):
 class SLHDSAPrivateKey(PQSignaturePrivateKey):
     """Represents an SLH-DSA private key."""
 
-    _other_name: str  # type: ignore
-
     @property
     def key_size(self) -> int:
         """Return the size of the private key."""

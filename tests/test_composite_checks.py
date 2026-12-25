@@ -7,8 +7,10 @@ import unittest
 import keyutils_py as keys
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from keyutils_py import (
     generate_key,
+    load_private_key_from_one_asym_key,
     load_public_key_from_spki,
     prepare_one_asymmetric_key,
     prepare_spki,
@@ -17,10 +19,23 @@ from keyutils_py import (
     verify_signature,
     verify_signature_with_alg_id,
 )
-from keyutils_py.exceptions import BadSigAlgID, BadSigAlgIDParams, InvalidKeyCombination
+from keyutils_py.exceptions import BadSigAlgID, BadSigAlgIDParams, InvalidKeyCombination, InvalidKeyData
 from keyutils_py.oids import COMPOSITE_SIG_NAME_TO_OID, PQ_NAME_2_OID
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280
+
+
+# A test key made with: openssl ec -param_enc explicit -outform DER
+_P256_EXPLICIT_PARAMETERS = bytes.fromhex(
+    "3082016802010104200a3b60dfe80202cf3ff480e30cd27cad6b450ef2f51eb1febf27908463a00721a081fa3081f7020101"
+    "302c06072a8648ce3d0101022100ffffffff00000001000000000000000000000000ffffffffffffffffffffffff305b0420"
+    "ffffffff00000001000000000000000000000000fffffffffffffffffffffffc04205ac635d8aa3a93e7b3ebbd55769886bc"
+    "651d06b0cc53b0f63bce3c3e27d2604b031500c49d360886e704936a6678e1139d26b7819f7e900441046b17d1f2e12c4247"
+    "f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6"
+    "406837bf51f5022100ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551020101a14403420004"
+    "85d8352fc72ebf7726c9286e6bdd43ad8f304d559f50b51b664806edd70d9df10ca96536dbd2f419473d2cd369cc28b80d8a"
+    "47ea053a9731e8e7e5312fd58a6f"
+)
 
 
 def _alg_id(oid) -> rfc5280.AlgorithmIdentifier:
@@ -105,6 +120,76 @@ class TestCompositeKeyWithUnregisteredRsaSize(unittest.TestCase):
         ):
             with self.subTest(name=name), self.assertRaises(InvalidKeyCombination):
                 call()
+
+
+class TestEncodingOfTheTraditionalKey(unittest.TestCase):
+    """RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-24 Section 4 allow one encoding for each key."""
+
+    RSA_ALGS = ("composite-sig-ml-dsa-44-rsa2048", "composite-kem-ml-kem-768-rsa2048")
+    EC_ALGS = ("composite-sig-ml-dsa-44-ecdsa-secp256r1", "composite-kem-ml-kem-768-ecdh-secp256r1")
+
+    @staticmethod
+    def _crypto_key(key):
+        """Return the ``cryptography`` key of the traditional half; a composite KEM key wraps it."""
+        return getattr(key.trad_key, "_private_key", key.trad_key)
+
+    def test_public_key_with_an_spki_as_rsa_key_raises_invalid_key_data(self):
+        """GIVEN composite public keys whose RSA half is an SPKI, cut off, followed by one more octet, or empty.
+        WHEN they are loaded.
+        THEN InvalidKeyData: the RSA key MUST be an RSAPublicKey, which loads.
+        """
+        for alg in self.RSA_ALGS:
+            key = generate_key(alg)
+            rsa_key = self._crypto_key(key).public_key()
+            rsa_der = rsa_key.public_bytes(Encoding.DER, PublicFormat.PKCS1)
+            pq_bytes = prepare_spki(key.public_key())["subjectPublicKey"].asOctets()[: -len(rsa_der)]
+
+            def load(data, key=key, pq_bytes=pq_bytes):
+                spki = prepare_spki(key.public_key())
+                spki["subjectPublicKey"] = univ.BitString.fromOctetString(pq_bytes + data)
+                return load_public_key_from_spki(spki)
+
+            self.assertEqual(load(rsa_der), key.public_key())
+            for name, data in (
+                ("spki", rsa_key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)),
+                ("short", rsa_der[:-1]),
+                ("trailing", rsa_der + b"\x00"),
+                ("empty", b""),
+            ):
+                with self.subTest(alg=alg, name=name), self.assertRaises(InvalidKeyData):
+                    load(data)
+
+    def test_private_key_with_a_pkcs8_traditional_key_raises_invalid_key_data(self):
+        """GIVEN composite private keys whose RSA or EC half is a PKCS #8 structure.
+        WHEN they are loaded.
+        THEN InvalidKeyData: the half MUST be an RSAPrivateKey or an ECPrivateKey, which loads.
+        """
+        for alg in self.RSA_ALGS + self.EC_ALGS:
+            key = generate_key(alg)
+            trad_key = self._crypto_key(key)
+            der = trad_key.private_bytes(Encoding.DER, PrivateFormat.TraditionalOpenSSL, NoEncryption())
+            structure = prepare_one_asymmetric_key(key, version="v1")
+            pq_bytes = structure["privateKey"].asOctets()[: -len(der)]
+            structure["privateKey"] = univ.OctetString(pq_bytes + der)
+            self.assertEqual(load_private_key_from_one_asym_key(structure), key)
+            pkcs8 = trad_key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
+            structure["privateKey"] = univ.OctetString(pq_bytes + pkcs8)
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
+                load_private_key_from_one_asym_key(structure)
+
+    def test_private_key_with_explicit_curve_parameters_raises_invalid_key_data(self):
+        """GIVEN composite private keys whose EC half has explicit P-256 parameters (openssl ec -param_enc explicit).
+        WHEN they are loaded.
+        THEN InvalidKeyData: the parameters MUST be the OID of the curve.
+        """
+        for alg in self.EC_ALGS:
+            key = generate_key(alg)
+            der = self._crypto_key(key).private_bytes(Encoding.DER, PrivateFormat.TraditionalOpenSSL, NoEncryption())
+            structure = prepare_one_asymmetric_key(key, version="v1")
+            pq_bytes = structure["privateKey"].asOctets()[: -len(der)]
+            structure["privateKey"] = univ.OctetString(pq_bytes + _P256_EXPLICIT_PARAMETERS)
+            with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
+                load_private_key_from_one_asym_key(structure)
 
 
 class TestCompositeSignatureAlgorithmIdentifier(unittest.TestCase):
