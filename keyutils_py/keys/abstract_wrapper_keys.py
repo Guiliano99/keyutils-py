@@ -804,11 +804,6 @@ class AbstractHybridRawPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKE
     def public_bytes_raw(self) -> bytes:
         """Return the public key as raw bytes."""
 
-    @classmethod
-    @abstractmethod
-    def from_public_bytes(cls, data: bytes) -> "AbstractHybridRawPublicKey":
-        """Create a public key from raw bytes."""
-
     def _get_subject_public_key(self) -> bytes:
         return self.public_bytes_raw()
 
@@ -835,11 +830,6 @@ class AbstractHybridRawPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: Hybri
 
     def _export_private_key(self) -> bytes:
         return self.private_bytes_raw()
-
-    @classmethod
-    @abstractmethod
-    def from_private_bytes(cls, data: bytes) -> "AbstractHybridRawPrivateKey":
-        """Create a private key from raw bytes."""
 
 
 __all__ = [

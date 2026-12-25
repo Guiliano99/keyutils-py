@@ -48,27 +48,15 @@ CURVE_NAME_2_CONTEXT_NAME = {
 }
 
 
-class ChempatPublicKey(AbstractHybridRawPublicKey):
+class ChempatPublicKey(AbstractHybridRawPublicKey[PQKEMPublicKey, DHKEMPublicKey]):
     """Chempat public key."""
 
-    _pq_key: PQKEMPublicKey
-    _trad_key: DHKEMPublicKey
     _name = "chempat"
 
     @property
     def name(self) -> str:
         """Return the canonical Chempat combination name."""
         return self._name + "-" + self._pq_key.name + "-" + self._trad_key.get_trad_name
-
-    @property
-    def pq_key(self) -> PQKEMPublicKey:
-        """Return the post-quantum KEM public key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(self) -> DHKEMPublicKey:
-        """Return the traditional DHKEM public key half."""
-        return self._trad_key
 
     def __init__(self, pq_key: PQKEMPublicKey, trad_key: Union[ECDHPublicKey, DHKEMPublicKey]):
         """Initialise the Chempat public key.
@@ -77,9 +65,7 @@ class ChempatPublicKey(AbstractHybridRawPublicKey):
         :param trad_key: Traditional public key half; bare ECDH keys are
             wrapped in a :class:`DHKEMPublicKey` adapter.
         """
-        super().__init__(pq_key, trad_key)  # type: ignore
-        self._pq_key = pq_key
-        self._trad_key = DHKEMPublicKey(trad_key, use_rfc9180=True)
+        super().__init__(pq_key, DHKEMPublicKey(trad_key, use_rfc9180=True))
 
     @staticmethod
     def _trad_public_length(trad_name: str) -> int:
@@ -101,6 +87,7 @@ class ChempatPublicKey(AbstractHybridRawPublicKey):
             ``chempat-ml-kem-768-x25519``); used to choose the concrete subclass.
         :raises InvalidKeyData: If ``data`` is shorter than the traditional half or has
             trailing bytes after the PQ half.
+        :raises InvalidKeyCombination: If the combination is not registered.
         """
         tmp_name = name.lower().replace("chempat-", "", 1)
         pq_name = PQKeyFactory.get_pq_alg_name(tmp_name)
@@ -112,21 +99,22 @@ class ChempatPublicKey(AbstractHybridRawPublicKey):
             )
 
         trad_key = DHKEMPublicKey.from_public_bytes(name=trad_name, data=data[:trad_len])
-        pq_key, rest = PQKeyFactory.from_public_bytes(name=name, data=data[trad_len:], allow_rest=True)  # type: ignore
-        pq_key: PQKEMPublicKey
+        pq_key, rest = PQKeyFactory.from_public_bytes(name=name, data=data[trad_len:], allow_rest=True)
         if rest:
             raise InvalidKeyData(f"Chempat public key has {len(rest)} trailing bytes after the PQ half.")
 
-        if "ml-kem" in name:
+        if isinstance(pq_key, MLKEMPublicKey):
             key = ChempatMLKEMPublicKey(pq_key, trad_key)
-        elif "mceliece" in name:
+        elif isinstance(pq_key, McEliecePublicKey):
             key = ChempatMcEliecePublicKey(pq_key, trad_key)
-        elif "sntrup761" in name:
+        elif isinstance(pq_key, Sntrup761PublicKey):
             key = ChempatSntrup761PublicKey(pq_key, trad_key)
-        elif "frodokem" in name:
+        elif isinstance(pq_key, FrodoKEMPublicKey):
             key = ChempatFrodoKEMPublicKey(pq_key, trad_key)
         else:
-            key = cls(pq_key, trad_key)
+            raise InvalidKeyCombination(
+                f"Unknown Chempat key combination: chempat-{pq_key.name}-{trad_key.get_trad_name}"
+            )
 
         key.get_oid()
         return key
@@ -220,11 +208,9 @@ class ChempatPublicKey(AbstractHybridRawPublicKey):
         return self._trad_key.encode() + self._pq_key.public_bytes_raw()
 
 
-class ChempatPrivateKey(AbstractHybridRawPrivateKey):
+class ChempatPrivateKey(AbstractHybridRawPrivateKey[PQKEMPrivateKey, DHKEMPrivateKey]):
     """Chempat private key."""
 
-    _pq_key: PQKEMPrivateKey
-    _trad_key: DHKEMPrivateKey
     _name = "chempat"
 
     def __init__(self, pq_key: PQKEMPrivateKey, trad_key: Union[ECDHPrivateKey, DHKEMPrivateKey]):
@@ -234,24 +220,12 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey):
         :param trad_key: Traditional private key half; bare ECDH keys are
             wrapped in a :class:`DHKEMPrivateKey` adapter.
         """
-        super().__init__(pq_key, trad_key)  # type: ignore
-        self._pq_key = pq_key
-        self._trad_key = DHKEMPrivateKey(trad_key, use_rfc9180=True)
+        super().__init__(pq_key, DHKEMPrivateKey(trad_key, use_rfc9180=True))
 
     @property
     def name(self) -> str:
         """Return the canonical Chempat combination name."""
         return self._name + "-" + self._pq_key.name + "-" + self._trad_key.get_trad_name
-
-    @property
-    def pq_key(self) -> PQKEMPrivateKey:
-        """Return the post-quantum KEM private key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(self) -> DHKEMPrivateKey:
-        """Return the traditional DHKEM private key half."""
-        return self._trad_key
 
     @classmethod
     def from_private_bytes(cls, data: bytes, name: str) -> "ChempatPrivateKey":
@@ -372,13 +346,9 @@ class ChempatPrivateKey(AbstractHybridRawPrivateKey):
 class ChempatMLKEMPublicKey(ChempatPublicKey):
     """Chempat ML-KEM public key."""
 
-    _pq_key: MLKEMPublicKey
-
 
 class ChempatMLKEMPrivateKey(ChempatPrivateKey):
     """Chempat ML-KEM private key."""
-
-    _pq_key: MLKEMPrivateKey
 
     def public_key(self) -> ChempatMLKEMPublicKey:
         """Return the matching Chempat ML-KEM public key."""
@@ -388,13 +358,9 @@ class ChempatMLKEMPrivateKey(ChempatPrivateKey):
 class ChempatMcEliecePublicKey(ChempatPublicKey):
     """Chempat McEliece public key."""
 
-    _pq_key: McEliecePublicKey
-
 
 class ChempatMcEliecePrivateKey(ChempatPrivateKey):
     """Chempat McEliece private key."""
-
-    _pq_key: McEliecePrivateKey
 
     def public_key(self) -> ChempatMcEliecePublicKey:
         """Return the matching Chempat McEliece public key."""
@@ -404,13 +370,9 @@ class ChempatMcEliecePrivateKey(ChempatPrivateKey):
 class ChempatSntrup761PublicKey(ChempatPublicKey):
     """Chempat Sntrup761 public key."""
 
-    _pq_key: Sntrup761PublicKey
-
 
 class ChempatSntrup761PrivateKey(ChempatPrivateKey):
     """Chempat Sntrup761 private key."""
-
-    _pq_key: Sntrup761PrivateKey
 
     @classmethod
     def generate(cls) -> "ChempatSntrup761PrivateKey":
@@ -425,13 +387,9 @@ class ChempatSntrup761PrivateKey(ChempatPrivateKey):
 class ChempatFrodoKEMPublicKey(ChempatPublicKey):
     """Chempat FrodoKEM public key."""
 
-    _pq_key: FrodoKEMPublicKey
-
 
 class ChempatFrodoKEMPrivateKey(ChempatPrivateKey):
     """Chempat FrodoKEM private key."""
-
-    _pq_key: FrodoKEMPrivateKey
 
     def public_key(self) -> ChempatFrodoKEMPublicKey:
         """Return the matching Chempat FrodoKEM public key."""
