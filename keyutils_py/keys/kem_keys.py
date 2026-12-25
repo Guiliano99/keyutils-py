@@ -169,6 +169,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         if self._seed is not None and len(self._seed) != 64:
             raise InvalidKeyData(f"Invalid seed length. Expected 64 bytes. Got: {len(self._seed)}")
 
+        if self._private_key_bytes is not None:
+            self._check_expanded_key_hash(self._private_key_bytes)
+
         if self._seed is not None and self.name in NATIVE_MLKEM_NAMES:
             # Cryptography backend: hold native key. Whatever expanded bytes
             # were supplied stay as-is; the native key drives encaps / decaps.
@@ -184,6 +187,20 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         if oqs is not None and self._native_key is None:
             self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
+
+    def _check_expanded_key_hash(self, dk: bytes) -> None:
+        """Perform the hash check on an expanded private key (FIPS 203, Section 7.3; RFC 9935, Section 8).
+
+        Done here and not left to the backend: liboqs only checks it on decapsulation and the bundled
+        FIPS-203 fallback does not, so it would return a wrong shared secret.
+
+        :param dk: The expanded private key, ``dk_PKE || ek || H(ek) || z``.
+        :raises InvalidKeyData: If ``H(ek)`` is not the hash of the encapsulation key ``ek``.
+        """
+        k = self.ml_class.k
+        ek, ek_hash = dk[384 * k : 768 * k + 32], dk[768 * k + 32 : 768 * k + 64]
+        if self.ml_class.h(ek) != ek_hash:
+            raise InvalidKeyData(f"Invalid {self.name} private key: H(ek) does not match the encapsulation key.")
 
     def private_bytes_raw(self) -> bytes:
         """Return the raw expanded private-key bytes.
