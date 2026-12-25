@@ -30,6 +30,22 @@ def _alg_id(oid) -> rfc5280.AlgorithmIdentifier:
 
 
 class TestGenerateCompositeKey(unittest.TestCase):
+    def test_curve_alone_selects_the_first_combination_with_it(self):
+        """GIVEN only the name of a curve.
+        WHEN a composite signature key is generated.
+        THEN it is the first combination with that curve, and a curve without one raises ValueError.
+        """
+        for curve, name in (
+            ("secp256r1", "composite-sig-ml-dsa-44-ecdsa-secp256r1"),
+            ("secp384r1", "composite-sig-ml-dsa-65-ecdsa-secp384r1"),
+            ("brainpoolP256r1", "composite-sig-ml-dsa-65-ecdsa-brainpoolP256r1"),
+            ("brainpoolP384r1", "composite-sig-ml-dsa-87-ecdsa-brainpoolP384r1"),
+        ):
+            with self.subTest(curve=curve):
+                self.assertEqual(generate_key("composite-sig", curve=curve).name, name)
+        with self.assertRaises(ValueError):
+            generate_key("composite-sig", curve="brainpoolP512r1")
+
     def test_unregistered_combination_raises_invalid_key_combination(self):
         """GIVEN names of composite combinations that have no registered OID.
         WHEN a key is generated.

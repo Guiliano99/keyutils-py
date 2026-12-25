@@ -170,6 +170,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
   RSA key. `HybridKEMPrivateKey` checked for an EC public key where its traditional half is a private key.
+- `generate_key("composite-sig", curve=...)` works with a curve alone and generates the first combination with it. It
+  raised `AttributeError`. A curve that no combination has raises `ValueError`.
 - An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as
   RFC 9881 Section 8.2 and RFC 9935 Section 8 require: `MismatchingKey` from the loaders, `InvalidKeyData` from
   `MLKEMPrivateKey.from_private_bytes`. Such a key was loaded before.

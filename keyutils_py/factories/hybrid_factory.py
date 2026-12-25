@@ -169,7 +169,7 @@ class HybridKeyFactory(AbstractKeyFactory):
                 continue
             if length and entry.get("length") != length:
                 continue
-            if curve and entry.get("curve", "").lower() != curve:
+            if curve and (entry.get("curve") or "").lower() != curve:
                 continue
             return entry
 
