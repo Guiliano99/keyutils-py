@@ -23,16 +23,18 @@ from keyutils_py.keys.abstract_wrapper_keys import PQPrivateKey, PQPublicKey
 from keyutils_py.oids import PQ_NAME_2_OID
 
 
+def _get_family_oid(name: str) -> univ.ObjectIdentifier:
+    """Return the OID of the family (XMSS, XMSSMT or HSS) that the parameter set ``name`` belongs to."""
+    separator = "-" if name.startswith(("xmss-", "xmssmt-")) else "_"
+    return PQ_NAME_2_OID[name.split(separator)[0]]
+
+
 class PQHashStatefulSigPublicKey(PQPublicKey, ABC):
     """Abstract base class for PQ stateful-hash signature public keys."""
 
     def get_oid(self) -> univ.ObjectIdentifier:
         """Return the algorithm OID derived from this key's name."""
-        if self.name.startswith("xmss-") or self.name.startswith("xmssmt-"):
-            alg_name = self.name.split("-")[0]
-        else:
-            alg_name = self.name.split("_")[0]
-        return PQ_NAME_2_OID[alg_name]
+        return _get_family_oid(self.name)
 
     @abstractmethod
     def verify(self, data: bytes, signature: bytes) -> int:
@@ -79,11 +81,7 @@ class PQHashStatefulSigPrivateKey(PQPrivateKey, ABC):
 
     def get_oid(self) -> univ.ObjectIdentifier:
         """Return the algorithm OID derived from this key's name."""
-        if self.name.startswith("xmss-") or self.name.startswith("xmssmt-"):
-            alg_name = self.name.split("-")[0]
-        else:
-            alg_name = self.name.split("_")[0]
-        return PQ_NAME_2_OID[alg_name]
+        return _get_family_oid(self.name)
 
     @abstractmethod
     def _export_private_key(self) -> bytes:
