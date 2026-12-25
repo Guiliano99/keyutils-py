@@ -133,6 +133,27 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         with self.assertRaises(ValueError):
             FrodoKEMPrivateKey(alg_name="frodokem-640-aes")
 
+    def test_frodokem_from_seed_uses_the_given_seed(self):
+        """GIVEN a FrodoKEM seed.
+        WHEN a key is built from it twice.
+        THEN both keys are equal and keep the seed.
+        """
+        seed = bytes(range(88))
+        key = FrodoKEMPrivateKey.from_seed("frodokem-976-shake", seed)
+        self.assertEqual(key, FrodoKEMPrivateKey.from_seed("frodokem-976-shake", seed))
+        self.assertEqual(key.private_numbers(), seed)
+
+    def test_frodokem_from_seed_refuses_a_wrong_length(self):
+        """GIVEN an empty, a too short and a too long seed.
+        WHEN a FrodoKEM key is built from it.
+        THEN InvalidKeyData, although the constructor would replace an empty seed with a random one.
+
+        The key class is used directly, because the loaders take data of these lengths for a raw key.
+        """
+        for length in (0, 87, 89):
+            with self.subTest(length=length), self.assertRaises(InvalidKeyData):
+                FrodoKEMPrivateKey.from_seed("frodokem-976-shake", bytes(length))
+
 
 class TestFrodoKEMOIDTable(unittest.TestCase):
     """The FrodoKEM OID table must stay a clean bijection onto the ISO/IEC 18033-2 arc."""
