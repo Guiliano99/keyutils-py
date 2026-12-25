@@ -187,11 +187,12 @@ for all PQ and stateful keys, in a PR of its own.
 4. Hybrid: append new Chempat names at the END of `_CHEMPAT_NAMES` and composite KEM names at
    the END of `_COMPOSITE_KEM_MLKEM_NAMES`, or give the family a list of its own as
    `_COMPOSITE_KEM_FRODOKEM_NAMES` (OIDs are positional; a test pins an existing OID).
-   Also edit the combination lists in `hybrid_factory.py`, `COMPOSITE_KEM_LABELS`,
-   `CURVE_NAME_2_CONTEXT_NAME`. A composite KEM with a new KEM family also needs its class and
-   private key size in `_load_composite_kem_from_private_bytes`, and, if it carries the expanded
-   key, the FrodoKEM checks of `_save_keys_with_support_seed`, `_export_private_key` and
-   `_one_asymmetric_key_save_type`. A Chempat with a new KEM family also needs
+   `supported_algorithms` and the Chempat combinations of `hybrid_factory.py` follow. Also edit
+   `_COMPOSITE_KEM_COMBINATIONS` (its order sets the default of an incomplete request),
+   `COMPOSITE_KEM_LABELS`, `CURVE_NAME_2_CONTEXT_NAME`. A composite KEM with a new KEM family also
+   needs its class and private key size in `_load_composite_kem_from_private_bytes`, and, if it
+   carries the expanded key, the FrodoKEM checks of `_save_keys_with_support_seed`,
+   `_export_private_key` and `_one_asymmetric_key_save_type`. A Chempat with a new KEM family also needs
    `keys/chempat_key.py` (the `isinstance` chains of `from_public_bytes`, `get_context` and
    `parse_keys`, a class pair whose public class sets `_pq_key_class`).
 5. Key agreement as KEM: `compute_encaps` wraps a bare EC, X25519 or X448 public key into

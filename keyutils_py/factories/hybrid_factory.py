@@ -9,7 +9,7 @@
 
 """Factory for hybrid (composite / chempat / xwing) keys."""
 
-from typing import List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, x448, x25519
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
@@ -58,37 +58,24 @@ from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 TradPartPrivateKey = Union[ECSignKey, ECDHPrivateKey, RSAPrivateKey, TradKEMPrivateKey]
 
 
+def _get_chempat_combination(name: str) -> Dict[str, str]:
+    """Split a Chempat name such as ``chempat-ml-kem-768-ecdh-secp256r1`` into its parts."""
+    pq_name = PQKeyFactory.get_pq_alg_name(name)
+    trad_name, _, curve = name.removeprefix(f"chempat-{pq_name}-").partition("-")
+    combination = {"pq_name": pq_name, "trad_name": trad_name}
+    if curve:
+        combination["curve"] = curve
+    return combination
+
+
 class HybridKeyFactory(AbstractKeyFactory):
     """Factory for hybrid (composite / chempat / xwing) keys."""
 
     _CHEMPAT_COMBINATIONS: List[dict] = [
-        {"pq_name": "sntrup761", "trad_name": "x25519"},
-        {"pq_name": "mceliece-348864", "trad_name": "x25519"},
-        {"pq_name": "mceliece-460896", "trad_name": "x25519"},
-        {"pq_name": "mceliece-6688128", "trad_name": "x25519"},
-        {"pq_name": "mceliece-6960119", "trad_name": "x25519"},
-        {"pq_name": "mceliece-8192128", "trad_name": "x25519"},
-        {"pq_name": "mceliece-348864", "trad_name": "x448"},
-        {"pq_name": "mceliece-460896", "trad_name": "x448"},
-        {"pq_name": "mceliece-6688128", "trad_name": "x448"},
-        {"pq_name": "mceliece-6960119", "trad_name": "x448"},
-        {"pq_name": "mceliece-8192128", "trad_name": "x448"},
-        {"pq_name": "ml-kem-768", "trad_name": "x25519"},
-        {"pq_name": "ml-kem-1024", "trad_name": "x448"},
-        {"pq_name": "ml-kem-768", "trad_name": "ecdh", "curve": "secp256r1"},
-        {"pq_name": "ml-kem-1024", "trad_name": "ecdh", "curve": "secp384r1"},
-        {"pq_name": "ml-kem-768", "trad_name": "ecdh", "curve": "brainpoolP256r1"},
-        {"pq_name": "ml-kem-1024", "trad_name": "ecdh", "curve": "brainpoolP384r1"},
-        {"pq_name": "frodokem-976-aes", "trad_name": "x25519"},
-        {"pq_name": "frodokem-976-shake", "trad_name": "x25519"},
-        {"pq_name": "frodokem-976-aes", "trad_name": "ecdh", "curve": "brainpoolp384r1"},
-        {"pq_name": "frodokem-976-shake", "trad_name": "ecdh", "curve": "brainpoolp384r1"},
-        {"pq_name": "frodokem-1344-aes", "trad_name": "ecdh", "curve": "brainpoolp512r1"},
-        {"pq_name": "frodokem-1344-shake", "trad_name": "ecdh", "curve": "brainpoolp512r1"},
-        {"pq_name": "frodokem-1344-aes", "trad_name": "x448"},
-        {"pq_name": "frodokem-1344-shake", "trad_name": "x448"},
+        _get_chempat_combination(name) for name in ChempatPrivateKey.supported_algorithms()
     ]
 
+    # The order matters: the first entry that fits an incomplete request is generated.
     _COMPOSITE_KEM_COMBINATIONS: List[dict] = [
         {"pq_name": "ml-kem-768", "trad_name": "ecdh", "curve": "secp256r1"},
         {"pq_name": "ml-kem-1024", "trad_name": "rsa", "length": "3072"},
