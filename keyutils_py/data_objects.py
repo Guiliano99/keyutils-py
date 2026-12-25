@@ -17,7 +17,8 @@ PyCryptodome SHAKE that expose a fixed ``digest_size`` so they can drop
 into RSA-PSS with SHAKE.
 """
 
-from typing import Optional
+from types import ModuleType
+from typing import ClassVar, Optional, Self
 
 from Crypto.Hash import SHAKE128, SHAKE256
 
@@ -26,78 +27,56 @@ from Crypto.Hash import SHAKE128, SHAKE256
 # ---------------------------------------------------------------------------
 
 
-class FixedSHAKE128:
+class _FixedSHAKE:
+    """SHAKE wrapper with the hash interface that PyCryptodome PSS expects; a subclass sets the SHAKE and its length."""
+
+    digest_length: ClassVar[int]
+    _shake_module: ClassVar[ModuleType]
+
+    def __init__(self, data: Optional[bytes] = None) -> None:
+        """Initialise the wrapper.
+
+        :param data: Optional initial bytes absorbed into the SHAKE state.
+        """
+        self._shake = self._shake_module.new(data) if data else self._shake_module.new()
+        self._digest: Optional[bytes] = None
+
+    def update(self, data: bytes) -> None:
+        """Feed more bytes into the SHAKE state."""
+        self._shake.update(data)
+
+    def digest(self) -> bytes:
+        """Return the fixed-length digest."""
+        if self._digest is None:
+            self._digest = bytes(self._shake.read(self.digest_length))
+        return self._digest
+
+    @property
+    def digest_size(self) -> int:
+        """Return the fixed digest size in bytes."""
+        return self.digest_length
+
+    @classmethod
+    def new(cls, data: Optional[bytes] = None) -> Self:
+        """Construct a fresh instance, optionally pre-absorbing ``data``.
+
+        :param data: Optional initial bytes absorbed into the SHAKE state.
+        """
+        return cls(data=data)
+
+
+class FixedSHAKE128(_FixedSHAKE):
     """SHAKE128 wrapper exposing a fixed 32-byte ``digest_size`` (RFC 9481 §3.2.3)."""
 
     digest_length = 32
-
-    def __init__(self, data: Optional[bytes] = None) -> None:
-        """Initialise the wrapper.
-
-        :param data: Optional initial bytes absorbed into the SHAKE state.
-        """
-        self._shake = SHAKE128.new(data) if data else SHAKE128.new()
-        self._digest: Optional[bytes] = None
-
-    def update(self, data: bytes) -> None:
-        """Feed more bytes into the SHAKE state."""
-        self._shake.update(data)
-
-    def digest(self) -> bytes:
-        """Return the fixed-length digest."""
-        if self._digest is None:
-            self._digest = self._shake.read(self.digest_length)
-        return self._digest
-
-    @property
-    def digest_size(self) -> int:
-        """Return the fixed digest size in bytes."""
-        return self.digest_length
-
-    @classmethod
-    def new(cls, data: Optional[bytes] = None) -> "FixedSHAKE128":
-        """Construct a fresh instance, optionally pre-absorbing ``data``.
-
-        :param data: Optional initial bytes absorbed into the SHAKE state.
-        """
-        return cls(data=data)
+    _shake_module = SHAKE128
 
 
-class FixedSHAKE256:
-    """SHAKE256 wrapper with a 64-byte fixed ``digest_size`` (RFC 9481 §3.2.3)."""
+class FixedSHAKE256(_FixedSHAKE):
+    """SHAKE256 wrapper exposing a fixed 64-byte ``digest_size`` (RFC 9481 §3.2.3)."""
 
     digest_length = 64
-
-    def __init__(self, data: Optional[bytes] = None) -> None:
-        """Initialise the wrapper.
-
-        :param data: Optional initial bytes absorbed into the SHAKE state.
-        """
-        self._shake = SHAKE256.new(data) if data else SHAKE256.new()
-        self._digest: Optional[bytes] = None
-
-    def update(self, data: bytes) -> None:
-        """Feed more bytes into the SHAKE state."""
-        self._shake.update(data)
-
-    def digest(self) -> bytes:
-        """Return the fixed-length digest."""
-        if self._digest is None:
-            self._digest = self._shake.read(self.digest_length)
-        return self._digest
-
-    @property
-    def digest_size(self) -> int:
-        """Return the fixed digest size in bytes."""
-        return self.digest_length
-
-    @classmethod
-    def new(cls, data: Optional[bytes] = None) -> "FixedSHAKE256":
-        """Construct a fresh instance, optionally pre-absorbing ``data``.
-
-        :param data: Optional initial bytes absorbed into the SHAKE state.
-        """
-        return cls(data=data)
+    _shake_module = SHAKE256
 
 
 __all__ = [
