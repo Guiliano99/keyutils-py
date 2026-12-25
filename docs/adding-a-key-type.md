@@ -41,7 +41,7 @@ SPDX-License-Identifier: Apache-2.0
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
 
 "For": the family that needs the row. PQ, KEM and stateful classes pass the `types.py` unions
-and the `save_key` guard through their abstract bases; export them in `types.py` for the tests.
+and the `save_key` guard through their abstract bases, so `types.py` does not list them.
 
 `supported_algorithms()` is an abstract classmethod of every PQ, stateful and hybrid key class
 (`AlgorithmFamily` in `keys/abstract_wrapper_keys.py`): a class without it cannot be instantiated.
@@ -159,8 +159,8 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
    is the sole backend (a name without `-<params>` needs a test of its own in
    `algorithm_needs_oqs`). Proof: `generate_key(name)` returns the class; without liboqs a
    liboqs-only name raises `MissingOQSDependencyError`.
-5. Import both classes in `types.py` and list them in `__all__`, but in no union (the abstract
-   bases are there); `sig_keys.py` MUST NOT import `types.py`. A composite component also needs
+5. Do not add the classes to `types.py`: it has their abstract bases, and `sig_keys.py` imports it
+   (`AGENTS.md`, Rule 2). Import them from `keys/sig_keys.py`. A composite component also needs
    a row in `_COMPOSITE_SIG_TABLE` AND in `ALL_COMPOSITE_SIG_COMBINATIONS`.
 6. Fixtures: `keyutils_py/data/keys/pq_keys/private-key-<name>-<seed|raw>.pem`, from another
    implementation where one exists.
@@ -183,7 +183,7 @@ for all PQ and stateful keys, in a PR of its own.
    branch to `generate_pq_kem_key`, the prefix list of `_load_private_kem_key`, and the save and
    SPKI branches of 3b item 3 (a CHOICE KEM needs its whole list). Add `is_pq_kem_algorithm`
    and the liboqs gate (3b item 4), `_PQ_FAMILIES` and a `snapshot[...]` line in
-   `get_supported_pq_algorithms`. Export the classes (3b item 5).
+   `get_supported_pq_algorithms`. Do not add the classes to `types.py` (3b item 5).
 4. Hybrid: append new Chempat names at the END of `_CHEMPAT_NAMES` and composite KEM names at
    the END of `_COMPOSITE_KEM_MLKEM_NAMES`, or give the family a list of its own as
    `_COMPOSITE_KEM_FRODOKEM_NAMES` (OIDs are positional; a test pins an existing OID).
