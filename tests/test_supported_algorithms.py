@@ -108,7 +108,7 @@ class TestSupportedAlgorithms(unittest.TestCase):
         self.assertEqual(set(listing), set(PQ_FAMILIES))
         for family, (name, _) in PQ_FAMILIES.items():
             with self.subTest(family=family):
-                names = type(generate_key(name)).supported_algorithms()
+                names = type(self._generate_key(name)).supported_algorithms()
                 self.assertLessEqual(set(names), set(listing[family]))
                 for extra in set(listing[family]) - set(names):
                     self.assertIn(extra.rsplit("-", 1)[0], names)
@@ -123,8 +123,8 @@ class TestSupportedAlgorithms(unittest.TestCase):
         self.assertEqual(set(listing), set(STFL_FAMILIES))
         for family, (name, _) in STFL_FAMILIES.items():
             with self.subTest(family=family):
+                names = type(self._generate_key(name)).supported_algorithms()
                 self.assertIn(name, listing[family])
-                names = type(generate_key(name)).supported_algorithms()
                 self.assertLessEqual(set(listing[family]), set(names))
 
     def test_every_listed_name_generates_a_key_of_the_class(self):
@@ -156,7 +156,7 @@ class TestSupportedAlgorithms(unittest.TestCase):
         """
         for name in ("ml-kem-513", "ml-dsa-45", "slh-dsa-x", "falcon-1", "frodokem-640-aes", "mceliece-1", "xmss-x"):
             with self.subTest(name=name), self.assertRaises(ValueError):
-                generate_key(name)
+                self._generate_key(name)
 
     def test_new_family_must_define_the_method(self):
         """GIVEN key classes of a new family without ``supported_algorithms``.
