@@ -14,7 +14,9 @@ from typing import List, Optional, Tuple, Type, Union
 
 from pyasn1.error import PyAsn1Error, ValueConstraintError
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280, rfc5958, rfc9881, rfc9935
+from pyasn1_alt_modules import rfc5280, rfc5958
+from pyasn1_alt_modules.rfc9881 import ML_DSA_44_PrivateKey, ML_DSA_65_PrivateKey, ML_DSA_87_PrivateKey
+from pyasn1_alt_modules.rfc9935 import ML_KEM_512_PrivateKey, ML_KEM_768_PrivateKey, ML_KEM_1024_PrivateKey
 
 from keyutils_py.enums import KeySaveType
 from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, MismatchingKey
@@ -93,12 +95,12 @@ class PQKeyFactory(AbstractKeyFactory):
     }
 
     _pq_name_2_ser_structures = {
-        "ml-dsa-44": rfc9881.ML_DSA_44_PrivateKey,
-        "ml-dsa-65": rfc9881.ML_DSA_65_PrivateKey,
-        "ml-dsa-87": rfc9881.ML_DSA_87_PrivateKey,
-        "ml-kem-512": rfc9935.ML_KEM_512_PrivateKey,
-        "ml-kem-768": rfc9935.ML_KEM_768_PrivateKey,
-        "ml-kem-1024": rfc9935.ML_KEM_1024_PrivateKey,
+        "ml-dsa-44": ML_DSA_44_PrivateKey,
+        "ml-dsa-65": ML_DSA_65_PrivateKey,
+        "ml-dsa-87": ML_DSA_87_PrivateKey,
+        "ml-kem-512": ML_KEM_512_PrivateKey,
+        "ml-kem-768": ML_KEM_768_PrivateKey,
+        "ml-kem-1024": ML_KEM_1024_PrivateKey,
     }
 
     @staticmethod
