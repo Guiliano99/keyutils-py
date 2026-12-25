@@ -621,31 +621,13 @@ class PQKeyFactory(AbstractKeyFactory):
                 f"Got: {spki['algorithm'].prettyPrint()}"
             )
 
-        if name.startswith("ml-dsa-"):
-            hash_alg = PQ_SIG_PRE_HASH_OID_2_NAME.get(oid)
-            if hash_alg is not None:
-                name = name.replace("-" + name.split("-")[-1], "")
-
-            public_key = MLDSAPublicKey(public_key=public_bytes, alg_name=name.upper().replace("-SHA512", ""))
-
-        elif name.startswith("slh-dsa"):
-            hash_alg = PQ_SIG_PRE_HASH_OID_2_NAME.get(oid)
-            if hash_alg is not None:
-                name = name.replace("-" + name.split("-")[-1], "")
-
-            public_key = SLHDSAPublicKey(public_key=public_bytes, alg_name=name)
-
-        elif name.startswith("falcon"):
-            public_key = FalconPublicKey(alg_name=name, public_key=public_bytes)
-
-        elif name in PQKeyFactory.get_all_kem_algs():
-            public_key = PQKeyFactory.load_pq_kem_public_key_from_spki(
-                public_bytes=public_bytes,
-                name=name,
-            )
-
+        if name in PQKeyFactory.get_all_kem_algs():
+            public_key = PQKeyFactory.load_pq_kem_public_key_from_spki(public_bytes=public_bytes, name=name)
         else:
-            raise NotImplementedError(f"Unimplemented algorithm identifier: {name}")
+            if oid in PQ_SIG_PRE_HASH_OID_2_NAME:
+                name = name.rsplit("-", 1)[0]
+            key_class = PQKeyFactory.get_class_by_prefix(name, PQKeyFactory._prefixes_2_pub_class)
+            public_key = key_class(alg_name=name, public_key=public_bytes)
 
         if len(public_bytes) != public_key.key_size:
             raise InvalidKeyData(
