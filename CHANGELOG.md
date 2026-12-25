@@ -77,6 +77,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
+  took 0.8 to 2.2 seconds for each key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
