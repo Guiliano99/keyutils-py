@@ -24,7 +24,15 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from keyutils_py.oids import hash_name_to_instance
-from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
+from keyutils_py.types import (
+    ECDHPrivateKey,
+    ECDHPublicKey,
+    EllipticCurvePrivateKey,
+    EllipticCurvePublicKey,
+    X448PublicKey,
+    X25519PrivateKey,
+    X25519PublicKey,
+)
 
 
 def _perform_ecdh(private_key: ECDHPrivateKey, public_key: ECDHPublicKey) -> bytes:
@@ -81,11 +89,11 @@ class _ECDHMechanism:
         """Load an encoded public key of the type of the private key; a key object is returned as it is."""
         if isinstance(enc, ECDHPublicKey):
             return enc
-        if isinstance(self.private_key, ec.EllipticCurvePrivateKey):
-            return ec.EllipticCurvePublicKey.from_encoded_point(self.private_key.curve, enc)
-        if isinstance(self.private_key, x25519.X25519PrivateKey):
-            return x25519.X25519PublicKey.from_public_bytes(enc)
-        return x448.X448PublicKey.from_public_bytes(enc)
+        if isinstance(self.private_key, EllipticCurvePrivateKey):
+            return EllipticCurvePublicKey.from_encoded_point(self.private_key.curve, enc)
+        if isinstance(self.private_key, X25519PrivateKey):
+            return X25519PublicKey.from_public_bytes(enc)
+        return X448PublicKey.from_public_bytes(enc)
 
 
 class ECDHKEM(_ECDHMechanism):
