@@ -260,10 +260,13 @@ class PQPublicKey(WrapperPublicKey, ABC):
         self._initialize_key()
 
     def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same concrete type with identical raw bytes."""
+        """Return True if ``other`` is the same type and algorithm with identical raw bytes.
+
+        The bytes are not enough: for example, all SLH-DSA parameter sets of one security level share a key size.
+        """
         if type(other) is not type(self):
             return False
-        return self._public_key_bytes == other._public_key_bytes
+        return self.name == other.name and self._public_key_bytes == other._public_key_bytes
 
     @abstractmethod
     def _initialize_key(self) -> None:

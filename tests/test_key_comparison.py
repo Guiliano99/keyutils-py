@@ -172,3 +172,32 @@ class TestPrivateKeyEquality(unittest.TestCase):
         self.assertEqual(key, copy)
         key.sign(b"data")
         self.assertNotEqual(key, copy)
+
+
+class TestPublicKeyEquality(unittest.TestCase):
+    """`==` of post-quantum public keys compares the algorithm too, not only the bytes."""
+
+    # Two parameter sets whose public keys have the same size.
+    SAME_SIZE = (("slh-dsa-sha2-128f", "slh-dsa-shake-128s"),)
+    OQS_SAME_SIZE = (("frodokem-976-aes", "frodokem-976-shake"), ("falcon-512", "falcon-padded-512"))
+
+    def test_same_bytes_for_another_algorithm_are_not_equal(self):
+        """GIVEN the same public key bytes for two parameter sets of the same size.
+        WHEN comparing the keys.
+        THEN they are equal only for the same parameter set.
+        """
+        for alg, other in self.SAME_SIZE + (self.OQS_SAME_SIZE if OQS_AVAILABLE else ()):
+            key = keys.generate_key(alg).public_key()
+            raw = key.public_bytes_raw()
+            with self.subTest(alg=alg, other=other):
+                self.assertEqual(key, type(key).from_public_bytes(raw, alg))
+                self.assertNotEqual(key, type(key).from_public_bytes(raw, other))
+
+    @unittest.skipUnless(OQS_AVAILABLE, "McEliece needs liboqs")
+    def test_liboqs_spelling_of_the_name_does_not_matter(self):
+        """GIVEN a McEliece public key and a copy created with the liboqs name of the algorithm.
+        WHEN comparing the keys.
+        THEN they are equal.
+        """
+        key = keys.generate_key("mceliece-348864").public_key()
+        self.assertEqual(key, type(key).from_public_bytes(key.public_bytes_raw(), "Classic-McEliece-348864"))
