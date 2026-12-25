@@ -41,6 +41,8 @@ class TestGenerateCompositeKey(unittest.TestCase):
             "composite-sig-ml-dsa-87-rsa2048",
             "composite-kem-ml-kem-1024-x25519",
             "composite-kem-ml-kem-1024-rsa2048",
+            "composite-kem-frodokem-976-shake-x448",
+            "composite-kem-frodokem-1344-aes-rsa3072",
         ):
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyCombination):
                 generate_key(alg)

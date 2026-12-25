@@ -37,3 +37,10 @@ SPDX-License-Identifier = "CC0-1.0"
 path = [".agents/**"]
 SPDX-FileCopyrightText = "Copyright 2026"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Taken from the test vectors of draft-song-lamps-pq-composite-frodokem-02, see "source" in the file.
+[[annotations]]
+path = ["tests/data/composite_frodokem_vectors.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "BSD-3-Clause"

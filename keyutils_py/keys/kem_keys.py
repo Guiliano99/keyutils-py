@@ -718,6 +718,11 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         """Return the size of the seed used for key generation."""
         return sum(_FRODOKEM_SEEDS_SIZE[name.lower()].values()) // 8
 
+    @classmethod
+    def expanded_key_size(cls, name: str) -> int:
+        """Return the size of the expanded private key ``s || seedA || b || S^T || pkh`` in bytes."""
+        return FrodoKEM(cls._check_name(name)[1]).len_sk_bytes
+
     @property
     def key_size(self) -> int:
         """Get the size of the key."""
