@@ -676,10 +676,6 @@ class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTr
             raise ValueError(f"Unsupported key type: {type(trad_key).__name__}")
         return trad_name
 
-    @abstractmethod
-    def get_oid(self, use_pss: bool = False) -> univ.ObjectIdentifier:
-        """Return the OID for the composite signature algorithm."""
-
     def encode_trad_part(self) -> bytes:
         """Return the on-the-wire encoded traditional public key half."""
         if isinstance(self._trad_key, TradKEMPublicKey):
@@ -700,14 +696,11 @@ class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTr
         """Return the raw composite public-key bytes (concatenation of the PQ half and the traditional half)."""
         return self._export_public_key()
 
-    def to_spki(self, use_pss: bool = False) -> rfc5280.SubjectPublicKeyInfo:
-        """Serialise this composite public key into a ``SubjectPublicKeyInfo`` structure.
-
-        :param use_pss: Forwarded to :meth:`get_oid` to choose RSA-PSS / PKCS#1 v1.5.
-        """
+    def to_spki(self) -> rfc5280.SubjectPublicKeyInfo:
+        """Serialise this composite public key into a ``SubjectPublicKeyInfo`` structure."""
         data = self._export_public_key()
         spki = rfc5280.SubjectPublicKeyInfo()
-        spki["algorithm"]["algorithm"] = self.get_oid(use_pss)
+        spki["algorithm"]["algorithm"] = self.get_oid()
         spki["subjectPublicKey"] = univ.BitString.fromOctetString(data)
         return spki
 
