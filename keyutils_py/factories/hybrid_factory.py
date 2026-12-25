@@ -32,15 +32,14 @@ from keyutils_py.exceptions import (
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
 from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.factories.trad_factory import TradKeyFactory
-from keyutils_py.keys.abstract_pq import PQKEMPrivateKey, PQKEMPublicKey
+from keyutils_py.keys.abstract_pq import PQKEMPublicKey
 from keyutils_py.keys.abstract_wrapper_keys import HybridPrivateKey, HybridPublicKey, PQPrivateKey, TradKEMPrivateKey
 from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
 from keyutils_py.keys.composite_kem import CompositeKEMPrivateKey, CompositeKEMPublicKey
 from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPublicKey
 from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
-from keyutils_py.keys.serialize_utils import prepare_ec_private_key
 from keyutils_py.keys.sig_keys import MLDSAPrivateKey, MLDSAPublicKey
-from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, RSADecapKey, RSAEncapKey
+from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, RSAEncapKey
 from keyutils_py.keys.xwing import XWingPrivateKey, XWingPublicKey
 from keyutils_py.oids import (
     ALL_COMPOSITE_SIG_COMBINATIONS,
@@ -52,7 +51,7 @@ from keyutils_py.oids import (
     XWING_OID_STR,
     may_return_oid_to_name,
 )
-from keyutils_py.types import ECDHPrivateKey, ECPrivateKey, ECSignKey, Strint
+from keyutils_py.types import ECDHPrivateKey, ECSignKey, Strint
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
 TradPartPrivateKey = Union[ECSignKey, ECDHPrivateKey, RSAPrivateKey, TradKEMPrivateKey]
@@ -398,8 +397,6 @@ class HybridKeyFactory(AbstractKeyFactory):
 
         if not isinstance(trad_key, RSAPrivateKey):
             trad_key = DHKEMPrivateKey(private_key=trad_key, use_rfc9180=False)  # type: ignore[arg-type]
-        if not isinstance(pq_key, PQKEMPrivateKey):
-            raise InvalidKeyCombination("Expected PQ KEM private key for composite KEM.")
 
         composite_key = CompositeKEMPrivateKey(pq_key=pq_key, trad_key=trad_key)
         composite_key.get_oid()  # validates the combination
@@ -445,9 +442,6 @@ class HybridKeyFactory(AbstractKeyFactory):
             name = COMPOSITE_SIG_OID_TO_NAME[oid]
             private_key = HybridKeyFactory._load_composite_sig_from_private_bytes(name, private_bytes)
             if public_bytes is not None:
-                spki = rfc5280.SubjectPublicKeyInfo()
-                spki["algorithm"]["algorithm"] = oid
-                spki["subjectPublicKey"] = univ.BitString.fromOctetString(public_bytes)
                 pub_key = HybridKeyFactory._load_composite_sig_from_spki(oid, public_bytes)
                 if private_key.public_key() != pub_key:
                     raise MismatchingKey("Composite-sig public key does not match the private key.")
@@ -488,20 +482,6 @@ class HybridKeyFactory(AbstractKeyFactory):
         return None
 
     @staticmethod
-    def _get_private_trad_key_der_data(
-        private_key: Union[TradKEMPrivateKey, TradPartPrivateKey],
-    ) -> bytes:
-        if isinstance(private_key, RSAPrivateKey):
-            private_key = RSADecapKey(private_key)
-        elif isinstance(private_key, EllipticCurvePrivateKey):
-            return encode_to_der(prepare_ec_private_key(ec_key=private_key))
-
-        if isinstance(private_key, ECPrivateKey):
-            private_key = DHKEMPrivateKey(private_key)  # type: ignore[arg-type]
-
-        return private_key.encode()
-
-    @staticmethod
     def _save_keys_with_support_seed(
         private_key: HybridPrivateKey,
         save_type: Union[str, KeySaveType] = "seed",
@@ -515,11 +495,6 @@ class HybridKeyFactory(AbstractKeyFactory):
             # draft-josefsson-chempat-05 has one private key form, sk_T || sk_PQ, and composite FrodoKEM has only the
             # expanded key (draft-song-lamps-pq-composite-frodokem-02 Section 4.2); save_type does not apply.
             return private_key.private_bytes_raw()
-
-        pq_key_bytes = PQKeyFactory.save_keys_with_support_seed(
-            private_key=private_key.pq_key,
-            key_type=key_type,
-        )
 
         if isinstance(private_key, (CompositeKEMPrivateKey, CompositeSigPrivateKey)):
             if key_type == KeySaveType.SEED and hasattr(private_key.pq_key, "private_numbers"):
