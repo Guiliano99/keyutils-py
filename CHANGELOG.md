@@ -219,6 +219,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   its own list of curves.
 - `public_bytes()` without arguments returns the DER-encoded `SubjectPublicKeyInfo` for post-quantum, hybrid,
   RSA-KEM and DHKEM public keys. The old default, `Encoding.Raw` with `SubjectPublicKeyInfo`, always raised an error.
+- `save_key` refuses `save_type="raw"` and `"seed_and_raw"` for a composite ML-DSA or ML-KEM key with `ValueError`, as
+  `prepare_one_asymmetric_key` does: the standards define only the seed form. It wrote a file that could not be loaded,
+  or raised `AttributeError`.
 - `ChempatPrivateKey.from_private_bytes(key.private_bytes_raw(), name)` works
   for every Chempat algorithm; it read a length prefix that only the PKCS#8
   export wrote. The PKCS#8 export of a Chempat key with ML-KEM loads with

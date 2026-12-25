@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Composite keys keep to the combinations and identifiers that are registered for them."""
 
+import os
+import tempfile
 import unittest
 
 import keyutils_py as keys
@@ -314,6 +316,24 @@ class TestVerifyCompositeSignatureWithKeys(unittest.TestCase):
         alg_id["parameters"] = univ.Null("")
         with self.assertRaises(BadSigAlgIDParams):
             keys.verify_composite_signature_with_keys(b"message", signature, alg_id, public.pq_key, public.trad_key)
+
+
+class TestSaveCompositeKey(unittest.TestCase):
+    def test_only_the_seed_form_is_saved(self):
+        """GIVEN a composite ML-DSA key and a composite ML-KEM key.
+        WHEN each is saved with every save_type.
+        THEN the seed form loads again, and the other two raise ValueError and write no file.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            for alg in ("composite-sig-ml-dsa-44-ed25519", "composite-kem-ml-kem-768-x25519"):
+                key = generate_key(alg)
+                path = os.path.join(tmp, f"{alg}.pem")
+                for save_type in ("raw", "seed_and_raw"):
+                    with self.subTest(alg=alg, save_type=save_type), self.assertRaisesRegex(ValueError, save_type):
+                        keys.save_key(key, path, save_type=save_type)
+                    self.assertFalse(os.path.exists(path))
+                keys.save_key(key, path, save_type="seed")
+                self.assertEqual(keys.load_private_key_from_file(path), key)
 
 
 if __name__ == "__main__":
