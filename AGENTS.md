@@ -118,7 +118,10 @@ To add a traditional algorithm, do these in order:
 - Functions and constants still come from `cryptography`, for example
   `from cryptography.hazmat.primitives.asymmetric import ec, padding` for
   `ec.generate_private_key(...)`.
-- If `types.py` lacks the class, or `__all__` does not list it, add it to `types.py` first.
+- Exception: import a concrete post-quantum or hybrid key class (`MLKEMPrivateKey`, `FrodoKEMPrivateKey`,
+  `CompositeSigPrivateKey`, ...) from the `keys/` module that defines it, and do not add it to `types.py`. Those
+  modules import `types.py`, so that would create an import cycle.
+- If `types.py` lacks any other class, or `__all__` does not list it, add it to `types.py` first.
   `__all__` lists the aliases, the KEM and hybrid wrapper classes (`KEMPrivateKey`,
   `HybridSigPrivateKey`, ...), the PQ abstract classes (`PQSignaturePrivateKey`,
   `PQKEMPrivateKey`, ...) and the DSA and DH classes (`DSAPrivateKey`, `DHPrivateKey`, ...). It does not
@@ -203,8 +206,8 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
   it: write a crafted PEM to a temporary file and load it with `load_private_key_from_file` or
   `load_public_key_from_file`. Take the valid key from a bundled fixture in `keyutils_py/data/`
   (through `tests/conftest.py`) or create it with `generate_key` and `save_key`. A test that needs
-  a key class for `isinstance` imports it from `keyutils_py.types`; if `types.py` lacks the class,
-  add it there first (Rule 2). `InvalidKeyData` comes from `keyutils_py.exceptions`.
+  a key class for `isinstance` imports it as Rule 2 says: from `keyutils_py.types`, or a concrete
+  post-quantum or hybrid class from its `keys/` module. `InvalidKeyData` comes from `keyutils_py.exceptions`.
 - `load_public_key_from_spki` and `load_private_key_from_one_asym_key` take DER bytes or a
   decoded structure, so a test of a crafted structure needs no temporary file.
 - Many existing test files reach into internals.
