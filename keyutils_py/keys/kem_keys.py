@@ -27,7 +27,7 @@ and format.
 """
 
 import os
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.fips.fips203 import ML_KEM
@@ -40,6 +40,7 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mlkem_pub,
 )
 from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
+from keyutils_py.oids import FRODOKEM_NAME_2_OID, MCELIECE_NAME_2_OID, ML_KEM_NAME_2_OID
 from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
 from keyutils_py.utils import oqs
 
@@ -86,6 +87,11 @@ class MLKEMPublicKey(PQKEMPublicKey):
     """
 
     _native_key: Optional[NativeMLKEMPub]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-KEM algorithm names."""
+        return list(ML_KEM_NAME_2_OID)
 
     def _initialize_key(self):
         """Initialize the ML-KEM public key."""
@@ -157,6 +163,11 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
     """
 
     _native_key: Optional[NativeMLKEMPriv]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-KEM algorithm names."""
+        return MLKEMPublicKey.supported_algorithms()
 
     def _initialize_key(self):
         """Initialize the ML-KEM private key."""
@@ -363,6 +374,11 @@ class McEliecePublicKey(PQKEMPublicKey):
 
     _other_name: str
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the McEliece algorithm names."""
+        return list(MCELIECE_NAME_2_OID)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"McEliece"
@@ -414,6 +430,11 @@ class McEliecePrivateKey(PQKEMPrivateKey):
     This class provides functionality for validating, managing, and using McEliece private keys.
     """
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the McEliece algorithm names."""
+        return McEliecePublicKey.supported_algorithms()
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"McEliece"
@@ -450,6 +471,11 @@ class Sntrup761PublicKey(PQKEMPublicKey):
     This class provides functionality for validating and managing SNTRUP761 public keys.
     """
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SNTRUP761 algorithm names."""
+        return ["sntrup761"]
+
     def _check_name(self, name: str):
         """
         Validate the provided algorithm name.
@@ -473,6 +499,11 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
 
     This class provides functionality for validating, managing, and using SNTRUP761 private keys.
     """
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SNTRUP761 algorithm names."""
+        return Sntrup761PublicKey.supported_algorithms()
 
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
@@ -517,6 +548,11 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
 
 class FrodoKEMPublicKey(PQKEMPublicKey):
     """Represents a FrodoKEM public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the FrodoKEM algorithm names."""
+        return list(FRODOKEM_NAME_2_OID)
 
     def _initialize_key(self):
         """Initialize the FrodoKEM public key."""
@@ -575,6 +611,11 @@ class FrodoKEMPublicKey(PQKEMPublicKey):
 
 class FrodoKEMPrivateKey(PQKEMPrivateKey):
     """Represents a FrodoKEM private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the FrodoKEM algorithm names."""
+        return FrodoKEMPublicKey.supported_algorithms()
 
     def _derivate_public_key(self) -> bytes:
         """Derive the FrodoKEM public key from the private key."""

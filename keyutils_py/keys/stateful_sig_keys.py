@@ -394,6 +394,11 @@ def _xmss_liboqs_sk_to_pk(sk: bytes, name: str = "XMSS-SHA2_10_256") -> bytes:
 class XMSSPublicKey(PQHashStatefulSigPublicKey):
     """Class representing an XMSS public key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSS algorithm names."""
+        return [name.lower() for name in XMSS_ALG_IDS.values()]
+
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSS private key."""
         return b"XMSS"
@@ -518,6 +523,11 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
     """Class representing an XMSS private key."""
 
     _sig: Optional["oqs.StatefulSignature"]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSS algorithm names."""
+        return XMSSPublicKey.supported_algorithms()
 
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSS private key."""
@@ -658,6 +668,11 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
 class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
     """Class representing an XMSSMT public key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSSMT algorithm names whose parameters are known, not every name of ``XMSSMT_ALG_IDS``."""
+        return list(XMSSMT_ALG_DETAILS)
+
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSSMT public key."""
         return b"XMSSMT"
@@ -791,6 +806,11 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
 class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
     """Class representing an XMSSMT private key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSSMT algorithm names."""
+        return XMSSMTPublicKey.supported_algorithms()
+
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSSMT private key."""
         return b"XMSSMT"
@@ -904,6 +924,11 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
 
 class HSSPublicKey(PQHashStatefulSigPublicKey):
     """Representation of an HSS public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the HSS algorithm names."""
+        return sorted(HSS_ALGORITHM_DETAILS)
 
     def __init__(self, alg_name: str, public_key: bytes):
         """Initialize the HSS public key.
@@ -1249,8 +1274,8 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
-        """Return all supported HSS algorithm identifiers."""
-        return sorted(HSS_ALGORITHM_DETAILS.keys())
+        """Return the HSS algorithm names."""
+        return HSSPublicKey.supported_algorithms()
 
     @staticmethod
     def normalize_algorithm(name: str) -> str:

@@ -28,7 +28,7 @@ and format.
 
 import logging
 import os
-from typing import Optional, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -45,7 +45,15 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mldsa_pub,
 )
 from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
-from keyutils_py.oids import SLH_DSA_PRE_HASH_NAME_2_OID, compute_hash, sha_alg_name_to_oid
+from keyutils_py.oids import (
+    FALCON_NAME_2_OID,
+    ML_DSA_NAME_2_OID,
+    PQ_SIG_PRE_HASH_NAME_2_OID,
+    SLH_DSA_NAME_2_OID,
+    SLH_DSA_PRE_HASH_NAME_2_OID,
+    compute_hash,
+    sha_alg_name_to_oid,
+)
 from keyutils_py.types import PQSignaturePrivateKey, PQSignaturePublicKey
 from keyutils_py.utils import encode_to_der, oqs
 
@@ -91,6 +99,11 @@ class MLDSAPublicKey(PQSignaturePublicKey):
     """
 
     _native_key: Optional[NativeMLDSAPub]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return [name for name in ML_DSA_NAME_2_OID if name not in PQ_SIG_PRE_HASH_NAME_2_OID]
 
     def _initialize_key(self) -> None:
         """Initialize the ML-DSA public key."""
@@ -237,6 +250,11 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
     """
 
     _native_key: Optional[NativeMLDSAPriv]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return MLDSAPublicKey.supported_algorithms()
 
     def _derive_public_key(self, sk: bytes) -> bytes:
         """Derive the public key from the given ML-DSA secret key.
@@ -510,6 +528,11 @@ def _get_liboqs_slh_dsa_name(alg_name: str, hash_alg: Optional[str]) -> str:
 class SLHDSAPublicKey(PQSignaturePublicKey):
     """Represent an SLH-DSA public key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return [name for name in SLH_DSA_NAME_2_OID if name not in PQ_SIG_PRE_HASH_NAME_2_OID]
+
     @property
     def nist_level(self) -> int:
         """Return the claimed NIST security level from the parameter set's n (in bytes)."""
@@ -642,6 +665,11 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
     """Represents an SLH-DSA private key."""
 
     _other_name: str  # type: ignore
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return SLHDSAPublicKey.supported_algorithms()
 
     @property
     def key_size(self) -> int:
@@ -899,6 +927,11 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 class FalconPublicKey(PQSignaturePublicKey):
     """Represent a Falcon public key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Falcon algorithm names."""
+        return list(FALCON_NAME_2_OID)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name, for the PEM header."""
         return b"FALCON"
@@ -928,6 +961,11 @@ class FalconPublicKey(PQSignaturePublicKey):
 
 class FalconPrivateKey(PQSignaturePrivateKey):
     """Represent a Falcon private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Falcon algorithm names."""
+        return FalconPublicKey.supported_algorithms()
 
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""

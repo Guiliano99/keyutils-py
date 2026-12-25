@@ -14,7 +14,7 @@ draft-song-lamps-pq-composite-frodokem-02, which uses the same combiner.
 """
 
 import logging
-from typing import Optional, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives._serialization import NoEncryption
@@ -67,6 +67,11 @@ class CompositeKEMPublicKey(
     """Composite KEM public key."""
 
     _name = "composite-kem"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite KEM algorithm names."""
+        return list(COMPOSITE_KEM_NAME_2_OID)
 
     def __init__(self, pq_key: PQKEMPublicKey, trad_key: Union[TradKEMPublicKey, ECDHPublicKey, RSAPublicKey]):
         """Initialise the composite public key.
@@ -153,6 +158,11 @@ class CompositeKEMPrivateKey(
     """Composite KEM private key."""
 
     _name = "composite-kem"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite KEM algorithm names."""
+        return CompositeKEMPublicKey.supported_algorithms()
 
     def __init__(self, pq_key: PQKEMPrivateKey, trad_key: Union[TradKEMPrivateKey, ECDHPrivateKey, RSAPrivateKey]):
         """Initialise the composite private key.

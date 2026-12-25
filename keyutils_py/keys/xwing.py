@@ -14,7 +14,7 @@
 import copy
 import logging
 import os
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import x25519
@@ -34,6 +34,11 @@ _XWING_LABEL = rb"""
 
 class XWingPublicKey(AbstractHybridRawPublicKey[MLKEMPublicKey, x25519.X25519PublicKey]):
     """XWing public key (ML-KEM-768 + X25519)."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the X-Wing algorithm names."""
+        return ["xwing"]
 
     def __init__(self, pq_key: MLKEMPublicKey, trad_key: x25519.X25519PublicKey):
         """Initialise the XWing public key.
@@ -108,6 +113,11 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey[MLKEMPrivateKey, x25519.X25519
     """XWing private key (ML-KEM-768 + X25519)."""
 
     _seed: Optional[bytes]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the X-Wing algorithm names."""
+        return XWingPublicKey.supported_algorithms()
 
     def __init__(
         self,

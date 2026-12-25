@@ -66,6 +66,9 @@ rejected in review.
 - The key class parses and validates, and the factory picks the class from the OID. A malformed key
   must raise `InvalidKeyData` (a `KeyUtilsError`, not a `ValueError`). Not all paths do yet: some
   loaders and key modules still raise `ValueError` or `BadAsn1Data`.
+- The names of a post-quantum, stateful or hybrid family are defined once, in the `oids.py` table or the
+  parameter table of the family. The abstract classmethod `supported_algorithms` of its key classes returns
+  them. Do not add a second list of names: read that method.
 - `keys/trad_keys.py` has four classes: the pycryptodome-backed `DSAPrivateKey` and `DSAPublicKey`,
   and the integer-backed `DHPrivateKey` and `DHPublicKey`. Each has `load`, and the private classes
   also have `generate`. `types.py` exports them, the table `_TRAD_ALGORITHMS` of `TradKeyFactory`

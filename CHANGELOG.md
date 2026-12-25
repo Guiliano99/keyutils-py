@@ -17,6 +17,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
+- Every post-quantum, stateful-hash and hybrid key class has the classmethod `supported_algorithms`, which returns
+  the algorithm names of its family (a Chempat subclass: those with its KEM).
 - DH keys load through `load_private_key_from_file`, `load_public_key_from_file`,
   `load_public_key_from_spki` and `load_private_key_from_one_asym_key`, and `save_key` writes a
   `DHPrivateKey` as PKCS #8 PEM. DH keys are not generated from an `AlgorithmIdentifier`.
@@ -77,6 +79,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
+  outside this package must define it before it can be instantiated.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
