@@ -44,14 +44,8 @@ from keyutils_py.oids import FRODOKEM_NAME_2_OID, MCELIECE_NAME_2_OID, ML_KEM_NA
 from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
 from keyutils_py.utils import oqs
 
-VALID_MCELIECE_OPTIONS = {
-    "mceliece-348864": "Classic-McEliece-348864",
-    "mceliece-460896": "Classic-McEliece-460896",
-    "mceliece-6688128": "Classic-McEliece-6688128",
-    "mceliece-6960119": "Classic-McEliece-6960119",
-    "mceliece-8192128": "Classic-McEliece-8192128",
-}
-ML_KEM_NAMES = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"]
+# Name of each McEliece algorithm in liboqs.
+VALID_MCELIECE_OPTIONS = {name: name.replace("mceliece", "Classic-McEliece") for name in MCELIECE_NAME_2_OID}
 ML_KEM_PRIVATE_KEY_SIZE = {"ml-kem-768": 2400, "ml-kem-512": 1632, "ml-kem-1024": 3168}
 _FRODOKEM_SEEDS_SIZE = {
     "frodokem-976-aes": {"lenA": 128, "lensec": 192, "lenSE": 384},
@@ -65,12 +59,6 @@ _FRODOKEM_NIST_LEVEL = {
     "frodokem-1344-aes": 5,
     "frodokem-1344-shake": 5,
 }
-_FRODOKEM_NAMES = [
-    "frodokem-976-aes",
-    "frodokem-976-shake",
-    "frodokem-1344-aes",
-    "frodokem-1344-shake",
-]
 
 
 ##########################
@@ -108,8 +96,8 @@ class MLKEMPublicKey(PQKEMPublicKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "ml-kem-512", "ml-kem-768", or "ml-kem-1024".
         """
-        if name.lower() not in ML_KEM_NAMES:
-            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {ML_KEM_NAMES}")
+        if name.lower() not in self.supported_algorithms():
+            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {self.supported_algorithms()}")
         return name, name.upper()
 
     def encaps(self) -> Tuple[bytes, bytes]:
@@ -249,8 +237,8 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "ml-kem-512", "ml-kem-768", or "ml-kem-1024".
         """
-        if name not in ML_KEM_NAMES:
-            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {ML_KEM_NAMES}")
+        if name not in self.supported_algorithms():
+            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {self.supported_algorithms()}")
         return name, name.upper()
 
     def public_key(self) -> MLKEMPublicKey:
@@ -273,8 +261,8 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         :param kem_alg: Algorithm name to use (default: "ml-kem-512").
         :return: An instance of `MLKEMPrivateKey`.
         """
-        if kem_alg not in ML_KEM_NAMES:
-            _name = ", ".join(ML_KEM_NAMES)
+        if kem_alg not in cls.supported_algorithms():
+            _name = ", ".join(cls.supported_algorithms())
             raise ValueError(f"Invalid ML-KEM algorithm name: {kem_alg}.Supported options: {_name}")
         return MLKEMPrivateKey(alg_name=kem_alg)
 
@@ -342,8 +330,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         :param name: The algorithm name (e.g., "ml-kem-512").
         :return: The size of the seed in bytes.
         """
-        if name not in ML_KEM_NAMES:
-            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {ML_KEM_NAMES}")
+        names = MLKEMPrivateKey.supported_algorithms()
+        if name not in names:
+            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {names}")
         return 64
 
     @staticmethod
@@ -483,7 +472,7 @@ class Sntrup761PublicKey(PQKEMPublicKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "sntrup761".
         """
-        if name != "sntrup761":
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid key name '{name}'. Expected 'sntrup761'.")
         return name, name
 
@@ -516,7 +505,7 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "sntrup761".
         """
-        if name != "sntrup761":
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid key name '{name}'. Expected 'sntrup761'.")
         return name, name
 
@@ -567,8 +556,8 @@ class FrodoKEMPublicKey(PQKEMPublicKey):
 
     def _check_name(self, name: str) -> Tuple[str, str]:
         """Validate the provided algorithm name."""
-        if name.lower() not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid key name '{name}'. Expected one of {_FRODOKEM_NAMES}.")
+        if name.lower() not in self.supported_algorithms():
+            raise ValueError(f"Invalid key name '{name}'. Expected one of {self.supported_algorithms()}.")
 
         _other = name.upper().replace("FRODOKEM", "FrodoKEM")
         return name, _other
@@ -655,8 +644,8 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
     @classmethod
     def _check_name(cls, name: str) -> Tuple[str, str]:
         """Validate the provided algorithm name."""
-        if name not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid key name '{name}'. Expected one of {_FRODOKEM_NAMES}.")
+        if name not in cls.supported_algorithms():
+            raise ValueError(f"Invalid key name '{name}'. Expected one of {cls.supported_algorithms()}.")
 
         _other = name.upper().replace("FRODOKEM", "FrodoKEM")
         return name, _other
@@ -674,8 +663,10 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
     @classmethod
     def from_seed(cls, alg_name: str, seed: bytes) -> "FrodoKEMPrivateKey":
         """Create a FrodoKEM private key from a seed."""
-        if alg_name.lower() not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid FrodoKEM algorithm name: {alg_name}. Expected one of {_FRODOKEM_NAMES}.")
+        if alg_name.lower() not in cls.supported_algorithms():
+            raise ValueError(
+                f"Invalid FrodoKEM algorithm name: {alg_name}. Expected one of {cls.supported_algorithms()}."
+            )
 
         _seed_size = sum(_FRODOKEM_SEEDS_SIZE[alg_name].values()) // 8
         if len(seed) != _seed_size:
@@ -744,8 +735,8 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         :raises ValueError: If the key name is not supported.
         :raises InvalidKeyData: If the key data is invalid.
         """
-        if name.lower() not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid FrodoKEM algorithm name: {name}. Expected one of {_FRODOKEM_NAMES}.")
+        if name.lower() not in cls.supported_algorithms():
+            raise ValueError(f"Invalid FrodoKEM algorithm name: {name}. Expected one of {cls.supported_algorithms()}.")
 
         if cls._seed_size(name) == len(data):
             # If the data is a seed, create a key from it

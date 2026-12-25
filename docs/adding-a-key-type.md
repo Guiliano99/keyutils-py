@@ -49,6 +49,7 @@ and the `save_key` guard through their abstract bases; export them in `types.py`
 - The public class returns the names from the one table that defines them: `<FAM>_NAME_2_OID` of
   `oids.py`, or the parameter table of a stateful family. The private class returns
   `<Fam>PublicKey.supported_algorithms()`. Do not write the names again as a list or in a branch.
+- `_check_name` of a new class tests `name in self.supported_algorithms()`.
 - List the names that `key.name` can have. Pre-hash signature names are left out: they
   share the key of the pure algorithm. Composite signatures list the OID
   names, so their RSA-PSS names (`...-pss`) are listed although `key.name` has no `-pss`.

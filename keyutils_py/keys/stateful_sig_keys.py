@@ -412,7 +412,7 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         name = name.lower()
         if name == "xmss":
             name = "xmss-sha2_20_256"
-        if name.upper() not in XMSS_ALG_IDS.values():
+        if name not in self.supported_algorithms():
             raise ValueError(f"Unsupported XMSS algorithm: {name}")
         return name, name.upper()
 
@@ -548,7 +548,7 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
         name = name.lower()
         if name == "xmss":
             name = "xmss-sha2_10_256"
-        if name.upper() not in XMSS_ALG_IDS.values():
+        if name not in self.supported_algorithms():
             msg = f"Unsupported XMSS algorithm: {name}"
             raise ValueError(msg)
 
@@ -686,7 +686,7 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         name = name.lower()
         if name == "xmssmt":
             name = "xmssmt-sha2_20/2_256"
-        if name.upper() not in XMSSMT_ALG_IDS.values():
+        if name not in self.supported_algorithms():
             raise ValueError(f"Unsupported XMSS^MT algorithm: {name}")
         return name, name.upper()
 
@@ -824,7 +824,7 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
         name = name.lower()
         if name == "xmssmt":
             name = "xmssmt-sha2_20/2_256"
-        if name not in XMSSMT_ALG_DETAILS:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Unsupported XMSS^MT algorithm: {name}")
         return name.lower(), name.upper()
 
