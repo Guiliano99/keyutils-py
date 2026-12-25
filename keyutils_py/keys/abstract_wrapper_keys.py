@@ -413,10 +413,12 @@ class PQPrivateKey(WrapperPrivateKey, ABC):
         """Return the matching public key."""
 
 
-class TradKEMPublicKey(KEMPublicKey, ABC):
+class TradKEMPublicKey[KeyT: Union[ECDHPublicKey, rsa.RSAPublicKey] = Union[ECDHPublicKey, rsa.RSAPublicKey]](
+    KEMPublicKey, ABC
+):
     """Abstract class for traditional KEM public keys."""
 
-    _public_key: Union[ECDHPublicKey, rsa.RSAPublicKey]
+    _public_key: KeyT
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` wraps an identical traditional public key."""

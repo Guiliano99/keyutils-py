@@ -699,10 +699,11 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 
         try:
             if oqs is not None:
-                self._sig_method = oqs.Signature(SLH_DSA_LIBOQS_NAME_MAP[self.name], secret_key=self._private_key_bytes)
+                sig_method = oqs.Signature(SLH_DSA_LIBOQS_NAME_MAP[self.name], secret_key=self._private_key_bytes)
+                self._sig_method = sig_method
                 if self._private_key_bytes is None and self._seed is None:
-                    self._public_key_bytes = self._sig_method.generate_keypair()
-                    self._private_key_bytes = self._sig_method.export_secret_key()
+                    self._public_key_bytes = sig_method.generate_keypair()
+                    self._private_key_bytes = sig_method.export_secret_key()
                     seed_size = self._seed_size(self.name)
                     self._seed = self._private_key_bytes[:seed_size]
 
@@ -719,7 +720,7 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
         if self._private_key_bytes is not None and self._public_key_bytes is None:
             self._public_key_bytes = self._derive_public_key(private_key=self._private_key_bytes)
 
-        if self._seed is None and len(self._private_key_bytes or b"") == self.key_size:
+        if self._seed is None and self._private_key_bytes and len(self._private_key_bytes) == self.key_size:
             # The private key starts with the seed: SK.seed || SK.prf || PK.seed.
             self._seed = self._private_key_bytes[: self._seed_size(self.name)]
 

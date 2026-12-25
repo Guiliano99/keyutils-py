@@ -31,10 +31,8 @@ from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
 
-class RSAEncapKey(TradKEMPublicKey):
+class RSAEncapKey(TradKEMPublicKey[rsa.RSAPublicKey]):
     """Wrapper class to support encaps method using RSA-OAEP or RSA-KEM."""
-
-    _public_key: rsa.RSAPublicKey
 
     def __init__(self, public_key: Union[rsa.RSAPublicKey, "RSAEncapKey"]):
         """Initialise the wrapper.
@@ -211,11 +209,10 @@ class RSADecapKey(TradKEMPrivateKey):
         return decoded["privateKey"].asOctets()
 
 
-class DHKEMPublicKey(TradKEMPublicKey):
+class DHKEMPublicKey(TradKEMPublicKey[ECDHPublicKey]):
     """Wrapper for DHKEM (RFC 9180) or ECDH-KEM public keys."""
 
     _use_rfc9180: bool
-    _public_key: Union[ec.EllipticCurvePublicKey, x25519.X25519PublicKey, x448.X448PublicKey]
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` wraps an ECDH public key with identical encoded bytes."""
@@ -254,8 +251,8 @@ class DHKEMPublicKey(TradKEMPublicKey):
         if isinstance(public_key, DHKEMPublicKey):
             public_key = public_key._public_key  # pylint: disable=protected-access
 
-        self._public_key = public_key  # type: ignore
-        self.use_rfc9180 = use_rfc9180  # type: ignore
+        self._public_key = public_key
+        self.use_rfc9180 = use_rfc9180
 
     def encaps(self, private_key: Optional[Union["DHKEMPrivateKey", "ECDHPrivateKey"]] = None) -> Tuple[bytes, bytes]:
         """Encapsulate using DHKEM (RFC 9180) or ECDH-KEM.

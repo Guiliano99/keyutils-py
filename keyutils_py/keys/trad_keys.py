@@ -191,7 +191,9 @@ def _construct(p: int, q: int, g: int, y: int | None = None, x: int | None = Non
     # Before any primality test: DSA.construct runs Miller-Rabin on p and q, which is very slow for huge numbers.
     _check_size(*(n for n in (p, q, g, y, x) if n is not None))
     if y is None:
-        y = pow(g, x, p)  # type: ignore[arg-type]
+        if x is None:
+            raise ValueError("Either the public value y or the private value x is required.")
+        y = pow(g, x, p)
     return DSA.construct((y, g, p, q) if x is None else (y, g, p, q, x), consistency_check=True)
 
 
