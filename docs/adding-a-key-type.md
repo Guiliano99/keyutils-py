@@ -120,9 +120,9 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
 3. Add the prefix to both prefix maps, a branch in `generate_pq_key`, `_load_private_sig_key`,
    `load_public_key_from_spki` and `save_keys_with_support_seed`, and the class in the
    `_may_get_pub_key` tuple when the backend derives the public key. A seed/expandedKey/both
-   CHOICE private key (the ML-DSA and ML-KEM format) also needs CHOICE classes in
-   `data_objects.py`, `_pq_name_2_ser_structures`, the prefix test in `from_one_asym_key`
-   (else the bytes reach the raw loader) and a branch in
+   CHOICE private key (the ML-DSA and ML-KEM format) also needs its CHOICE classes,
+   from pyasn1-alt-modules if it has them, in `_pq_name_2_ser_structures`, the prefix test in
+   `from_one_asym_key` (else the bytes reach the raw loader) and a branch in
    `load_ml_private_key_from_one_asym_key` (its `else` returns `MLKEMPrivateKey`). Proof:
    `save_key` for each `save_type` (`seed`, `raw`, `seed_and_raw`), then
    `load_private_key_from_file`: `assertIsInstance` and equal `public_key()`.

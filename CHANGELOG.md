@@ -156,6 +156,11 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Removed
 
+The ASN.1 classes `MLDSA<44|65|87>PrivateKeyASN1`, `MLKEM<512|768|1024>PrivateKeyASN1`, `BothMLDSA<44|65|87>` and
+`BothMLKEM<512|768|1024>` of `keyutils_py.data_objects`. Use `rfc9881.ML_DSA_<44|65|87>_PrivateKey` and
+`rfc9935.ML_KEM_<512|768|1024>_PrivateKey` of `pyasn1-alt-modules`, as the package now does. The DER of saved keys does
+not change ([#47](https://github.com/Guiliano99/keyutils-py/issues/47)).
+
 These FrodoKEM versions are no longer supported because the draft assigns them
 no OID, so they cannot be used in X.509 / PKIX structures:
 
