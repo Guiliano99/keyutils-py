@@ -127,11 +127,11 @@ To add a traditional algorithm, do these in order:
   is in `types.py`; import it from there.
 - If `types.py` lacks any other class, or `__all__` does not list it, add it to `types.py` first.
   `__all__` lists the aliases, the KEM and hybrid wrapper classes (`KEMPrivateKey`,
-  `HybridSigPrivateKey`, ...), the PQ abstract classes (`PQSignaturePrivateKey`,
-  `PQKEMPrivateKey`, ...) and the DSA and DH classes (`DSAPrivateKey`, `DHPrivateKey`, ...). It does not
-  list `WrapperPrivateKey`, `WrapperPublicKey`, the stateful-hash abstract classes or, except for
-  `RSAPublicKey`, any `cryptography` class: `types.py` imports `RSAPrivateKey`, for example, but `__all__` does not list
-  it. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
+  `HybridSigPrivateKey`, ...), the PQ and stateful-hash abstract classes (`PQSignaturePrivateKey`,
+  `PQHashStatefulSigPrivateKey`, ...), `HSSPublicKey`, the DSA and DH classes (`DSAPrivateKey`,
+  `DHPrivateKey`, ...) and some `cryptography` classes (`RSAPublicKey`, `X25519PrivateKey`, ...). `types.py`
+  also imports `WrapperPrivateKey`, `WrapperPublicKey` and `RSAPrivateKey`, but `__all__` does not list
+  them. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
   that `__all__` leaves out (it only warns about a name in `__all__` that the module lacks), so
   check it by hand.
 - Exception, because of an import cycle: a module that `types.py` itself imports cannot import
@@ -162,7 +162,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 
 ## Public API
 
-`__all__` in `keyutils_py/__init__.py` lists it: `generate_key`, `save_key`,
+`__all__` in `keyutils_py/__init__.py` lists all of it, for example `generate_key`, `save_key`,
 `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`,
 `load_public_key_from_spki`, `prepare_spki`, `get_key_name`,
 `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`,
