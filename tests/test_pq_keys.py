@@ -169,6 +169,33 @@ class TestPQKEMRoundTrip(unittest.TestCase):
                         load_private_key_from_one_asym_key(structure)
 
 
+class TestPQPublicKeyLength(unittest.TestCase):
+    """A public key of the wrong length is refused on load, and not only when it is used."""
+
+    def test_public_key_of_the_wrong_length_is_refused(self):
+        """GIVEN ML-DSA and Falcon public keys that are empty, one octet too short or one too long.
+        WHEN they are loaded from a SubjectPublicKeyInfo, and as the public key of a OneAsymmetricKey.
+        THEN InvalidKeyData.
+        """
+        algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+        if OQS_AVAILABLE:
+            algorithms += ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
+        for alg in algorithms:
+            key = generate_key(alg)
+            spki = prepare_spki(key.public_key())
+            one_asym_key = prepare_one_asymmetric_key(key, version="v2", key_save_type="raw")
+            public_key = spki["subjectPublicKey"].asOctets()
+            self.assertEqual(load_public_key_from_spki(spki), key.public_key())
+            self.assertEqual(load_private_key_from_one_asym_key(one_asym_key), key)
+            for changed in (b"", public_key[:-1], public_key + b"\x00"):
+                spki["subjectPublicKey"] = univ.BitString.fromOctetString(changed)
+                one_asym_key["publicKey"] = one_asym_key["publicKey"].clone(univ.BitString.fromOctetString(changed))
+                with self.subTest(alg=alg, length=len(changed), form="spki"), self.assertRaises(InvalidKeyData):
+                    load_public_key_from_spki(spki)
+                with self.subTest(alg=alg, length=len(changed), form="v2"), self.assertRaises(InvalidKeyData):
+                    load_private_key_from_one_asym_key(one_asym_key)
+
+
 class TestMLKEMPublicKeyCheck(unittest.TestCase):
     """The encapsulation key check of FIPS 203, Section 7.2, does not depend on the backend."""
 
