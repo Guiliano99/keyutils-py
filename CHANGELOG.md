@@ -7,6 +7,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `KeyUtilsError` and its subclasses carry the `PKIFailureInfo` name and bit of RFC 9810 (`failinfo`, `bit_num`,
+  `get_failinfo()`), and take a `failinfo=` argument that sets both
+  ([#53](https://github.com/Guiliano99/keyutils-py/issues/53)).
 - `load_private_key_from_file` reads the encrypted PEM format of the cmp-test-suite, a `<NAME> PRIVATE KEY` block with
   `Proc-Type` and `DEK-Info` headers. Only the label `AES-256-CBC` is accepted, the one that the cmp-test-suite writes;
   `AES-128-CBC`, `AES-192-CBC` and every other label raise a `ValueError`
