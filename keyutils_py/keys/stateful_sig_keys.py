@@ -355,6 +355,18 @@ def build_hss_name_from_codes(lms_type: bytes, lmots_type: bytes) -> str:
     return name
 
 
+def _get_xmssmt_name(data: bytes) -> str:
+    """Return the name of the parameter set that the first four bytes of an XMSSMT key identify.
+
+    :raises InvalidKeyData: If the identifier is unknown or its parameters are not supported.
+    """
+    alg_id = int.from_bytes(data[:4], "big")
+    name = XMSSMT_ALG_IDS.get(alg_id, "")
+    if name.lower() not in XMSSMT_ALG_DETAILS:
+        raise InvalidKeyData(f"Unsupported XMSSMT algorithm ID: {alg_id}")
+    return name
+
+
 def _xmss_liboqs_sk_to_pk(sk: bytes, name: str = "XMSS-SHA2_10_256") -> bytes:
     """Extract root||PUB_SEED from a liboqs-exported XMSS or XMSS-MT secret key.
 
@@ -708,14 +720,11 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
     @classmethod
     def from_public_bytes(cls, data: bytes):
         """Set the public key bytes from the provided bytes."""
-        alg_id = int.from_bytes(data[:4], "big")
-        _name = XMSSMT_ALG_IDS[alg_id]
+        _name = _get_xmssmt_name(data)
         key_size = XMSSMT_ALG_DETAILS[_name.lower()]["n"] * 2
         if len(data) != key_size + 4:
             raise InvalidKeyData(f"Invalid public key size for {_name}: expected {key_size + 4}, got {len(data)}")
-        if alg_id not in XMSSMT_ALG_IDS:
-            raise InvalidKeyData(f"Unsupported XMSSMT algorithm ID: {alg_id}")
-        return cls(XMSSMT_ALG_IDS[alg_id], data)
+        return cls(_name, data)
 
     def verify(self, data: bytes, signature: bytes) -> None:
         """Verify the signature against the data using the public key.
@@ -848,8 +857,7 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
     @classmethod
     def from_private_bytes(cls, data: bytes):
         """Set the private key bytes from the provided bytes."""
-        alg_id = int.from_bytes(data[:4], "big")
-        return cls(XMSSMT_ALG_IDS[alg_id], data)
+        return cls(_get_xmssmt_name(data), data)
 
     @property
     def key_size(self) -> int:
