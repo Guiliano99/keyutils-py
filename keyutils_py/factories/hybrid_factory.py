@@ -11,7 +11,7 @@
 
 from typing import List, Optional, Tuple, Union
 
-from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, x448, x25519
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from cryptography.hazmat.primitives.serialization import (
@@ -51,10 +51,33 @@ from keyutils_py.oids import (
     XWING_OID_STR,
     may_return_oid_to_name,
 )
-from keyutils_py.types import ECDHPrivateKey, ECSignKey, Strint
+from keyutils_py.types import (
+    ECDHPrivateKey,
+    ECDHPublicKey,
+    ECSignKey,
+    ECVerifyKey,
+    Ed448PrivateKey,
+    Ed448PublicKey,
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+    Strint,
+    X448PrivateKey,
+    X448PublicKey,
+    X25519PrivateKey,
+    X25519PublicKey,
+)
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
 TradPartPrivateKey = Union[ECSignKey, ECDHPrivateKey, RSAPrivateKey, TradKEMPrivateKey]
+TradPartPublicKey = Union[ECVerifyKey, ECDHPublicKey, RSAPublicKey]
+
+# The traditional keys that a composite key holds in their raw encoding: name to private and public class.
+_RAW_TRAD_KEY_CLASSES = {
+    "ed25519": (Ed25519PrivateKey, Ed25519PublicKey),
+    "ed448": (Ed448PrivateKey, Ed448PublicKey),
+    "x25519": (X25519PrivateKey, X25519PublicKey),
+    "x448": (X448PrivateKey, X448PublicKey),
+}
 
 
 class HybridKeyFactory(AbstractKeyFactory):
@@ -322,19 +345,6 @@ class HybridKeyFactory(AbstractKeyFactory):
         return HybridKeyFactory._parse_private_keys(algorithm, pq_key, trad_key)
 
     @staticmethod
-    def _load_trad_raw_key(name: str, trad_key_bytes: bytes):
-        """Load an ed448/ed25519/x25519/x448 raw key."""
-        if name == "ed448":
-            return ed448.Ed448PrivateKey.from_private_bytes(trad_key_bytes)
-        if name == "ed25519":
-            return ed25519.Ed25519PrivateKey.from_private_bytes(trad_key_bytes)
-        if name == "x25519":
-            return x25519.X25519PrivateKey.from_private_bytes(trad_key_bytes)
-        if name == "x448":
-            return x448.X448PrivateKey.from_private_bytes(trad_key_bytes)
-        raise ValueError(f"Unsupported raw traditional key type: {name!r}")
-
-    @staticmethod
     def _try_load_ec_private_from_der(trad_key_bytes: bytes, curve_name: Optional[str] = None):
         """Load an EC private key from DER-encoded ECPrivateKey."""
         key = load_der_private_key(trad_key_bytes, password=None)
@@ -356,8 +366,8 @@ class HybridKeyFactory(AbstractKeyFactory):
             if trad_name.startswith("ecdsa") or trad_name.startswith("ecdh"):
                 curve_name = trad_name.replace("ecdsa-", "").replace("ecdh-", "")
                 return HybridKeyFactory._try_load_ec_private_from_der(trad_key_bytes, curve_name)
-            if trad_name in ["ed448", "ed25519", "x25519", "x448"]:
-                return HybridKeyFactory._load_trad_raw_key(trad_name, trad_key_bytes)
+            if trad_name in _RAW_TRAD_KEY_CLASSES:
+                return _RAW_TRAD_KEY_CLASSES[trad_name][0].from_private_bytes(trad_key_bytes)
             if trad_name.startswith("rsa"):
                 trad_key = load_der_private_key(trad_key_bytes, password=None)
                 if not isinstance(trad_key, RSAPrivateKey):
@@ -564,27 +574,30 @@ class HybridKeyFactory(AbstractKeyFactory):
         return ec.EllipticCurvePublicKey.from_encoded_point(curve, data)
 
     @staticmethod
+    def _load_trad_composite_public_key(trad_name: str, trad_key_bytes: bytes, orig_name: str) -> TradPartPublicKey:
+        """Load the traditional half of the composite public key ``orig_name``."""
+        if trad_name in _RAW_TRAD_KEY_CLASSES:
+            return _RAW_TRAD_KEY_CLASSES[trad_name][1].from_public_bytes(trad_key_bytes)
+        if trad_name.startswith(("ecdsa-", "ecdh-")):
+            curve = CURVE_NAMES_TO_INSTANCES[trad_name.partition("-")[2]]
+            return HybridKeyFactory._load_uncompressed_ec_point(curve, trad_key_bytes, orig_name)
+        trad_key = load_der_public_key(trad_key_bytes)
+        if not isinstance(trad_key, RSAPublicKey) or not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
+            raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {orig_name}.")
+        return trad_key
+
+    @staticmethod
     def _load_composite_sig_from_spki(oid: univ.ObjectIdentifier, public_key_bytes: bytes) -> CompositeSigPublicKey:
         """Load a CompositeSigPublicKey from raw public-key bytes + OID."""
         orig_name = COMPOSITE_SIG_OID_TO_NAME[oid]
         pq_name, trad_name = HybridKeyFactory._get_pq_and_trad_name(orig_name)
         pq_key, rest = PQKeyFactory.from_public_bytes(pq_name, public_key_bytes, allow_rest=True)
 
-        if trad_name == "ed448":
-            trad_key = ed448.Ed448PublicKey.from_public_bytes(rest)
-        elif trad_name == "ed25519":
-            trad_key = ed25519.Ed25519PublicKey.from_public_bytes(rest)
-        elif trad_name.startswith("ecdsa-"):
-            trad_key = HybridKeyFactory._load_uncompressed_ec_point(
-                CURVE_NAMES_TO_INSTANCES[trad_name.replace("ecdsa-", "")], rest, orig_name
-            )
-        else:
+        if trad_name.startswith("rsa"):
             _, rest_dec = try_decode_pyasn1(rest, rfc3370.RSAPublicKey())
             if rest_dec:
                 raise InvalidKeyData(f"Unexpected composite-sig traditional key data for {orig_name}")
-            trad_key = load_der_public_key(rest)
-            if not isinstance(trad_key, RSAPublicKey) or not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
-                raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {orig_name}.")
+        trad_key = HybridKeyFactory._load_trad_composite_public_key(trad_name, rest, orig_name)
 
         if not isinstance(pq_key, MLDSAPublicKey):
             raise InvalidKeyData(f"Expected ML-DSA public key for {orig_name}, got: {type(pq_key)}")
@@ -598,25 +611,9 @@ class HybridKeyFactory(AbstractKeyFactory):
         pq_name, trad_name = HybridKeyFactory._get_pq_and_trad_name(orig_name)
         pq_key, rest = PQKeyFactory.from_public_bytes(pq_name, public_key_bytes, allow_rest=True)
 
-        if trad_name == "x25519":
-            trad_key = x25519.X25519PublicKey.from_public_bytes(rest)
-        elif trad_name == "x448":
-            trad_key = x448.X448PublicKey.from_public_bytes(rest)
-        elif trad_name.startswith("ecdh-"):
-            curve_name = trad_name.replace("ecdh-", "")
-            curve = CURVE_NAMES_TO_INSTANCES.get(curve_name)
-            if curve is None:
-                raise InvalidKeyCombination(f"Unsupported ECDH curve: {curve_name}")
-            trad_key = HybridKeyFactory._load_uncompressed_ec_point(curve, rest, orig_name)
-        elif trad_name.startswith("rsa"):
-            trad_key = load_der_public_key(rest)
-            if not isinstance(trad_key, RSAPublicKey):
-                raise InvalidKeyCombination(f"Expected RSA public key, got {type(trad_key)}")
-            if not HybridKeyFactory._has_rsa_size(trad_key, trad_name):
-                raise InvalidKeyCombination(f"Expected an RSA public key of the size of {trad_name} for {orig_name}.")
+        trad_key = HybridKeyFactory._load_trad_composite_public_key(trad_name, rest, orig_name)
+        if isinstance(trad_key, RSAPublicKey):
             trad_key = RSAEncapKey(trad_key)
-        else:
-            raise ValueError(f"Unsupported traditional key type: {trad_name}")
 
         if not isinstance(pq_key, PQKEMPublicKey):
             raise InvalidKeyData(f"Expected PQ KEM public key for {orig_name}")
