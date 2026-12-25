@@ -61,6 +61,13 @@ HYBRID_FAMILIES = {
 class TestSupportedAlgorithms(unittest.TestCase):
     """Each key class names the algorithms of its family."""
 
+    def _generate_key(self, name: str):
+        """Generate the key ``name``, or skip the (sub)test if liboqs is needed for it and not installed."""
+        try:
+            return generate_key(name)
+        except ImportError as err:
+            self.skipTest(str(err))
+
     def test_private_and_public_class_list_the_family(self):
         """GIVEN one generated key of every key family.
 
@@ -70,7 +77,7 @@ class TestSupportedAlgorithms(unittest.TestCase):
         families = [*PQ_FAMILIES.values(), *STFL_FAMILIES.values(), *HYBRID_FAMILIES.items()]
         for name, count in families:
             with self.subTest(name=name):
-                key = generate_key(name)
+                key = self._generate_key(name)
                 names = type(key).supported_algorithms()
                 self.assertEqual(len(names), count)
                 self.assertEqual(len(set(names)), count)
@@ -103,12 +110,13 @@ class TestSupportedAlgorithms(unittest.TestCase):
             "composite-kem-ml-kem-768-x25519",
             "chempat-ml-kem-768-x25519",
         ):
-            key_class = type(generate_key(start))
-            for name in key_class.supported_algorithms():
-                with self.subTest(name=name):
-                    key = generate_key(name)
-                    self.assertIs(type(key), key_class)
-                    self.assertEqual(key.name, name)
+            with self.subTest(family=start):
+                key_class = type(self._generate_key(start))
+                for name in key_class.supported_algorithms():
+                    with self.subTest(name=name):
+                        key = self._generate_key(name)
+                        self.assertIs(type(key), key_class)
+                        self.assertEqual(key.name, name)
 
     def test_new_family_must_define_the_method(self):
         """GIVEN key classes of a new family without ``supported_algorithms``.
