@@ -9,7 +9,7 @@
 
 """Composite Signature Implementation (draft-ietf-lamps-pq-composite-sigs)."""
 
-from typing import List, Optional
+from typing import Callable, List, Optional, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -68,26 +68,31 @@ def _get_inner_hash(oid: univ.ObjectIdentifier) -> hashes.HashAlgorithm:
     return hash_name_to_instance(hash_alg)
 
 
-class CompositeSigPublicKey(
-    AbstractCompositePublicKey[MLDSAPublicKey, HybridSigTradPub], HybridSigPublicKey[MLDSAPublicKey]
-):
-    """Composite Signature public key."""
+def _get_rsa_padding(use_pss: bool, hash_alg: hashes.HashAlgorithm) -> padding.AsymmetricPadding:
+    """Return the RSASSA-PSS padding for ``hash_alg``, or the PKCS#1 v1.5 padding."""
+    if use_pss:
+        return padding.PSS(mgf=padding.MGF1(algorithm=hash_alg), salt_length=padding.PSS.DIGEST_LENGTH)
+    return padding.PKCS1v15()
+
+
+class _CompositeSigKey[KeyT: Union[MLDSAPublicKey, MLDSAPrivateKey]]:
+    """The name, the OID and the signature input, which the public and the private key derive in the same way.
+
+    It is the first base class of both keys, so that its methods come before those of the hybrid base classes. What it
+    uses of them is only annotated: a method, even an abstract one, would hide theirs.
+    """
 
     _name = "composite-sig"
+    _pq_key: KeyT
+    _get_trad_key_name: Callable[..., str]
 
-    @classmethod
-    def supported_algorithms(cls) -> List[str]:
-        """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
-        return list(COMPOSITE_SIG_NAME_TO_OID)
+    def _get_name(self, use_pss: bool = False) -> str:
+        return f"{self._name}-{self._pq_key.name}-{self._get_trad_key_name(use_pss=use_pss)}"
 
     @property
     def name(self) -> str:
         """Return the canonical composite signature name (PKCS#1 v1.5 form)."""
         return self._get_name(use_pss=False)
-
-    def _get_name(self, use_pss: bool = False) -> str:
-        trad_name = self._get_trad_key_name(use_pss=use_pss if use_pss is not None else False)
-        return f"{self._name}-{self.pq_key.name}-{trad_name}"
 
     def get_oid(self, use_pss: bool = True) -> univ.ObjectIdentifier:
         """Return the OID for this composite signature combination.
@@ -120,23 +125,29 @@ class CompositeSigPublicKey(
         return m_prime, label
 
     def _prepare_input(self, data: bytes, ctx: bytes, use_pss: bool) -> tuple:
-        if len(ctx) > 255:
-            raise InvalidSignature("Context length exceeds 255 bytes")
-        domain_oid = self.get_oid(use_pss=use_pss)
-        return self.prepare_sig_input(domain_oid, data, ctx)
+        return self.prepare_sig_input(self.get_oid(use_pss=use_pss), data, ctx)
+
+
+class CompositeSigPublicKey(
+    _CompositeSigKey[MLDSAPublicKey],
+    AbstractCompositePublicKey[MLDSAPublicKey, HybridSigTradPub],
+    HybridSigPublicKey[MLDSAPublicKey],
+):
+    """Composite Signature public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
+        return list(COMPOSITE_SIG_NAME_TO_OID)
 
     def _verify_trad(self, data: bytes, signature: bytes, use_pss: bool) -> None:
         oid = self.get_oid(use_pss=use_pss)
 
         if isinstance(self._trad_key, rsa.RSAPublicKey):
             hash_alg = _get_inner_hash(oid)
-            if use_pss:
-                padding_scheme = padding.PSS(
-                    mgf=padding.MGF1(algorithm=hash_alg), salt_length=padding.PSS.DIGEST_LENGTH
-                )
-                self._trad_key.verify(signature=signature, data=data, padding=padding_scheme, algorithm=hash_alg)
-            else:
-                self._trad_key.verify(signature=signature, data=data, padding=padding.PKCS1v15(), algorithm=hash_alg)
+            self._trad_key.verify(
+                signature=signature, data=data, padding=_get_rsa_padding(use_pss, hash_alg), algorithm=hash_alg
+            )
         elif isinstance(self._trad_key, ec.EllipticCurvePublicKey):
             self._trad_key.verify(signature, data, ec.ECDSA(_get_inner_hash(oid)))
         elif isinstance(self._trad_key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
@@ -183,11 +194,11 @@ class CompositeSigPublicKey(
 
 
 class CompositeSigPrivateKey(
-    AbstractCompositePrivateKey[MLDSAPrivateKey, HybridSigTradPriv], HybridSigPrivateKey[MLDSAPrivateKey]
+    _CompositeSigKey[MLDSAPrivateKey],
+    AbstractCompositePrivateKey[MLDSAPrivateKey, HybridSigTradPriv],
+    HybridSigPrivateKey[MLDSAPrivateKey],
 ):
     """Composite Signature private key."""
-
-    _name = "composite-sig"
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
@@ -214,53 +225,15 @@ class CompositeSigPrivateKey(
             return "ed448"
         raise InvalidKeyCombination(f"Unsupported traditional key type: {type(self._trad_key)}")
 
-    def _get_name(self, use_pss: bool = False) -> str:
-        trad_name = self._get_trad_key_name(use_pss=use_pss)
-        return f"{self._name}-{self.pq_key.name}-{trad_name}"
-
-    @property
-    def name(self) -> str:
-        """Return the canonical composite signature name (PKCS#1 v1.5 form)."""
-        return self._get_name(use_pss=False)
-
-    def get_oid(self, use_pss: bool = True) -> univ.ObjectIdentifier:
-        """Return the OID for this composite signature combination.
-
-        :param use_pss: When true and the traditional key is RSA, select the
-            RSA-PSS variant; otherwise PKCS#1 v1.5.
-        :raises InvalidKeyCombination: If the combination has no registered OID.
-        """
-        _name = self._get_name(use_pss=use_pss)
-        if COMPOSITE_SIG_NAME_TO_OID.get(_name) is None:
-            raise InvalidKeyCombination(f"Unsupported composite signature combination: {_name}")
-        return COMPOSITE_SIG_NAME_TO_OID[_name]
-
-    def _prepare_input(self, data: bytes, ctx: bytes, use_pss: bool) -> tuple:
-        if len(ctx) > 255:
-            raise InvalidSignature("Context length exceeds 255 bytes")
-        domain_oid = self.get_oid(use_pss=use_pss)
-        return CompositeSigPublicKey.prepare_sig_input(domain_oid=domain_oid, data=data, ctx=ctx)
-
     def _sign_trad(self, data: bytes, use_pss: bool) -> bytes:
         oid = self.get_oid(use_pss=use_pss)
 
         if isinstance(self._trad_key, rsa.RSAPrivateKey):
             hash_alg = _get_inner_hash(oid)
-            if use_pss:
-                return self._trad_key.sign(
-                    data=data,
-                    padding=padding.PSS(
-                        mgf=padding.MGF1(algorithm=hash_alg),
-                        salt_length=padding.PSS.DIGEST_LENGTH,
-                    ),
-                    algorithm=hash_alg,
-                )
-            return self._trad_key.sign(data=data, padding=padding.PKCS1v15(), algorithm=hash_alg)
+            return self._trad_key.sign(data=data, padding=_get_rsa_padding(use_pss, hash_alg), algorithm=hash_alg)
         if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):
             return self._trad_key.sign(data, ec.ECDSA(_get_inner_hash(oid)))
-        if isinstance(self._trad_key, ed25519.Ed25519PrivateKey):
-            return self._trad_key.sign(data)
-        if isinstance(self._trad_key, ed448.Ed448PrivateKey):
+        if isinstance(self._trad_key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey)):
             return self._trad_key.sign(data)
         raise InvalidKeyCombination(f"Unsupported traditional key type for signing. Got: {type(self._trad_key)}")
 
