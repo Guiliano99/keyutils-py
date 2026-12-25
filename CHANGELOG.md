@@ -10,6 +10,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `KeyUtilsError` and its subclasses carry the `PKIFailureInfo` name and bit of RFC 9810 (`failinfo`, `bit_num`,
   `get_failinfo()`), and take a `failinfo=` argument that sets both
   ([#53](https://github.com/Guiliano99/keyutils-py/issues/53)).
+- `load_private_key_from_file` reads the encrypted PEM format of the cmp-test-suite, a `<NAME> PRIVATE KEY` block with
+  `Proc-Type` and `DEK-Info` headers. Only the label `AES-256-CBC` is accepted, the one that the cmp-test-suite writes;
+  `AES-128-CBC`, `AES-192-CBC` and every other label raise a `ValueError`
+  ([#54](https://github.com/Guiliano99/keyutils-py/issues/54)). Before, such a file failed with a base64 error.
 - Composite FrodoKEM keys, the 8 algorithms of
   [draft-song-lamps-pq-composite-frodokem-02](https://www.ietf.org/archive/id/draft-song-lamps-pq-composite-frodokem-02.txt):
   `composite-kem-frodokem-976-<shake|aes>-<rsa3072|x25519>` and
