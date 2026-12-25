@@ -170,17 +170,15 @@ MCELIECE_OID_2_NAME = {y: x for x, y in MCELIECE_NAME_2_OID.items()}
 
 # ---------------------------------------------------------------------------
 # FrodoKEM (ISO/IEC 18033-2 KEM arc of
-# draft-ietf-lamps-frodokem-certificates-00). FrodoKEM-640 is not assigned
+# draft-ietf-lamps-frodokem-certificates-01). FrodoKEM-640 is not assigned
 # an OID by that arc and is not supported here.
 #
-# Note: the draft also assigns OIDs to the eFrodoKEM-976/1344 variants (.3 and .4 for
-# SHAKE, .7 and .8 for AES). They are intentionally not implemented: they are
-# not relevant for certificates, and neither liboqs nor the bundled
-# fips/frodokem.py provides them.
+# Note: the eFrodoKEM-976/1344 variants (.3 and .4 for SHAKE, .7 and .8 for AES in
+# version -00) are not in the draft since -01: eFrodoKEM allows at most 256 ciphertexts
+# per public key, which a certificate cannot enforce. They are intentionally not
+# implemented, although liboqs provides them.
 
-# Related, but currently unassigned: draft-song-lamps-pq-composite-frodokem-00
-# defines Composite FrodoKEM algorithms for X.509, but all of its OIDs are
-# still TBD. Those identifiers will be added here once assigned.
+# Composite FrodoKEM: see _COMPOSITE_KEM_FRODOKEM_NAMES below.
 # ---------------------------------------------------------------------------
 
 id_frodokem = "1.0.18033.2.2.7"
@@ -400,6 +398,25 @@ _COMPOSITE_KEM_MLKEM_NAMES = [
 ]
 
 COMPOSITE_KEM_NAME_2_OID = {name: id_compSig_base + (i,) for i, name in enumerate(_COMPOSITE_KEM_MLKEM_NAMES, start=55)}
+
+# Composite FrodoKEM (draft-song-lamps-pq-composite-frodokem-02, Section 5.1). IANA has not assigned the OIDs
+# (TBD1 to TBD8) yet: these are the prototype OIDs of Appendix B, in the order of the draft. They will change.
+id_composite_frodokem_prototype = univ.ObjectIdentifier("1.3.6.1.4.1.22554.5.12")
+
+_COMPOSITE_KEM_FRODOKEM_NAMES = [
+    "composite-kem-frodokem-976-shake-rsa3072",
+    "composite-kem-frodokem-976-shake-x25519",
+    "composite-kem-frodokem-1344-shake-rsa4096",
+    "composite-kem-frodokem-1344-shake-x448",
+    "composite-kem-frodokem-976-aes-rsa3072",
+    "composite-kem-frodokem-976-aes-x25519",
+    "composite-kem-frodokem-1344-aes-rsa4096",
+    "composite-kem-frodokem-1344-aes-x448",
+]
+
+COMPOSITE_KEM_NAME_2_OID.update(
+    {name: id_composite_frodokem_prototype + (i,) for i, name in enumerate(_COMPOSITE_KEM_FRODOKEM_NAMES, start=1)}
+)
 COMPOSITE_KEM_OID_2_NAME = {oid: name for name, oid in COMPOSITE_KEM_NAME_2_OID.items()}
 
 # ---------------------------------------------------------------------------

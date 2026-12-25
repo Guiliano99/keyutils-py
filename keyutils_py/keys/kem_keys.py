@@ -513,6 +513,13 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
 ##########################
 
 
+def _frodokem_variant(name: str) -> str:
+    """Return ``name`` as liboqs and :class:`FrodoKEM` spell it, or raise ``ValueError`` if it is not supported."""
+    if name not in _FRODOKEM_NAMES:
+        raise ValueError(f"Invalid key name '{name}'. Expected one of {_FRODOKEM_NAMES}.")
+    return name.upper().replace("FRODOKEM", "FrodoKEM")
+
+
 class FrodoKEMPublicKey(PQKEMPublicKey):
     """Represents a FrodoKEM public key."""
 
@@ -598,11 +605,7 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
 
     def _check_name(self, name: str) -> Tuple[str, str]:
         """Validate the provided algorithm name."""
-        if name not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid key name '{name}'. Expected one of {_FRODOKEM_NAMES}.")
-
-        _other = name.upper().replace("FRODOKEM", "FrodoKEM")
-        return name, _other
+        return name, _frodokem_variant(name)
 
     def _get_header_name(self) -> bytes:
         """Return the key name to write the PEM-header for the key."""
@@ -686,6 +689,11 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
     def _seed_size(name: str) -> int:
         """Return the size of the seed used for key generation."""
         return sum(_FRODOKEM_SEEDS_SIZE[name.lower()].values()) // 8
+
+    @staticmethod
+    def expanded_key_size(name: str) -> int:
+        """Return the size of the expanded private key ``s || seedA || b || S^T || pkh`` in bytes."""
+        return FrodoKEM(_frodokem_variant(name)).len_sk_bytes
 
     @property
     def key_size(self) -> int:

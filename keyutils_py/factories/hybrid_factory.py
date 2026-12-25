@@ -37,6 +37,7 @@ from keyutils_py.keys.abstract_wrapper_keys import HybridPrivateKey, HybridPubli
 from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
 from keyutils_py.keys.composite_kem import CompositeKEMPrivateKey, CompositeKEMPublicKey
 from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPublicKey
+from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
 from keyutils_py.keys.serialize_utils import prepare_ec_private_key
 from keyutils_py.keys.sig_keys import MLDSAPrivateKey, MLDSAPublicKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, RSADecapKey, RSAEncapKey
@@ -101,6 +102,14 @@ class HybridKeyFactory(AbstractKeyFactory):
         {"pq_name": "ml-kem-1024", "trad_name": "ecdh", "curve": "secp384r1"},
         {"pq_name": "ml-kem-1024", "trad_name": "ecdh", "curve": "brainpoolp384r1"},
         {"pq_name": "ml-kem-1024", "trad_name": "x448"},
+        {"pq_name": "frodokem-976-shake", "trad_name": "rsa", "length": "3072"},
+        {"pq_name": "frodokem-976-shake", "trad_name": "x25519"},
+        {"pq_name": "frodokem-1344-shake", "trad_name": "rsa", "length": "4096"},
+        {"pq_name": "frodokem-1344-shake", "trad_name": "x448"},
+        {"pq_name": "frodokem-976-aes", "trad_name": "rsa", "length": "3072"},
+        {"pq_name": "frodokem-976-aes", "trad_name": "x25519"},
+        {"pq_name": "frodokem-1344-aes", "trad_name": "rsa", "length": "4096"},
+        {"pq_name": "frodokem-1344-aes", "trad_name": "x448"},
     ]
 
     hybrid_mappings = {
@@ -377,14 +386,14 @@ class HybridKeyFactory(AbstractKeyFactory):
     def _load_composite_kem_from_private_bytes(algorithm: str, private_bytes: bytes) -> CompositeKEMPrivateKey:
         """Load a CompositeKEMPrivateKey from serialised private bytes."""
         pq_name, trad_name = HybridKeyFactory._get_pq_and_trad_name(algorithm)
-        tmp_pq_key = PQKeyFactory.generate_pq_key(pq_name)
-        if hasattr(tmp_pq_key, "private_numbers"):
-            seed_size = len(tmp_pq_key.private_numbers())  # type: ignore[attr-defined]
+        if pq_name.startswith("frodokem"):
+            # Composite FrodoKEM carries the expanded key, not the seed.
+            pq_class, pq_size = FrodoKEMPrivateKey, FrodoKEMPrivateKey.expanded_key_size(pq_name)
         else:
-            seed_size = len(tmp_pq_key.private_bytes_raw())  # type: ignore[attr-defined]
+            pq_class, pq_size = MLKEMPrivateKey, 64
 
-        pq_data, trad_bytes = private_bytes[:seed_size], private_bytes[seed_size:]
-        pq_key = tmp_pq_key.from_private_bytes(pq_data, name=pq_name)  # type: ignore[attr-defined]
+        pq_data, trad_bytes = private_bytes[:pq_size], private_bytes[pq_size:]
+        pq_key = pq_class.from_private_bytes(pq_data, name=pq_name)
         trad_key = HybridKeyFactory._load_trad_composite_private_key(trad_name, trad_bytes, prefix="KEM")
 
         if not isinstance(trad_key, RSAPrivateKey):
@@ -500,8 +509,11 @@ class HybridKeyFactory(AbstractKeyFactory):
     ) -> bytes:
         key_type = KeySaveType.get(save_type)
 
-        if isinstance(private_key, ChempatPrivateKey):
-            # draft-josefsson-chempat-05 has one private key form, sk_T || sk_PQ; save_type does not apply.
+        if isinstance(private_key, ChempatPrivateKey) or (
+            isinstance(private_key, CompositeKEMPrivateKey) and isinstance(private_key.pq_key, FrodoKEMPrivateKey)
+        ):
+            # draft-josefsson-chempat-05 has one private key form, sk_T || sk_PQ, and composite FrodoKEM has only the
+            # expanded key (draft-song-lamps-pq-composite-frodokem-02 Section 4.2); save_type does not apply.
             return private_key.private_bytes_raw()
 
         pq_key_bytes = PQKeyFactory.save_keys_with_support_seed(
