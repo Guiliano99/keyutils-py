@@ -25,7 +25,7 @@ class _HybridSigKey(HybridSigPublicKey):
     def _get_subject_public_key(self):
         return b""
 
-    def verify(self, data, signature, hash_alg=None):
+    def verify(self, data, signature, ctx=b"", use_pss=False):
         raise NotImplementedError
 
 

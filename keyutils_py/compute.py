@@ -515,7 +515,7 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
         return sign_data_rsa_pss(key, data, hash_alg=hash_alg, salt_length=salt_length)
 
     if isinstance(key, HybridSigPrivateKey):
-        return key.sign(data, use_pss=_check_composite_sig_oid(oid, key))  # type: ignore[call-arg]
+        return key.sign(data, use_pss=_check_composite_sig_oid(oid, key))
     if isinstance(key, rsa.RSAPrivateKey):
         if oid not in RSA_OID_2_NAME:
             raise BadSigAlgID(
@@ -584,7 +584,7 @@ def verify_signature_with_alg_id(
 
     if isinstance(public_key, HybridSigPublicKey):
         use_pss = _check_composite_sig_oid(oid, public_key)
-        public_key.verify(signature=signature, data=data, use_pss=use_pss)  # type: ignore[call-arg]
+        public_key.verify(signature=signature, data=data, use_pss=use_pss)
         return
     if isinstance(public_key, rsa.RSAPublicKey):
         if oid not in RSA_OID_2_NAME:

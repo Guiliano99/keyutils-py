@@ -559,8 +559,12 @@ class HybridSigPublicKey[PQT: PQPublicKey = PQPublicKey](HybridPublicKey[PQT, Hy
     _name: str = "hybrid-sig"
 
     @abstractmethod
-    def verify(self, data: bytes, signature: bytes, hash_alg: Optional[str] = None) -> bool:
-        """Verify the signature."""
+    def verify(self, data: bytes, signature: bytes, ctx: bytes = b"", use_pss: bool = False) -> None:
+        """Verify the signature, or raise ``InvalidSignature``.
+
+        :param ctx: Context string that was signed with ``data``.
+        :param use_pss: Whether an RSA half signed with RSASSA-PSS.
+        """
 
     def _get_trad_key_name(self) -> str:
         if isinstance(self._trad_key, ec.EllipticCurvePublicKey):
@@ -585,8 +589,12 @@ class HybridSigPrivateKey[PQT: PQPrivateKey = PQPrivateKey](HybridPrivateKey[PQT
     _name: str = "hybrid-sig"
 
     @abstractmethod
-    def sign(self, data: bytes, **kwargs) -> bytes:
-        """Sign the message."""
+    def sign(self, data: bytes, ctx: bytes = b"", use_pss: bool = False) -> bytes:
+        """Sign the message.
+
+        :param ctx: Context string to sign with ``data``.
+        :param use_pss: Whether an RSA half signs with RSASSA-PSS.
+        """
 
     def _get_trad_key_name(self) -> str:
         if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):

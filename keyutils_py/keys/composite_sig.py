@@ -62,6 +62,14 @@ def _get_label(oid: univ.ObjectIdentifier) -> bytes:
     return label
 
 
+def _get_inner_hash(oid: univ.ObjectIdentifier) -> hashes.HashAlgorithm:
+    """Return the hash of the RSA or ECDSA half; EdDSA combinations have none."""
+    hash_alg = COMPOSITE_SIG_INNER_HASH_OID_2_NAME.get(oid)
+    if hash_alg is None:
+        raise InvalidKeyCombination(f"Unsupported OID for composite signature: {oid}")
+    return hash_name_to_instance(hash_alg)
+
+
 class CompositeSigPublicKey(
     AbstractCompositePublicKey[MLDSAPublicKey, HybridSigTradPub], HybridSigPublicKey[MLDSAPublicKey]
 ):
@@ -133,19 +141,11 @@ class CompositeSigPublicKey(
         domain_oid = self.get_oid(use_pss=use_pss)
         return self.prepare_sig_input(domain_oid, data, ctx)
 
-    def _get_rsa_inner_hash(self, use_pss: bool) -> hashes.HashAlgorithm:
-        oid = self.get_oid(use_pss=use_pss)
-        hash_alg = COMPOSITE_SIG_INNER_HASH_OID_2_NAME.get(oid)
-        if hash_alg is None:
-            raise InvalidKeyCombination(f"Unsupported OID for composite signature: {oid}")
-        return hash_name_to_instance(hash_alg)
-
     def _verify_trad(self, data: bytes, signature: bytes, use_pss: bool) -> None:
         oid = self.get_oid(use_pss=use_pss)
-        hash_alg_name = COMPOSITE_SIG_INNER_HASH_OID_2_NAME.get(oid)
-        hash_alg = hash_name_to_instance(hash_alg_name) if hash_alg_name else None
 
         if isinstance(self._trad_key, rsa.RSAPublicKey):
+            hash_alg = _get_inner_hash(oid)
             if use_pss:
                 padding_scheme = padding.PSS(
                     mgf=padding.MGF1(algorithm=hash_alg), salt_length=padding.PSS.DIGEST_LENGTH
@@ -154,7 +154,7 @@ class CompositeSigPublicKey(
             else:
                 self._trad_key.verify(signature=signature, data=data, padding=padding.PKCS1v15(), algorithm=hash_alg)
         elif isinstance(self._trad_key, ec.EllipticCurvePublicKey):
-            self._trad_key.verify(signature, data, ec.ECDSA(hash_alg))
+            self._trad_key.verify(signature, data, ec.ECDSA(_get_inner_hash(oid)))
         elif isinstance(self._trad_key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
             self._trad_key.verify(signature, data)
         else:
@@ -282,22 +282,21 @@ class CompositeSigPrivateKey(
 
     def _sign_trad(self, data: bytes, use_pss: bool) -> bytes:
         oid = self.get_oid(use_pss=use_pss)
-        hash_alg = COMPOSITE_SIG_INNER_HASH_OID_2_NAME.get(oid)
-        hash_alg_instance = hash_name_to_instance(hash_alg) if hash_alg is not None else None
 
         if isinstance(self._trad_key, rsa.RSAPrivateKey):
+            hash_alg = _get_inner_hash(oid)
             if use_pss:
                 return self._trad_key.sign(
                     data=data,
                     padding=padding.PSS(
-                        mgf=padding.MGF1(algorithm=hash_alg_instance),
+                        mgf=padding.MGF1(algorithm=hash_alg),
                         salt_length=padding.PSS.DIGEST_LENGTH,
                     ),
-                    algorithm=hash_alg_instance,
+                    algorithm=hash_alg,
                 )
-            return self._trad_key.sign(data=data, padding=padding.PKCS1v15(), algorithm=hash_alg_instance)
+            return self._trad_key.sign(data=data, padding=padding.PKCS1v15(), algorithm=hash_alg)
         if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):
-            return self._trad_key.sign(data, ec.ECDSA(hash_alg_instance))
+            return self._trad_key.sign(data, ec.ECDSA(_get_inner_hash(oid)))
         if isinstance(self._trad_key, ed25519.Ed25519PrivateKey):
             return self._trad_key.sign(data)
         if isinstance(self._trad_key, ed448.Ed448PrivateKey):

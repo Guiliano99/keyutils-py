@@ -74,6 +74,8 @@ SPDX-License-Identifier: Apache-2.0 -->
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
   `isinstance`, does not change. `keyutils_py.types` exports `HybridSigTradPub` and `HybridSigTradPriv`.
+- The abstract `HybridSigPrivateKey.sign` and `HybridSigPublicKey.verify` declare the options that composite signature keys
+  accept, `ctx` and `use_pss`. They declared `**kwargs` and `hash_alg`, but the keys raise a `TypeError` for `hash_alg`.
 - **Breaking:** Chempat puts the traditional key first, as
   draft-josefsson-chempat-05 does (Section 8:
   `hybrid_pk = concat(receiver_pk_TKEM, receiver_pk_PQKEM)`; Section 10: the
