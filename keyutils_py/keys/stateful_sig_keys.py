@@ -16,7 +16,8 @@ Currently supported:
 """
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from abc import ABC
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import pyhsslms
 from cryptography.exceptions import InvalidSignature
@@ -391,8 +392,103 @@ def _xmss_liboqs_sk_to_pk(sk: bytes, name: str = "XMSS-SHA2_10_256") -> bytes:
     return oid + sk[root_off : root_off + n] + sk[pub_seed_off : pub_seed_off + n]
 
 
-class XMSSPublicKey(PQHashStatefulSigPublicKey):
+class _XMSSFamilyPublicKey(PQHashStatefulSigPublicKey, ABC):
+    """What XMSS and XMSSMT public keys share: both verify with liboqs (RFC 8391)."""
+
+    _scheme: ClassVar[str]
+    _sig: "oqs.StatefulSignature"
+
+    def _export_public_key(self) -> bytes:
+        """Return the public key as bytes."""
+        return self._public_key_bytes
+
+    def verify(self, data: bytes, signature: bytes) -> None:
+        """Verify the signature against the data using the public key.
+
+        :param data: The data to verify the signature against.
+        :param signature: The signature to verify.
+        """
+        if len(signature) != self.sig_size:
+            raise InvalidSignature(f"Signature size mismatch: expected {self.sig_size}, got {len(signature)}")
+
+        if not self._sig.verify(message=data, signature=signature, public_key=self._public_key_bytes):
+            raise InvalidSignature(f"{self._scheme} Signature verification failed")
+
+    @property
+    def sig_size(self) -> int:
+        """Return the size of a signature in bytes.
+
+        XMSS: ``4 + n + (len + h) * n``. XMSSMT with ``d`` layers: ``ceil(h / 8) + n + (h + d * len) * n``.
+        """
+        return self._sig.length_signature
+
+
+class _XMSSFamilyPrivateKey(PQHashStatefulSigPrivateKey, ABC):
+    """What XMSS and XMSSMT private keys share: liboqs holds the key and its signing state."""
+
+    _sig: "oqs.StatefulSignature"
+
+    def _initialize_key(self):
+        """Load the private key bytes into liboqs, or generate a new key without them."""
+        if self._private_key_bytes is not None:
+            self._sig = oqs.StatefulSignature(self._other_name, secret_key=self._private_key_bytes)  # type: ignore
+            if len(self._private_key_bytes) != self.key_size:
+                msg = (
+                    f"Invalid private key size for {self.name}: expected {self.key_size}, "
+                    f"got {len(self._private_key_bytes)}"
+                )
+                raise InvalidKeyData(msg)
+        else:
+            self._sig = oqs.StatefulSignature(self._other_name)  # type: ignore
+            self._public_key_bytes = self._sig.generate_keypair()
+            self._private_key_bytes = self._sig.export_secret_key()
+
+    def sign(self, data: bytes) -> bytes:
+        """Sign the data using the private key.
+
+        :param data: The data to sign.
+        :return: The signature of the data.
+        """
+        return self._sig.sign(data)
+
+    def _export_private_key(self) -> bytes:
+        """Return the private key as bytes, with the current signing state."""
+        return self._sig.export_secret_key()
+
+    def private_bytes_raw(self) -> bytes:
+        """Return the raw private key bytes, with the current signing state."""
+        return self._export_private_key()
+
+    @property
+    def used_keys(self) -> list[bytes]:
+        """Return the list of used keys during signing."""
+        return self._sig.export_used_keys()
+
+    @property
+    def sigs_remaining(self) -> int:
+        """Return the number of signatures remaining for this private key."""
+        return self._sig.sigs_remaining()
+
+    @property
+    def max_sig_size(self) -> int:
+        """Return the maximum number of signatures of this private key."""
+        return self._sig.sigs_total()
+
+    @property
+    def key_size(self) -> int:
+        """Return the size of the private key in bytes."""
+        return self._sig.details["length_secret_key"]
+
+    @property
+    def sig_size(self) -> int:
+        """Return the size of a signature in bytes."""
+        return self._sig.length_signature
+
+
+class XMSSPublicKey(_XMSSFamilyPublicKey):
     """Class representing an XMSS public key."""
+
+    _scheme = "XMSS"
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
@@ -436,10 +532,6 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
             raise InvalidSignature("XMSS signature index exceeds the tree capacity")
         return index
 
-    def _export_public_key(self) -> bytes:
-        """Return the public key as bytes."""
-        return self._public_key_bytes
-
     @classmethod
     def from_public_bytes(cls, data: bytes):
         """Set the public key bytes from the provided bytes."""
@@ -448,18 +540,6 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         if alg_id not in XMSS_ALG_IDS:
             raise InvalidKeyData(f"Unsupported XMSS algorithm ID: {alg_id}")
         return cls(XMSS_ALG_IDS[alg_id].upper(), data)
-
-    def verify(self, data: bytes, signature: bytes) -> None:
-        """Verify the signature against the data using the public key.
-
-        :param data: The data to verify the signature against.
-        :param signature: The signature to verify.
-        """
-        if len(signature) != self.sig_size:
-            raise InvalidSignature(f"Signature size mismatch: expected {self.sig_size}, got {len(signature)}")
-
-        if not self._sig.verify(message=data, signature=signature, public_key=self._public_key_bytes):
-            raise InvalidSignature("XMSS Signature verification failed")
 
     @property
     def max_sig_size(self) -> int:
@@ -476,22 +556,6 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         hash_num = self.name.split("_")[-1]  # Extract the hash algorithm and parameters
         n = int(hash_num) // 8
         return 2 * n + 4  # 4 bytes for the algorithm identifier
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSSMT public key."""
-        # 4+n+(l+h)n
-        # Where:
-        # 4: Algorithm identifier size
-        # n: Hash output size
-        # h: Height of the tree
-        # l: Winternitz parameter
-        # details = XMSS_ALG_DETAILS[self.name.lower()]
-        # n = details["n"]  # Hash output size
-        # height = details["h"]  # Height of the tree
-        # length = details["len"]  # Winternitz parameter
-        # return 4 + n + (length + height) * n
-        return self._sig.length_signature
 
     @property
     def hash_alg(self) -> str:
@@ -519,10 +583,8 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         return int(self.name.split("_")[-1]) // 2
 
 
-class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
+class XMSSPrivateKey(_XMSSFamilyPrivateKey):
     """Class representing an XMSS private key."""
-
-    _sig: Optional["oqs.StatefulSignature"]
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
@@ -553,21 +615,6 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
             raise ValueError(msg)
 
         return name, name.upper()
-
-    def _initialize_key(self):
-        """Initialize the XMSS private key with the provided name and private key bytes."""
-        if self._private_key_bytes is not None:
-            self._sig = oqs.StatefulSignature(self._other_name, secret_key=self._private_key_bytes)  # type: ignore
-            if len(self._private_key_bytes) != self.key_size:
-                msg = (
-                    f"Invalid private key size for {self.name}: expected {self.key_size}, "
-                    f"got {len(self._private_key_bytes)}"
-                )
-                raise InvalidKeyData(msg)
-        else:
-            self._sig = oqs.StatefulSignature(self._other_name)  # type: ignore
-            self._public_key_bytes = self._sig.generate_keypair()
-            self._private_key_bytes = self._sig.export_secret_key()
 
     def private_numbers(self) -> bytes:
         """Return the private key as bytes.
@@ -623,50 +670,11 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
             public_key=self.public_key().public_bytes_raw(),
         )
 
-    def sign(self, data: bytes) -> bytes:
-        """Sign the data using the private key.
 
-        :param data: The data to sign.
-        :return: The signature of the data.
-        """
-        return self._sig.sign(data)
-
-    @property
-    def used_keys(self) -> list[bytes]:
-        """Return the list of used keys during signing."""
-        return self._sig.export_used_keys()
-
-    def _export_private_key(self) -> bytes:
-        """Return the private key as bytes."""
-        return self._sig.export_secret_key()
-
-    def private_bytes_raw(self) -> bytes:
-        """Return the raw private key bytes."""
-        return self._export_private_key()
-
-    @property
-    def sigs_remaining(self) -> int:
-        """Return the number of signatures remaining for this XMSS private key."""
-        return self._sig.sigs_remaining()
-
-    @property
-    def max_sig_size(self) -> int:
-        """Return the maximum size of the signature for this XMSS private key."""
-        return self._sig.sigs_total()
-
-    @property
-    def key_size(self) -> int:
-        """Return the size of the private key for this XMSS private key."""
-        return self._sig.details["length_secret_key"]
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSS private key."""
-        return self._sig.length_signature
-
-
-class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
+class XMSSMTPublicKey(_XMSSFamilyPublicKey):
     """Class representing an XMSSMT public key."""
+
+    _scheme = "XMSS^MT"
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
@@ -689,10 +697,6 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         if name.upper() not in XMSSMT_ALG_IDS.values():
             raise ValueError(f"Unsupported XMSS^MT algorithm: {name}")
         return name, name.upper()
-
-    def _export_public_key(self) -> bytes:
-        """Return the public key as bytes."""
-        return self._public_key_bytes
 
     def _initialize_key(self):
         """Initialize the XMSS public key with the provided name and public key bytes."""
@@ -732,18 +736,6 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
             raise InvalidKeyData(f"Unsupported XMSSMT algorithm ID: {alg_id}")
         return cls(XMSSMT_ALG_IDS[alg_id], data)
 
-    def verify(self, data: bytes, signature: bytes) -> None:
-        """Verify the signature against the data using the public key.
-
-        :param data: The data to verify the signature against.
-        :param signature: The signature to verify.
-        """
-        if len(signature) != self.sig_size:
-            raise InvalidSignature(f"Signature size mismatch: expected {self.sig_size}, got {len(signature)}")
-
-        if not self._sig.verify(message=data, signature=signature, public_key=self._public_key_bytes):
-            raise InvalidSignature("XMSS^MT Signature verification failed")
-
     def get_used_keys(self) -> list[bytes]:
         """Return the list of used keys during signing."""
         return self._sig.export_used_keys()
@@ -753,23 +745,6 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         """Return the maximum size of the signature for this XMSSMT public key."""
         h = XMSSMT_ALG_DETAILS[self.name.lower()]["h"]
         return 2**h - 1
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSSMT public key."""
-        # Where:
-        # 4: Algorithm identifier size
-        # n: Hash output size
-        # h: Height of the tree
-        # l: Winternitz parameter
-        # d: Number of trees in the forest.
-        # details = XMSSMT_ALG_DETAILS[self.name.lower()]
-        # n = details["n"]
-        # height = details["h"]
-        # length = details["len"]
-        # d = details["d"]
-        # return math.ceil(height / 8) + n + (height + d * length) * n
-        return self._sig.length_signature
 
     @property
     def key_size(self) -> int:
@@ -803,7 +778,7 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         return XMSSMT_ALG_DETAILS[self.name.lower()]["n"] * 4
 
 
-class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
+class XMSSMTPrivateKey(_XMSSFamilyPrivateKey):
     """Class representing an XMSSMT private key."""
 
     @classmethod
@@ -828,73 +803,17 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
             raise ValueError(f"Unsupported XMSS^MT algorithm: {name}")
         return name.lower(), name.upper()
 
-    def _initialize_key(self):
-        """Initialize the XMSSMT private key with the provided name and private key bytes."""
-        if self._private_key_bytes is not None:
-            self._sig = oqs.StatefulSignature(self._other_name, secret_key=self._private_key_bytes)  # type: ignore
-            if len(self._private_key_bytes) != self.key_size:
-                msg = (
-                    f"Invalid private key size for {self.name}: expected {self.key_size}, "
-                    f"got {len(self._private_key_bytes)}"
-                )
-                raise InvalidKeyData(msg)
-        else:
-            self._sig = oqs.StatefulSignature(self._other_name)  # type: ignore
-            self._public_key_bytes = self._sig.generate_keypair()
-            self._private_key_bytes = self._sig.export_secret_key()
-
     def public_key(self) -> XMSSMTPublicKey:
         """Return the corresponding public key for this XMSSMT private key."""
         if self._public_key_bytes is None:
             self._public_key_bytes = _xmss_liboqs_sk_to_pk(self._sig.export_secret_key(), self._other_name)
         return XMSSMTPublicKey(self._name, public_key=self._public_key_bytes)
 
-    def sign(self, data: bytes) -> bytes:
-        """Sign the data using the private key.
-
-        :param data: The data to sign.
-        :return: The signature of the data.
-        """
-        return self._sig.sign(data)
-
-    def _export_private_key(self) -> bytes:
-        """Return the private key as bytes."""
-        return self._sig.export_secret_key()
-
-    def private_bytes_raw(self) -> bytes:
-        """Return the raw private key bytes."""
-        return self._export_private_key()
-
     @classmethod
     def from_private_bytes(cls, data: bytes):
         """Set the private key bytes from the provided bytes."""
         alg_id = int.from_bytes(data[:4], "big")
         return cls(XMSSMT_ALG_IDS[alg_id], data)
-
-    @property
-    def key_size(self) -> int:
-        """Return the size of the private key for this XMSSMT private key."""
-        return self._sig.details["length_secret_key"]
-
-    @property
-    def max_sig_size(self) -> int:
-        """Return the maximum size of the signature for this XMSSMT private key."""
-        return self._sig.sigs_total()
-
-    @property
-    def sigs_remaining(self) -> int:
-        """Return the number of signatures remaining for this XMSSMT private key."""
-        return self._sig.sigs_remaining()
-
-    @property
-    def used_keys(self) -> list[bytes]:
-        """Return the list of used keys during signing."""
-        return self._sig.export_used_keys()
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSS private key."""
-        return self._sig.length_signature
 
     @property
     def tree_height(self) -> int:
