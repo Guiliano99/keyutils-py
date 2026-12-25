@@ -39,7 +39,7 @@ pq = [
 ]
 dev = [
     "safety==3.8.1",
-    "pylint[spelling]==4.2.0",
+    "pylint[spelling]==4.2.1",
     "reuse[charset-normalizer]==6.3.0",
     "ruff>=0.17.7, <18.0.0",
     "pyupgrade==3.22.0",
