@@ -61,7 +61,6 @@ class BaseKey(ABC):
     """Abstract base class shared by all key types."""
 
     _name: str
-    _other_name: Optional[str]
 
     @property
     def name(self) -> str:
@@ -267,6 +266,7 @@ class AlgorithmFamily(ABC):
 class PQPublicKey(WrapperPublicKey, AlgorithmFamily, ABC):
     """Post-quantum public key base class."""
 
+    _other_name: str
     _public_key_bytes: bytes
 
     def __init__(self, alg_name: str, public_key: bytes) -> None:
@@ -335,6 +335,7 @@ class PQPublicKey(WrapperPublicKey, AlgorithmFamily, ABC):
 class PQPrivateKey(WrapperPrivateKey, AlgorithmFamily, ABC):
     """Post-quantum private key base class."""
 
+    _other_name: str
     _seed: Optional[bytes]
     _private_key_bytes: bytes
     _public_key_bytes: bytes
