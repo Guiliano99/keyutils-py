@@ -6,8 +6,17 @@ import unittest
 
 import keyutils_py as keys
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ed25519
-from keyutils_py import generate_key, sign_with_alg_id, verify_signature_with_alg_id
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
+from keyutils_py import (
+    generate_key,
+    load_public_key_from_spki,
+    prepare_one_asymmetric_key,
+    prepare_spki,
+    sign_data,
+    sign_with_alg_id,
+    verify_signature,
+    verify_signature_with_alg_id,
+)
 from keyutils_py.exceptions import BadSigAlgID, BadSigAlgIDParams, InvalidKeyCombination
 from keyutils_py.oids import COMPOSITE_SIG_NAME_TO_OID, PQ_NAME_2_OID
 from pyasn1.type import univ
@@ -35,6 +44,41 @@ class TestGenerateCompositeKey(unittest.TestCase):
         ):
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyCombination):
                 generate_key(alg)
+
+
+class TestCompositeKeyWithUnregisteredRsaSize(unittest.TestCase):
+    """The cmp-test-suite sends such keys to a CA, which has to reject them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=1024)
+        cls.key = generate_key("composite-sig", trad_key=cls.rsa_key, pq_key=generate_key("ml-dsa-44"))
+
+    def test_private_key_can_be_built_and_used_for_a_request(self):
+        """GIVEN an RSA key of 1024 bits, which no composite combination has.
+        WHEN a composite signature key is generated with it, with and without an ML-DSA key.
+        THEN the key keeps the RSA key, signs, and gives an SPKI with the OID of the nearest size.
+        """
+        for key in (self.key, generate_key("composite-sig", trad_key=self.rsa_key)):
+            self.assertIs(key.trad_key, self.rsa_key)
+            self.assertEqual(key.pq_key.name, "ml-dsa-44")
+            self.assertTrue(sign_data(b"data", key))
+            oid = prepare_spki(key)["algorithm"]["algorithm"]
+            self.assertEqual(oid, COMPOSITE_SIG_NAME_TO_OID["composite-sig-ml-dsa-44-rsa2048"])
+
+    def test_every_other_use_raises_invalid_key_combination(self):
+        """GIVEN a composite signature key with an RSA half of 1024 bits.
+        WHEN its signature is verified, its SPKI is loaded, or the key is encoded for saving.
+        THEN InvalidKeyCombination.
+        """
+        signature = sign_data(b"data", self.key)
+        for name, call in (
+            ("verify", lambda: verify_signature(self.key.public_key(), signature, b"data")),
+            ("load", lambda: load_public_key_from_spki(prepare_spki(self.key))),
+            ("save", lambda: prepare_one_asymmetric_key(self.key)),
+        ):
+            with self.subTest(name=name), self.assertRaises(InvalidKeyCombination):
+                call()
 
 
 class TestCompositeSignatureAlgorithmIdentifier(unittest.TestCase):

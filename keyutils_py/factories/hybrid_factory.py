@@ -206,7 +206,12 @@ class HybridKeyFactory(AbstractKeyFactory):
         trad_key: Optional[TradPartPrivateKey] = None,
         pq_key: Optional[PQPrivateKey] = None,
     ) -> HybridPrivateKey:
-        """Generate a hybrid private key."""
+        """Generate a hybrid private key.
+
+        If both halves are passed in, their combination may be an unregistered one, so that negative tests can build
+        invalid keys. An RSA half of an unregistered size gets the OID of the nearest registered size: a signature key
+        signs, but its public key does not verify and :func:`~keyutils_py.keyutils.save_key` refuses it.
+        """
         if pq_key is not None or trad_key is not None:
             return HybridKeyFactory.from_keys(algorithm, pq_key, trad_key)
 

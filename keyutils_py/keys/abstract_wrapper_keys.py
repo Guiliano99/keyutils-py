@@ -776,6 +776,11 @@ class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: Hybri
 
     @classmethod
     def _get_rsa_size(cls, value: int) -> int:
+        """Return the registered RSA size nearest to ``value``.
+
+        This is intended: a private key with an RSA half of another size still gets an OID, so that negative tests can
+        send it. The public key and the loaders use the exact size and refuse it.
+        """
         predefined_values = [2048, 3072, 4096]
         return min(predefined_values, key=lambda x: abs(x - value))
 
