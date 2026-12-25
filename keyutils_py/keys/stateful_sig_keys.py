@@ -15,7 +15,6 @@ Currently supported:
 
 """
 
-import logging
 import math
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -969,31 +968,7 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
         except ValueError as e:
             raise InvalidKeyData("Failed to parse HSS public key bytes.") from e
         root_pub = hss_pub.pub
-        lms_params = PYHSSLMS_LMS_PARAMS.get(root_pub.lms_type)
-        lmots_params = PYHSSLMS_LMOTS_PARAMS.get(root_pub.lmots_type)
-        try:
-            name = build_hss_name_from_codes(root_pub.lms_type, root_pub.lmots_type)
-        except InvalidKeyData:
-            if lms_params and lmots_params:
-                lms_hash, m, _ = lms_params
-                lmots_hash, n, p, w, ls = lmots_params
-                if lms_hash != lmots_hash or m != n:
-                    logging.info(
-                        "HSS public key LMS/LMOTS mismatch: LMS hash=%s digest=%d vs LMOTS hash=%s digest=%d. "
-                        "LMOTS parameters: %s",
-                        lms_hash,
-                        m,
-                        lmots_hash,
-                        n,
-                        {
-                            "hash_alg": lmots_hash,
-                            "n": n,
-                            "p": p,
-                            "w": w,
-                            "ls": ls,
-                        },
-                    )
-            raise
+        name = build_hss_name_from_codes(root_pub.lms_type, root_pub.lmots_type)
         return cls(name, data)
 
     def verify(self, data: bytes, signature: bytes) -> None:

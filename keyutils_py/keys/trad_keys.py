@@ -68,9 +68,9 @@ from pyasn1_alt_modules import rfc3279, rfc5280, rfc5958
 from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
 from keyutils_py.keys.key_pyasn1_utils import (
-    decrypt_private_key_pkcs8,
     encrypt_private_key_pkcs8,
     encrypt_private_key_pkcs8_pem,
+    load_encrypted_private_key,
 )
 from keyutils_py.oids import dh_key_agreement
 
@@ -356,10 +356,17 @@ class DSAPrivateKey:
         # ponytail: encrypted keys use the package's PBES2 reader (key_pyasn1_utils); no TraditionalOpenSSL or SSH
         data = _as_bytes(data)
         try:
-            if password is None:
-                der = _to_der(data, "PRIVATE KEY")
-            else:
-                der = decrypt_private_key_pkcs8(_to_der(data, "ENCRYPTED PRIVATE KEY"), password)
+            if password is not None:
+                return load_encrypted_private_key(_to_der(data, "ENCRYPTED PRIVATE KEY"), password, cls._from_der)
+            der = _to_der(data, "PRIVATE KEY")
+            return cls._from_der(der)
+        except _PARSE_ERRORS as err:
+            raise InvalidKeyData(f"Invalid DSA private key: {err}") from err
+
+    @classmethod
+    def _from_der(cls, der: bytes) -> DSAPrivateKey:
+        """Parse an unencrypted DER-encoded ``OneAsymmetricKey``."""
+        try:
             oak = _decode(der, rfc5958.OneAsymmetricKey())
             p, q, g = _domain(oak["privateKeyAlgorithm"])
             # RFC 5958 section 2: a DSA private key is a DER INTEGER, the optional public key too.
@@ -801,10 +808,17 @@ class DHPrivateKey:
         if password is not None and not isinstance(password, (str, bytes)):
             raise InvalidKeyData(f"The password must be str or bytes, not {type(password).__name__}.")
         try:
-            if password is None:
-                der = _to_der(data, "PRIVATE KEY")
-            else:
-                der = decrypt_private_key_pkcs8(_to_der(data, "ENCRYPTED PRIVATE KEY"), password)
+            if password is not None:
+                return load_encrypted_private_key(_to_der(data, "ENCRYPTED PRIVATE KEY"), password, cls._from_der)
+            der = _to_der(data, "PRIVATE KEY")
+        except (ValueError, OverflowError, BadAsn1Data, PyAsn1Error) as err:
+            raise InvalidKeyData(f"Malformed DH private key: {err}") from err
+        return cls._from_der(der)
+
+    @classmethod
+    def _from_der(cls, der: bytes) -> DHPrivateKey:
+        """Parse an unencrypted DER-encoded ``OneAsymmetricKey``."""
+        try:
             one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
             if rest:
                 raise InvalidKeyData("Trailing data after OneAsymmetricKey.")
