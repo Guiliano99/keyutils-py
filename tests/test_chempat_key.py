@@ -179,6 +179,19 @@ class TestChempatPrivateKeyEncoding(unittest.TestCase):
                     HybridKeyFactory.from_one_asym_key(_one_asym_key(name, data))
 
 
+class TestChempatPublicKeyLoading(unittest.TestCase):
+    @unittest.skipUnless(OQS_AVAILABLE, "McEliece needs liboqs")
+    def test_mceliece_public_key_loads_without_generating_a_key(self):
+        """GIVEN the public key of a Chempat key with McEliece.
+        WHEN it is loaded while no McEliece key can be generated.
+        THEN it loads.
+        """
+        public_key = generate_key("chempat-mceliece-348864-x25519").public_key()
+        spki = prepare_spki(public_key)
+        with mock.patch("keyutils_py.factories.pq_factory.McEliecePrivateKey", side_effect=AssertionError):
+            self.assertEqual(load_public_key_from_spki(spki), public_key)
+
+
 class TestXWingPrivateKeyUnchanged(unittest.TestCase):
     def test_xwing_private_key_bytes(self):
         """
