@@ -159,7 +159,8 @@ for all PQ and stateful keys, in a PR of its own.
    the END of `_COMPOSITE_KEM_MLKEM_NAMES` (OIDs are positional; a test pins an existing OID).
    Also edit the combination lists in `hybrid_factory.py`, `COMPOSITE_KEM_LABELS`,
    `CURVE_NAME_2_CONTEXT_NAME`. A Chempat with a new KEM family also needs
-   `keys/chempat_key.py` (name chain, `get_context` chain, parser branch, a class pair).
+   `keys/chempat_key.py` (the `isinstance` chains of `from_public_bytes`, `get_context` and
+   `parse_keys`, a class pair).
 5. Key agreement as KEM: `compute_encaps` wraps a bare EC, X25519 or X448 public key into
    `DHKEMPublicKey`; `compute_decaps` does NOT wrap the private key. A new curve needs
    `KEY_TYPE_TO_ID`, `CURVE_NAMES_TO_INSTANCES`, `CURVE_2_COFACTORS` and, for generation by

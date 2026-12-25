@@ -12,7 +12,7 @@ from pyasn1.codec.der.encoder import encode as der_encode
 from pyasn1_alt_modules import rfc5958
 
 from keyutils_py.enums import KeySaveType
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import InvalidKeyCombination, InvalidKeyData
 from keyutils_py.factories.hybrid_factory import HybridKeyFactory
 from keyutils_py.factories.pq_factory import PQKeyFactory
 from keyutils_py.keys.chempat_key import ChempatPrivateKey, ChempatPublicKey
@@ -235,6 +235,29 @@ class TestChempatWireOrder(unittest.TestCase):
         for label, data in (("empty", b""), ("20 octets", raw[:20]), ("pk_T only", raw[:65]), ("extra octet", raw + b"\x00")):
             with self.subTest(label), self.assertRaises(InvalidKeyData):
                 ChempatPublicKey.from_public_bytes(data, name)
+
+    def test_loaded_public_key_is_equal_for_every_kem_family(self):
+        """
+        GIVEN a Chempat public key of each PQ KEM family.
+        WHEN loading it from its bytes,
+        THEN should it have the class of the original and be equal to it.
+        """
+        oqs_names = ("chempat-mceliece-348864-x25519", "chempat-sntrup761-x25519", "chempat-frodokem-976-aes-x25519")
+        for name in self.NAMES[1:] + (oqs_names if OQS_AVAILABLE else ()):
+            with self.subTest(name):
+                public_key = generate_key(name).public_key()
+                self.assertIsNot(type(public_key), ChempatPublicKey)
+                self.assertEqual(ChempatPublicKey.from_public_bytes(public_key.public_bytes_raw(), name), public_key)
+
+    def test_signature_public_key_is_not_a_pq_half(self):
+        """
+        GIVEN the bytes of an X25519 and of an ML-DSA-44 public key.
+        WHEN loading them as a Chempat public key,
+        THEN should InvalidKeyCombination be raised.
+        """
+        data = bytes(32) + generate_key("ml-dsa-44").public_key().public_bytes_raw()
+        with self.assertRaises(InvalidKeyCombination):
+            ChempatPublicKey.from_public_bytes(data, "chempat-ml-dsa-44-x25519")
 
     def test_shared_secret_follows_the_draft_combiner(self):
         """
