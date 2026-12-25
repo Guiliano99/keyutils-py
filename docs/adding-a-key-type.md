@@ -26,6 +26,7 @@ SPDX-License-Identifier: Apache-2.0
 |---|---|---|
 | Sig OID to name | `oids.py`: `<ALG>_OID_2_NAME`, `TRAD_SIG_OID_2_NAME` | trad |
 | Signature row | `oids.py`: loop in `_build_sig_alg_rows` (a new table; a new entry needs nothing) | sig OID |
+| Public key OID `[H]` | `oids.py`: `PUBLIC_KEY_OID_2_NAME` (PQ, stateful and hybrid come from their tables) | trad |
 | PQ name to OID | `oids.py`: `PQ_SIG_NAME_2_OID`, `PQ_KEM_NAME_2_OID` | PQ |
 | Stateful OID | `oids.py`: `PQ_STATEFUL_HASH_SIG_NAME_2_OID` | stfl |
 | Unions, export | `types.py`: imports, `TradSignKey`, `__all__` | own class |
@@ -100,9 +101,11 @@ files change: split into stacked PRs (classes, tables, factory first).
    `keyutils_py.types`. A key that does not sign goes into `TradPrivateKey`
    and `TradPublicKey` instead, as DH does. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
 5. Add `_TradAlgorithm(name, public_class, private_class, signature_oids)` to
-   `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. SPKI and PKCS#8 loading and
-   the certificate path of `compute.py` follow from it; generation by `AlgorithmIdentifier`
-   needs item 6 too. Proof (after item 6): `load_*_key_from_file` return the classes for a file
+   `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. Add that OID with the key name
+   to `oids.PUBLIC_KEY_OID_2_NAME` too: nothing compares the two, and without it
+   `is_public_key_oid` is `False` and `list_algorithms("public_key")` lacks the key. SPKI and
+   PKCS#8 loading and the certificate path of `compute.py` follow from the entry; generation by
+   `AlgorithmIdentifier` needs item 6 too. Proof (after item 6): `load_*_key_from_file` return the classes for a file
    with the key OID (a signature OID as key algorithm raises `NotImplementedError`, by design);
    `generate_key_based_on_alg_id(prepare_alg_id(oid))` returns the private class for the key
    OID and for each signature OID. An entry with `from_alg_id=False` (DH) is not generated that

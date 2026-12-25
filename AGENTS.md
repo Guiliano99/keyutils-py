@@ -32,6 +32,7 @@ crypto library:
 |---|---|
 | `keyutils_py/keyutils.py` | Generate, save, load, SPKI (`prepare_spki`), alg-id builders, negative-test helpers |
 | `keyutils_py/compute.py` | Sign, verify, encaps, decaps, ECDH, RSA key transport |
+| `keyutils_py/algorithms.py` | Algorithms by kind, with names and OIDs, read from the tables of `oids.py` |
 | `keyutils_py/types.py` | Aliases, abstract, DSA and DH key classes: import them from here, with the exception in Rule 2 |
 | `keyutils_py/security.py` | Key security strength (`estimate_key_security_strength`) |
 | `keyutils_py/keys/`, `keyutils_py/factories/` | Key classes and per-family factories that generate and load them (internal) |
