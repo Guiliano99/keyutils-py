@@ -7,6 +7,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from keyutils_py import (
     compute_decaps,
@@ -53,6 +54,20 @@ class TestCompositeFrodoKEMVectors(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(ek).hexdigest(), vector["ek_sha256"])
                 self.assertEqual(load_public_key_from_spki(spki), key.public_key())
                 self.assertEqual(encode_to_der(prepare_one_asymmetric_key(key, version="v1")), dk_pkcs8)
+
+    def test_public_key_loads_without_generating_a_key(self):
+        """GIVEN the public keys of the draft.
+        WHEN they are loaded while no FrodoKEM key can be generated, which takes seconds.
+        THEN they load.
+        """
+        for vector in _load_vectors():
+            public_key = load_private_key_from_one_asym_key(bytes.fromhex(vector["dk_pkcs8"])).public_key()
+            spki = prepare_spki(public_key)
+            with (
+                self.subTest(alg=vector["tcId"]),
+                mock.patch("keyutils_py.factories.pq_factory.FrodoKEMPrivateKey", side_effect=AssertionError),
+            ):
+                self.assertEqual(load_public_key_from_spki(spki), public_key)
 
     def test_ciphertext_of_the_wrong_length_is_refused(self):
         """GIVEN a private key of the draft and its ciphertext, one octet too short or too long.
