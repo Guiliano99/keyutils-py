@@ -80,12 +80,7 @@ from keyutils_py.oids import (
     ALG_ID_PARAMETERS_OID_2_SPEC,
     COMPOSITE_SIG_OID_TO_NAME,
     ECDSA_OID_2_NAME,
-    FALCON_NAME_2_OID,
-    FRODOKEM_NAME_2_OID,
     KEY_CLASS_MAPPING,
-    MCELIECE_NAME_2_OID,
-    ML_DSA_NAME_2_OID,
-    ML_KEM_NAME_2_OID,
     PQ_NAME_2_OID,
     PQ_OID_2_NAME,
     PQ_SIG_PRE_HASH_OID_2_NAME,
@@ -93,7 +88,6 @@ from keyutils_py.oids import (
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
     SIG_ALG_OID_2_PARAMETERS_SPEC,
-    SLH_DSA_NAME_2_OID,
     TRAD_SIG_NAME_2_OID,
     get_curve_instance,
     hash_name_to_instance,
@@ -121,6 +115,7 @@ from keyutils_py.types import (
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
+    algorithm_needs_oqs,
     encode_to_der,
     is_stateful_hash_algorithm,
     load_and_decode_pem_file,
@@ -836,10 +831,6 @@ def get_pq_stateful_sig_index_from_sig(
     raise NotImplementedError(f"Unsupported key type for signature index extraction. Got: {type(key).__name__}")
 
 
-_STFL_FAMILIES = ("hss", "xmss", "xmssmt")
-_PQ_FAMILIES = ("ml-dsa", "slh-dsa", "falcon", "ml-kem", "frodokem", "mceliece", "sntrup761")
-
-
 def get_supported_pq_stfl_algorithms(
     family: Optional[str] = None,
 ) -> Union[Dict[str, List[str]], List[str]]:
@@ -847,33 +838,27 @@ def get_supported_pq_stfl_algorithms(
 
     ``family=None`` → ``{"hss": [...], "xmss": [...], "xmssmt": [...]}``.
     """
-    if family is not None and family not in _STFL_FAMILIES:
-        raise ValueError(f"Unknown family {family!r}. Valid families: {list(_STFL_FAMILIES)}")
     families = PQStatefulSigFactory.get_algorithms_by_family()
-    snapshot: Dict[str, List[str]] = {f: list(families.get(f, [])) for f in _STFL_FAMILIES}
     if family is None:
-        return snapshot
-    return snapshot[family]
+        return families
+    if family not in families:
+        raise ValueError(f"Unknown family {family!r}. Valid families: {list(families)}")
+    return families[family]
 
 
 def get_supported_pq_algorithms(
     family: Optional[str] = None,
 ) -> Union[Dict[str, List[str]], List[str]]:
     """Return supported PQ signature + KEM algorithms (excluding stateful-hash)."""
-    if family is not None and family not in _PQ_FAMILIES:
-        raise ValueError(f"Unknown family {family!r}. Valid families: {list(_PQ_FAMILIES)}")
-    snapshot: Dict[str, List[str]] = {f: [] for f in _PQ_FAMILIES}
-    snapshot["ml-dsa"] = sorted(ML_DSA_NAME_2_OID.keys())
-    snapshot["ml-kem"] = sorted(ML_KEM_NAME_2_OID.keys())
-    snapshot["slh-dsa"] = sorted(SLH_DSA_NAME_2_OID.keys())
-    if OQS_AVAILABLE:
-        snapshot["falcon"] = sorted(FALCON_NAME_2_OID.keys())
-        snapshot["frodokem"] = sorted(FRODOKEM_NAME_2_OID.keys())
-        snapshot["mceliece"] = sorted(MCELIECE_NAME_2_OID.keys())
-        snapshot["sntrup761"] = ["sntrup761"]
+    families = {
+        name: sorted(alg for alg in algorithms if OQS_AVAILABLE or not algorithm_needs_oqs(alg))
+        for name, algorithms in PQKeyFactory.get_algorithms_by_family().items()
+    }
     if family is None:
-        return snapshot
-    return snapshot[family]
+        return families
+    if family not in families:
+        raise ValueError(f"Unknown family {family!r}. Valid families: {list(families)}")
+    return families[family]
 
 
 def get_key_name(key: Union[PrivateKey, PublicKey]) -> str:

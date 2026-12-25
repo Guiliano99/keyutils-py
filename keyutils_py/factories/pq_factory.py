@@ -10,7 +10,7 @@
 """Factory class to generate and load post-quantum keys in various input formats."""
 
 import os
-from typing import List, Optional, Tuple, Type, Union
+from typing import Dict, List, Optional, Tuple, Type, Union
 
 from pyasn1.error import PyAsn1Error, ValueConstraintError
 from pyasn1.type import univ
@@ -48,15 +48,12 @@ from keyutils_py.keys.sig_keys import (
     SLHDSAPublicKey,
 )
 from keyutils_py.oids import (
-    FRODOKEM_NAME_2_OID,
-    MCELIECE_NAME_2_OID,
     PQ_KEM_NAME_2_OID,
     PQ_NAME_2_OID,
     PQ_OID_2_NAME,
     PQ_SIG_NAME_2_OID,
     PQ_SIG_PRE_HASH_NAME_2_OID,
     PQ_SIG_PRE_HASH_OID_2_NAME,
-    SLH_DSA_NAME_2_OID,
     may_return_oid_to_name,
 )
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
@@ -75,29 +72,28 @@ class PQKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def get_supported_keys():
-        """Return a list of supported post-quantum keys."""
-        return PQKeyFactory._prefixes
+        """Return the post-quantum key families, the keys of the class maps below."""
+        return list(PQKeyFactory._prefixes_2_priv_class)
 
-    _prefixes = ["ml-dsa", "ml-kem", "slh-dsa", "sntrup761", "mceliece", "falcon", "frodokem"]
-
-    _prefixes_2_pub_class = {
+    _prefixes_2_pub_class: Dict[str, Type[PQPublicKey]] = {
         "ml-dsa": MLDSAPublicKey,
         "slh-dsa": SLHDSAPublicKey,
-        "ml-kem": MLKEMPublicKey,
-        "sntrup761": Sntrup761PublicKey,
-        "mceliece": McEliecePublicKey,
         "falcon": FalconPublicKey,
+        "ml-kem": MLKEMPublicKey,
         "frodokem": FrodoKEMPublicKey,
+        "mceliece": McEliecePublicKey,
+        "sntrup761": Sntrup761PublicKey,
     }
 
-    _prefixes_2_priv_class = {
+    # Family -> private key class; the algorithm names come from ``supported_algorithms`` of the class.
+    _prefixes_2_priv_class: Dict[str, Type[PQPrivateKey]] = {
         "ml-dsa": MLDSAPrivateKey,
         "slh-dsa": SLHDSAPrivateKey,
-        "ml-kem": MLKEMPrivateKey,
-        "sntrup761": Sntrup761PrivateKey,
-        "mceliece": McEliecePrivateKey,
         "falcon": FalconPrivateKey,
+        "ml-kem": MLKEMPrivateKey,
         "frodokem": FrodoKEMPrivateKey,
+        "mceliece": McEliecePrivateKey,
+        "sntrup761": Sntrup761PrivateKey,
     }
 
     _pq_name_2_ser_structures = {
@@ -251,11 +247,22 @@ class PQKeyFactory(AbstractKeyFactory):
     @staticmethod
     def get_all_kem_algs() -> List[str]:
         """Return a list of all supported post-quantum KEM algorithms."""
-        return (
-            ["ml-kem-512", "ml-kem-768", "ml-kem-1024", "sntrup761"]
-            + list(MCELIECE_NAME_2_OID.keys())
-            + list(FRODOKEM_NAME_2_OID.keys())
-        )
+        return [
+            name
+            for key_class in PQKeyFactory._prefixes_2_priv_class.values()
+            if issubclass(key_class, PQKEMPrivateKey)
+            for name in key_class.supported_algorithms()
+        ]
+
+    @classmethod
+    def get_algorithms_by_family(cls) -> Dict[str, List[str]]:
+        """Return the algorithm names of each family, including the pre-hash signature names."""
+        families = {}
+        for family, key_class in cls._prefixes_2_priv_class.items():
+            names = key_class.supported_algorithms()
+            pre_hash_names = [name for name in PQ_SIG_PRE_HASH_NAME_2_OID if name.rsplit("-", 1)[0] in names]
+            families[family] = names + pre_hash_names
+        return families
 
     @staticmethod
     def get_all_callable_algs() -> List[str]:
@@ -282,51 +289,33 @@ class PQKeyFactory(AbstractKeyFactory):
         :return: An instance of `MLKEMPrivateKey`, `Sntrup761PrivateKey`, `McEliecePrivateKey`, or `FrodoKEMPrivateKey`
                  depending on the algorithm.
         """
-        if algorithm in ["ml-kem-512", "ml-kem-768", "ml-kem-1024"]:
-            pq_kem_key = MLKEMPrivateKey(alg_name=algorithm)
+        for key_class in PQKeyFactory._prefixes_2_priv_class.values():
+            if issubclass(key_class, PQKEMPrivateKey) and algorithm in key_class.supported_algorithms():
+                return key_class(alg_name=algorithm)
 
-        elif algorithm == "sntrup761":
-            pq_kem_key = Sntrup761PrivateKey(alg_name="sntrup761")
-
-        elif algorithm.startswith("mceliece"):
-            pq_kem_key = McEliecePrivateKey(alg_name=algorithm)
-
-        elif algorithm.startswith("frodokem"):
-            pq_kem_key = FrodoKEMPrivateKey(alg_name=algorithm)
-
-        else:
-            raise ValueError(f"Invalid algorithm name provided: '{algorithm}'.")
-
-        return pq_kem_key
+        raise ValueError(f"Invalid algorithm name provided: '{algorithm}'.")
 
     @staticmethod
     def generate_pq_key(algorithm: str):
         """Generate a post-quantum private key based on the specified algorithm.
 
-        :param algorithm: The algorithm name, which can be one of the following:
-                          - For ML-KEM: 'ml-kem-512', 'ml-kem-768', 'ml-kem-1024'.
-                          - For ML-DSA: 'ml-dsa-44', 'ml-dsa-65', 'ml-dsa-87'.
-        :return: An instance of `MLKEMPrivateKey` or `MLDSAPrivateKey` depending on the algorithm.
+        :param algorithm: A name of :meth:`get_algorithms_by_family` (a pre-hash name gives the pure key), or
+            'slh-dsa' for the default SLH-DSA parameter set.
+        :return: An instance of the private key class whose ``supported_algorithms`` has the name.
 
-        :raises ValueError: If the algorithm name does not match any known ML-KEM or ML-DSA algorithms.
+        :raises ValueError: If no key class supports the algorithm name.
         """
         algorithm = algorithm.lower()
 
         if algorithm in PQ_SIG_PRE_HASH_NAME_2_OID:
             algorithm = algorithm.rsplit("-", 1)[0]
 
-        if algorithm.startswith("ml-dsa"):
-            return MLDSAPrivateKey(alg_name=algorithm.upper())
+        if algorithm == "slh-dsa":
+            algorithm = "slh-dsa-sha2-256s"
 
-        if algorithm == "slh-dsa" or algorithm in SLH_DSA_NAME_2_OID:
-            algorithm = "slh-dsa-sha2-256s" if algorithm == "slh-dsa" else algorithm
-            return SLHDSAPrivateKey(alg_name=algorithm)
-
-        if algorithm in PQKeyFactory.get_all_kem_algs():
-            return PQKeyFactory.generate_pq_kem_key(algorithm)
-
-        if algorithm.startswith("falcon"):
-            return FalconPrivateKey(alg_name=algorithm)
+        for key_class in PQKeyFactory._prefixes_2_priv_class.values():
+            if algorithm in key_class.supported_algorithms():
+                return key_class(alg_name=algorithm)
 
         raise ValueError(f"Invalid algorithm name provided: '{algorithm}'.")
 
@@ -337,7 +326,7 @@ class PQKeyFactory(AbstractKeyFactory):
         :param algorithm: The algorithm name to check.
         :return: Whether the name starts with a recognized prefix or not.
         """
-        return PQKeyFactory._starts_with_any(algorithm, PQKeyFactory._prefixes)
+        return PQKeyFactory._starts_with_any(algorithm, PQKeyFactory.get_supported_keys())
 
     @staticmethod
     def get_pq_alg_name(algorithm: str) -> str:

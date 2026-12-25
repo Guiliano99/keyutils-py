@@ -81,6 +81,7 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 - `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
   outside this package must define it before it can be instantiated.
+- `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
