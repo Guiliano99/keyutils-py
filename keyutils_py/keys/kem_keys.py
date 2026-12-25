@@ -624,6 +624,7 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
             raise ValueError(f"Invalid FrodoKEM algorithm name: {alg_name}. Expected one of {_FRODOKEM_NAMES}.")
 
         _seed_size = sum(_FRODOKEM_SEEDS_SIZE[alg_name].values()) // 8
+        # The constructor would replace an empty seed with a random one.
         if len(seed) != _seed_size:
             msg = f"Invalid seed length for {alg_name}. Expected {_seed_size} bytes, got {len(seed)} bytes."
             raise InvalidKeyData(msg)

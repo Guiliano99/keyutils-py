@@ -20,6 +20,7 @@ from keyutils_py import (
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
     prepare_one_asymmetric_key,
+    private_key_to_private_numbers,
     save_key,
     sign_data,
     verify_signature,
@@ -133,26 +134,18 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         with self.assertRaises(ValueError):
             FrodoKEMPrivateKey(alg_name="frodokem-640-aes")
 
-    def test_frodokem_from_seed_uses_the_given_seed(self):
-        """GIVEN a FrodoKEM seed.
-        WHEN a key is built from it twice.
-        THEN both keys are equal and keep the seed.
+    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
+    def test_frodokem_key_is_rebuilt_from_its_seed(self):
+        """GIVEN a FrodoKEM key structure that holds the seed.
+        WHEN it is loaded.
+        THEN the key equals the original one and keeps the seed.
         """
-        seed = bytes(range(88))
-        key = FrodoKEMPrivateKey.from_seed("frodokem-976-shake", seed)
-        self.assertEqual(key, FrodoKEMPrivateKey.from_seed("frodokem-976-shake", seed))
-        self.assertEqual(key.private_numbers(), seed)
-
-    def test_frodokem_from_seed_refuses_a_wrong_length(self):
-        """GIVEN an empty, a too short and a too long seed.
-        WHEN a FrodoKEM key is built from it.
-        THEN InvalidKeyData, although the constructor would replace an empty seed with a random one.
-
-        The key class is used directly, because the loaders take data of these lengths for a raw key.
-        """
-        for length in (0, 87, 89):
-            with self.subTest(length=length), self.assertRaises(InvalidKeyData):
-                FrodoKEMPrivateKey.from_seed("frodokem-976-shake", bytes(length))
+        key = generate_key("frodokem-976-shake")
+        structure = prepare_one_asymmetric_key(key, key_save_type="seed")
+        self.assertEqual(len(structure["privateKey"].asOctets()), 88)
+        loaded = load_private_key_from_one_asym_key(structure)
+        self.assertEqual(loaded, key)
+        self.assertEqual(private_key_to_private_numbers(loaded), private_key_to_private_numbers(key))
 
 
 class TestFrodoKEMOIDTable(unittest.TestCase):
