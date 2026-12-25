@@ -7,7 +7,11 @@
 # This code may be modified, or just copy pasted from the original.
 #
 
-"""Composite KEM implementation (draft-ietf-lamps-pq-composite-kem)."""
+"""Composite KEM implementation.
+
+Composite ML-KEM follows draft-ietf-lamps-pq-composite-kem and composite FrodoKEM
+draft-song-lamps-pq-composite-frodokem-02, which uses the same combiner.
+"""
 
 import logging
 from typing import Optional, Tuple, Union
@@ -28,6 +32,7 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     TradKEMPrivateKey,
     TradKEMPublicKey,
 )
+from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.oids import COMPOSITE_KEM_NAME_2_OID
 from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
@@ -45,6 +50,14 @@ COMPOSITE_KEM_LABELS = {
     "composite-kem-ml-kem-1024-ecdh-brainpoolP384r1": b"MLKEM1024-BP384",
     "composite-kem-ml-kem-1024-x448": b"MLKEM1024-X448",
     "composite-kem-ml-kem-1024-ecdh-secp521r1": b"MLKEM1024-P521",
+    "composite-kem-frodokem-976-shake-rsa3072": b"FrodoKEM976-SHAKE-RSAOAEP3072",
+    "composite-kem-frodokem-976-shake-x25519": b"FrodoKEM976-SHAKE-X25519",
+    "composite-kem-frodokem-1344-shake-rsa4096": b"FrodoKEM1344-SHAKE-RSAOAEP4096",
+    "composite-kem-frodokem-1344-shake-x448": b"FrodoKEM1344-SHAKE-X448",
+    "composite-kem-frodokem-976-aes-rsa3072": b"FrodoKEM976-AES-RSAOAEP3072",
+    "composite-kem-frodokem-976-aes-x25519": b"FrodoKEM976-AES-X25519",
+    "composite-kem-frodokem-1344-aes-rsa4096": b"FrodoKEM1344-AES-RSAOAEP4096",
+    "composite-kem-frodokem-1344-aes-x448": b"FrodoKEM1344-AES-X448",
 }
 
 
@@ -58,7 +71,7 @@ class CompositeKEMPublicKey(
     def __init__(self, pq_key: PQKEMPublicKey, trad_key: Union[TradKEMPublicKey, ECDHPublicKey, RSAPublicKey]):
         """Initialise the composite public key.
 
-        :param pq_key: ML-KEM public key half.
+        :param pq_key: ML-KEM or FrodoKEM public key half.
         :param trad_key: Traditional public key half (KEM wrapper, ECDH, or RSA);
             ECDH and RSA keys are auto-wrapped in their KEM adapters.
         :raises ValueError: If ``trad_key`` is of an unsupported type.
@@ -144,7 +157,7 @@ class CompositeKEMPrivateKey(
     def __init__(self, pq_key: PQKEMPrivateKey, trad_key: Union[TradKEMPrivateKey, ECDHPrivateKey, RSAPrivateKey]):
         """Initialise the composite private key.
 
-        :param pq_key: ML-KEM private key half.
+        :param pq_key: ML-KEM or FrodoKEM private key half.
         :param trad_key: Traditional private key half (KEM wrapper, ECDH, or RSA);
             ECDH and RSA keys are auto-wrapped in their KEM adapters.
         :raises ValueError: If ``trad_key`` is of an unsupported type.
@@ -171,6 +184,12 @@ class CompositeKEMPrivateKey(
                 encryption_algorithm=NoEncryption(),
             )
         return super()._export_trad_private_key()
+
+    def _export_private_key(self) -> bytes:
+        if isinstance(self._pq_key, FrodoKEMPrivateKey):
+            # "the expanded key MUST be carried in full" (draft-song-lamps-pq-composite-frodokem-02 Section 3.1).
+            return self._pq_key.private_bytes_raw() + self._export_trad_private_key()
+        return super()._export_private_key()
 
     def private_bytes_raw(self) -> bytes:
         """Return the raw byte concatenation of the PQ and traditional private keys."""
@@ -202,7 +221,7 @@ class CompositeKEMPrivateKey(
     ) -> bytes:
         """Combine PQ and traditional shared secrets via the public-key combiner.
 
-        :param mlkem_ss: ML-KEM shared secret.
+        :param mlkem_ss: ML-KEM or FrodoKEM shared secret.
         :param trad_ss: Traditional shared secret.
         :param trad_ct: Traditional ciphertext (or encoded ephemeral pubkey).
         :param trad_pk: Encoded traditional public key.
@@ -217,7 +236,7 @@ class CompositeKEMPrivateKey(
     def decaps(self, ct: bytes, use_in_cms: bool = True) -> bytes:
         """Decapsulate a composite ciphertext into the combined shared secret.
 
-        :param ct: Concatenated ML-KEM and traditional ciphertexts.
+        :param ct: Concatenated ML-KEM or FrodoKEM and traditional ciphertexts.
         :param use_in_cms: When true, format the combined shared secret for CMS use.
         """
         mlkem_ct = ct[: self.pq_key.ct_length]

@@ -7,6 +7,13 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- Composite FrodoKEM keys, the 8 algorithms of
+  [draft-song-lamps-pq-composite-frodokem-02](https://www.ietf.org/archive/id/draft-song-lamps-pq-composite-frodokem-02.txt):
+  `composite-kem-frodokem-976-<shake|aes>-<rsa3072|x25519>` and
+  `composite-kem-frodokem-1344-<shake|aes>-<rsa4096|x448>`. Unlike composite ML-KEM, the private key holds the
+  expanded FrodoKEM key and not a seed, so `save_key` ignores `save_type`. **The OIDs are the prototype OIDs of the
+  draft** (`1.3.6.1.4.1.22554.5.12.1` to `.8`): they will change when IANA assigns the final ones, and a key file saved now
+  will then no longer load.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).

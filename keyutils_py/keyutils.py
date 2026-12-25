@@ -466,7 +466,8 @@ def save_key(
     :param password: The password, or an empty value for an unencrypted file.
     :param save_type: ``"seed"``, ``"raw"`` or ``"seed_and_raw"``. By default the seed form for a key type whose
         standard defines one, and otherwise the private key itself, as RFC 9909 Section 7 requires for SLH-DSA.
-        For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``.
+        For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``. Ignored for Chempat and composite FrodoKEM
+        keys, which have a single private key form.
     """
     if not isinstance(
         key,
@@ -530,11 +531,11 @@ def save_key(
 
 
 def _one_asymmetric_key_save_type(private_key: PrivateKey, requested: Optional[Union[str, KeySaveType]]) -> KeySaveType:
-    # A composite key uses the PQ component's seed, not its expanded secret.
-    # The existing composite loader splits off the fixed-size seed first.
+    # A composite key uses the PQ component's seed, not its expanded secret, except for FrodoKEM, where it is the
+    # other way round. The composite loader splits off that fixed-size part first.
     material = private_key.pq_key if isinstance(private_key, ChempatPrivateKey) else private_key
     if isinstance(material, AbstractCompositePrivateKey):
-        allowed = (KeySaveType.SEED,)
+        allowed = (KeySaveType.RAW if isinstance(material.pq_key, FrodoKEMPrivateKey) else KeySaveType.SEED,)
     elif isinstance(material, (MLDSAPrivateKey, MLKEMPrivateKey, XWingPrivateKey)):
         allowed = (KeySaveType.SEED, KeySaveType.RAW, KeySaveType.SEED_AND_RAW)
     elif isinstance(material, FrodoKEMPrivateKey):
