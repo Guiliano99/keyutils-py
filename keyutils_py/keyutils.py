@@ -147,7 +147,9 @@ def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     """Validate a signature ``AlgorithmIdentifier`` against the catalog.
 
     Catalog-driven (see :func:`keyutils_py.oids.get_sig_alg_info`, used with ``strict=True``):
-    covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig.
+    covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig. This is the rule for
+    a sender: absent parameters of a PKCS#1 v1.5 identifier are refused, although
+    :func:`keyutils_py.verify_signature_with_alg_id` accepts them with SHA-2.
 
     :raises BadSigAlgIDParams: parameters don't match the expected shape.
     :raises BadAlg: OID is not a recognised signature algorithm.

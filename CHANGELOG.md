@@ -19,6 +19,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
   them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 
+## Fixed
+
+- `verify_signature_with_alg_id` accepts absent parameters for RSA PKCS #1 v1.5 with SHA-2, as RFC 4055 Section 5 and
+  RFC 5754 Section 3.2 require. It raised `BadSigAlgIDParams` for a received `sha256WithRSAEncryption` without NULL. With
+  SHA-1 and SHA-3 it still needs NULL, and so do `sign_with_alg_id` and `validate_sig_alg_id` for every hash.
+
 # 0.2.0
 
 There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.

@@ -80,6 +80,7 @@ from keyutils_py.oids import (
     ECDSA_OID_2_NAME,
     KEM_OID_2_NAME,
     RSA_OID_2_NAME,
+    RSA_SHA2_OID_2_NAME,
     SigAlgInfo,
     _is_parameters_null,
     _read_rsassa_pss_parameters,
@@ -120,11 +121,16 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> SigAlgInfo:
-    """Return the :class:`SigAlgInfo` of a valid ``alg_id``; called by :func:`keyutils.validate_sig_alg_id`."""
-    if get_sig_alg_info(alg_id["algorithm"]).oid == rfc8017.rsaEncryption:
+def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier, *, received: bool = False) -> SigAlgInfo:
+    """Return the :class:`SigAlgInfo` of a valid ``alg_id``; called by :func:`keyutils.validate_sig_alg_id`.
+
+    ``received`` is for a verifier: with SHA-2 it "MUST accept the parameters being absent" for PKCS#1 v1.5 (RFC 4055
+    Section 5).
+    """
+    oid = get_sig_alg_info(alg_id["algorithm"]).oid
+    if oid == rfc8017.rsaEncryption:
         raise BadAlg("rsaEncryption is not supported as a signature algorithm: it names no hash.")
-    return get_sig_alg_info(alg_id, strict=True)
+    return get_sig_alg_info(alg_id, strict=not (received and oid in RSA_SHA2_OID_2_NAME))
 
 
 # ---------------------------------------------------------------------------
@@ -566,6 +572,10 @@ def verify_signature_with_alg_id(
     SHA-1 for only one of the two hashes stays refused with ``BadSigAlgIDParams``. The refusal
     comes before ``signature`` is checked. :func:`sign_with_alg_id` does not refuse SHA-1.
 
+    A PKCS#1 v1.5 identifier with SHA-2 may have NULL or absent parameters (RFC 4055 Section 5, RFC 5754 Section
+    3.2). With SHA-1 and SHA-3 it must have NULL (RFC 3279 Section 2.2.1, RFC 9688 Section 3.1), and a sender must
+    always write NULL: :func:`sign_with_alg_id` and :func:`keyutils_py.validate_sig_alg_id` accept nothing else.
+
     :param public_key: The signature public key. Must match the ``alg_id`` family.
     :param alg_id: The :class:`AlgorithmIdentifier` selecting the algorithm.
     :param data: The message bytes the signature is over.
@@ -578,7 +588,7 @@ def verify_signature_with_alg_id(
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
     :raises cryptography.exceptions.InvalidSignature: If the signature does not verify.
     """
-    info = _validate_sig_alg_id(alg_id)
+    info = _validate_sig_alg_id(alg_id, received=True)
     if not isinstance(public_key, _AllSigPub):
         raise BadAlg(f"Public key is not a signature public key (got {type(public_key).__name__}).")
     oid = alg_id["algorithm"]
