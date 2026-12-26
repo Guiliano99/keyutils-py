@@ -196,6 +196,8 @@ def verify_rsassa_pss_from_alg_id(
 ) -> None:
     """Verify an RSASSA-PSS signature using the parameters carried in ``alg_id``.
 
+    SHA-1 is not refused here; :func:`verify_signature_with_alg_id` refuses it without ``allow_sha1=True``.
+
     :raises BadAlg: If the OID is not an RSASSA-PSS OID, or ``alg_id`` has no OID.
     :raises BadSigAlgIDParams: If the parameters of ``id-RSASSA-PSS`` are invalid.
     :raises cryptography.exceptions.InvalidSignature: If the signature does not verify.
@@ -469,7 +471,7 @@ def check_consistency_sig_alg_id_and_key(
 
     The check passes in some cases in which the other two functions refuse the algorithm: ``rsaEncryption`` fits an
     RSA key, but it names no hash, so neither function takes it. :func:`verify_signature_with_alg_id` refuses
-    DSA and RSA with SHA-1.
+    DSA, and SHA-1 without ``allow_sha1``.
 
     The parameters of ``alg_id`` are not looked at; :func:`keyutils_py.validate_sig_alg_id` checks them.
     liboqs is not needed.
@@ -545,19 +547,26 @@ def verify_signature_with_alg_id(
     alg_id: rfc9480.AlgorithmIdentifier,
     data: bytes,
     signature: bytes,
+    *,
+    allow_sha1: bool = False,
 ) -> None:
     """Verify ``signature`` over ``data`` using the algorithm described by ``alg_id``.
 
     The verification counterpart of :func:`sign_with_alg_id`: the OID in
     ``alg_id`` is validated and must belong to the same family as ``public_key``.
-    RSA-SHA1 (``sha1WithRSAEncryption``), DSA signature OIDs and DSA keys are rejected.
+    DSA signature OIDs and DSA keys are rejected. SHA-1 as the hash or the MGF1 hash is refused
+    unless the caller passes ``allow_sha1=True``: ``sha1WithRSAEncryption``, and RSASSA-PSS that
+    names SHA-1 or omits a hash field, whose DEFAULT is SHA-1 (RFC 4055 Section 3.1). RSASSA-PSS with
+    SHA-1 for only one of the two hashes stays refused with ``BadSigAlgIDParams``. The refusal
+    comes before ``signature`` is checked. :func:`sign_with_alg_id` does not refuse SHA-1.
 
     :param public_key: The signature public key. Must match the ``alg_id`` family.
     :param alg_id: The :class:`AlgorithmIdentifier` selecting the algorithm.
     :param data: The message bytes the signature is over.
     :param signature: The signature bytes to check.
-    :raises BadAlg: If the OID is not a supported signature OID, the OID is
-        RSA-SHA1 or DSA, or ``public_key`` is a DSA key (DSA is not supported here).
+    :param allow_sha1: Accept a signature over SHA-1.
+    :raises BadAlg: If the OID is not a supported signature OID, the OID or ``public_key``
+        is DSA (not supported here), and for SHA-1 without ``allow_sha1``.
     :raises BadSigAlgID: If ``public_key`` does not match the algorithm identifier
         (including a RSASSA-PSS ``alg_id`` paired with a non-RSA key).
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
@@ -570,6 +579,8 @@ def verify_signature_with_alg_id(
     if isinstance(public_key, DSAPublicKey) or oid in DSA_OID_2_NAME:
         raise BadAlg("DSA algorithm is not supported.")
     _check_key_matches(info, public_key)
+    if "sha1" in (info.hash_alg, info.mgf1_hash_alg) and not allow_sha1:
+        raise BadAlg("A signature over SHA-1 needs `allow_sha1=True`.")
 
     if isinstance(public_key, HybridSigPublicKey):
         public_key.verify(signature=signature, data=data, use_pss=info.pss)
@@ -578,8 +589,6 @@ def verify_signature_with_alg_id(
         if info.pss:
             verify_rsassa_pss_from_alg_id(public_key, data, signature, alg_id)
             return
-        if oid == rfc8017.sha1WithRSAEncryption:
-            raise BadAlg("RSA-SHA1 signatures are not accepted for verification.")
         hash_alg = RSA_OID_2_NAME[oid].split("-", 1)[1]
         public_key.verify(
             signature=signature,

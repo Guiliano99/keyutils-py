@@ -125,6 +125,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 - `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
   outside this package must define it before it can be instantiated.
+- **Breaking:** `verify_signature_with_alg_id` raises `BadAlg` for `sha1WithRSAEncryption` and for RSASSA-PSS with
+  SHA-1, unless the caller passes the new keyword `allow_sha1=True`. RSASSA-PSS with SHA-1, also through omitted
+  fields (RFC 4055 Section 3.1), verified before without the keyword. `sha1WithRSAEncryption` was always refused and
+  now verifies with it. An MGF1 hash that differs from the hash still raises `BadSigAlgIDParams`. Signing, `verify_signature` and `verify_rsassa_pss_from_alg_id` do not refuse SHA-1.
 - `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
 - Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
   took 0.8 to 2.2 seconds for each key.
