@@ -22,9 +22,6 @@ from keyutils_py import (
     verify_signature,
 )
 from keyutils_py.data import PQ_KEYS_DIR
-from keyutils_py.enums import KeySaveType
-from keyutils_py.exceptions import InvalidKeyData
-from keyutils_py.factories import PQKeyFactory
 
 # RFC 9909 Appendix C.2: id-slh-dsa-sha2-128s, without the public key.
 RFC_9909_KEY = base64.b64decode(
@@ -64,7 +61,7 @@ class TestSLHDSAPrivateKeyFormat(unittest.TestCase):
         """
         GIVEN generated SLH-DSA keys with n = 16, 24 and 32.
         WHEN exporting them with private_bytes and save_key,
-        THEN the privateKey field has 4n octets, and the seed only with save_type "seed".
+        THEN the privateKey field has 4n octets, also with save_type "seed_and_raw", and the seed only with "seed".
         """
         for name, n in (("slh-dsa-sha2-128f", 16), ("slh-dsa-shake-192f", 24), ("slh-dsa-sha2-256f", 32)):
             with self.subTest(name=name):
@@ -72,6 +69,7 @@ class TestSLHDSAPrivateKeyFormat(unittest.TestCase):
                 exported = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
                 self.assertEqual(len(_private_key_field(exported)), 4 * n)
                 self.assertEqual(self._saved_field(key), _private_key_field(exported))
+                self.assertEqual(self._saved_field(key, save_type="seed_and_raw"), _private_key_field(exported))
                 self.assertEqual(self._saved_field(key, save_type="seed"), _private_key_field(exported)[: 3 * n])
 
     def test_key_from_seed_and_public_key_exports_the_full_key(self):
@@ -98,20 +96,6 @@ class TestSLHDSAPrivateKeyFormat(unittest.TestCase):
         new = load_private_key_from_one_asym_key(full)
         self.assertEqual(new.public_key(), old.public_key())
         self.assertEqual(private_key_to_private_numbers(new), private_key_to_private_numbers(old))
-
-    def test_export_check_accepts_the_export(self):
-        """
-        GIVEN an SLH-DSA key exported with each save_type.
-        WHEN checking the privateKey field with validate_pq_key_export,
-        THEN the exported bytes are accepted and changed bytes are refused.
-        """
-        key = generate_key("slh-dsa-sha2-128f")
-        for save_type in KeySaveType:
-            with self.subTest(save_type=save_type):
-                field = self._saved_field(key, save_type=save_type.value)
-                PQKeyFactory.validate_pq_key_export(key, field, save_type)
-                with self.assertRaises(InvalidKeyData):
-                    PQKeyFactory.validate_pq_key_export(key, field[:-1] + bytes([field[-1] ^ 1]), save_type)
 
 
 if __name__ == "__main__":

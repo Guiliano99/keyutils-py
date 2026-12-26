@@ -38,6 +38,12 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright Douglas Stebila"
 SPDX-License-Identifier = "CC0-1.0"
 
+[[annotations]]
+path = ["pkix-devtools/src/pkix_devtools/canonical/**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright 2026"
+SPDX-License-Identifier = "Apache-2.0"
+
 # The skills of AI coding agents: markdown, tags, metadata, scripts and recorded results.
 [[annotations]]
 path = [".agents/**"]
@@ -50,3 +56,10 @@ path = ["tests/data/composite_frodokem_vectors.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 IETF Trust and the persons identified as the document authors"
 SPDX-License-Identifier = "BSD-3-Clause"
+
+# Test vectors: the RSA key and the OpenSSL EnvelopedData files of tests/test_rsa_oaep.py, and the private key of
+# RFC 9690 Appendix D.3.
+[[annotations]]
+path = ["tests/vectors/**"]
+SPDX-FileCopyrightText = "Copyright 2026"
+SPDX-License-Identifier = "Apache-2.0"

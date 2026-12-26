@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat, PublicFormat
 from pyasn1.codec.der.decoder import decode as der_decode
 from pyasn1.codec.der.encoder import encode as der_encode
+from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5958
 
 from keyutils_py.enums import KeySaveType
@@ -248,6 +249,17 @@ class TestChempatWireOrder(unittest.TestCase):
         for label, data in (("empty", b""), ("20 octets", raw[:20]), ("pk_T only", raw[:65]), ("extra octet", raw + b"\x00")):
             with self.subTest(label), self.assertRaises(InvalidKeyData):
                 ChempatPublicKey.from_public_bytes(data, name)
+
+    def test_short_frodokem_public_key_is_refused_without_liboqs(self):
+        """GIVEN the SPKI of a Chempat key with FrodoKEM, cut by one octet, and no liboqs.
+        WHEN it is loaded.
+        THEN InvalidKeyData.
+        """
+        with mock.patch("keyutils_py.keys.kem_keys.oqs", None):
+            spki = prepare_spki(generate_key("chempat-frodokem-976-shake-x25519"))
+            spki["subjectPublicKey"] = univ.BitString.fromOctetString(spki["subjectPublicKey"].asOctets()[:-1])
+            with self.assertRaises(InvalidKeyData):
+                load_public_key_from_spki(spki)
 
     def test_loaded_public_key_is_equal_for_every_kem_family(self):
         """

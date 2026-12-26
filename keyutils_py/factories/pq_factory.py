@@ -413,6 +413,8 @@ class PQKeyFactory(AbstractKeyFactory):
 
         if name.startswith("falcon"):
             _ = FalconPrivateKey.from_private_bytes(data=private_key_bytes, name=name)
+            if public_key_bytes is not None:
+                FalconPublicKey.from_public_bytes(data=public_key_bytes, name=name)  # checks the length
             return FalconPrivateKey(alg_name=name, private_bytes=private_key_bytes, public_key=public_key_bytes)
         raise NotImplementedError(f"Unimplemented algorithm: {name}")
 
@@ -470,7 +472,8 @@ class PQKeyFactory(AbstractKeyFactory):
         :param one_asym_key: An `rfc5958.OneAsymmetricKey` object containing the private key information.
         :param must_be_version_2: If True, the key must be a version 2 key (public key present).
         :return: A post-quantum private key instance.
-        :raises InvalidKeyData: If the key data is invalid or does not match the expected format.
+        :raises InvalidKeyData: If the version is not allowed, or the key data is invalid or does not match the
+        expected format.
         :raises KeyError: If the algorithm identifier from the provided key is not recognized.
         :raises ValueError: If the key is not a version 2 key and `must_be_version_2` is True.
         :raises NotImplementedError: If the algorithm is not implemented.
@@ -482,9 +485,7 @@ class PQKeyFactory(AbstractKeyFactory):
 
         one_asym_key: rfc5958.OneAsymmetricKey
 
-        version = int(one_asym_key["version"])
-        if version not in [0, 1]:
-            raise InvalidKeyData(f"Invalid `OneAsymmetricKey` version: {version}. Supported versions are 0 and 1.")
+        PQKeyFactory._validate_one_asym_key_version(one_asym_key)
 
         if must_be_version_2 and one_asym_key["version"] != 1:
             raise ValueError("The provided key must be a version 2 key.")
@@ -635,6 +636,7 @@ class PQKeyFactory(AbstractKeyFactory):
             - "seed_and_raw": Save the seed and the private key.
         :param invalid_key: If True, the key will be saved in an invalid format.
         :return: The private key in ASN.1 format.
+        :raises ValueError: If `key_type` is "seed_and_raw" for a FrodoKEM key.
         """
         if isinstance(private_key, (MLDSAPrivateKey, MLKEMPrivateKey)):
             return PQKeyFactory._prepare_ml_private_key(private_key, key_type, invalid_key)
@@ -643,7 +645,8 @@ class PQKeyFactory(AbstractKeyFactory):
             if key_type == KeySaveType.SEED:
                 return private_key.private_numbers()
             if key_type == KeySaveType.SEED_AND_RAW:
-                return private_key.private_numbers() + private_key.private_bytes_raw()
+                # draft-ietf-lamps-frodokem-certificates-01 Section 6 defines no such form, and no loader reads it.
+                raise ValueError("FrodoKEMPrivateKey supports only 'seed' and 'raw', not 'seed_and_raw'.")
 
         elif isinstance(private_key, SLHDSAPrivateKey):
             if key_type == KeySaveType.SEED:
@@ -735,65 +738,3 @@ class PQKeyFactory(AbstractKeyFactory):
 
         der_data = encode_to_der(one_asym_key)
         return der_data
-
-    @staticmethod
-    def validate_ml_key_export_single(
-        private_key: Union[MLDSAPrivateKey, MLKEMPrivateKey],
-        private_key_bytes: bytes,
-        key_type: KeySaveType,
-    ) -> None:
-        """Validate the key export type for a single ML key.
-
-        :param private_key: The private key to validate.
-        :param private_key_bytes: The bytes of the private key.
-        :param key_type: The type of key export (e.g., "seed", "raw", "seed_and_raw").
-        :raises InvalidKeyData: If the key data is invalid.
-        """
-        got_type, seed, raw_bytes = PQKeyFactory._decode_ml_private_key(private_key.name, private_key_bytes)
-        if got_type != key_type:
-            raise InvalidKeyData(f"Invalid key save type. Expected: {key_type}, Got: {got_type}.")
-
-        if seed != private_key.private_numbers() and seed is not None:
-            raise InvalidKeyData("The private key bytes do not match the private key data, for type `seed`.")
-
-        if raw_bytes != private_key.private_bytes_raw() and raw_bytes is not None:
-            raise InvalidKeyData("The private key bytes do not match the private key data, for type `raw`.")
-
-    @staticmethod
-    def validate_pq_key_export(
-        private_key: PQPrivateKey,
-        private_key_bytes: bytes,
-        key_type: KeySaveType,
-    ) -> None:
-        """Validate the key export type for a post-quantum key.
-
-        :param private_key: The private key to validate.
-        :param private_key_bytes: The bytes of the private key.
-        :param key_type: The type of key export (e.g., "KeySaveType.SEED",
-        KeySaveType.RAW", "KeySaveType.SEED_AND_RAW").
-        :raises ValueError: If the ML key export type is invalid.
-        :raises NotImplementedError: If the algorithm is not implemented.
-        :raises InvalidKeyData: If the key data is invalid.
-        """
-        if isinstance(private_key, (MLDSAPrivateKey, MLKEMPrivateKey)):
-            PQKeyFactory.validate_ml_key_export_single(private_key, private_key_bytes, key_type)
-
-        elif isinstance(private_key, SLHDSAPrivateKey):
-            if key_type == KeySaveType.SEED:
-                if private_key_bytes != private_key.private_numbers():  # type: ignore
-                    raise InvalidKeyData("The private key bytes do not match the private key data, for type `seed`.")
-
-            # The raw key starts with the seed (RFC 9909 Section 7), so `raw` and `seed_and_raw` are the same bytes.
-            elif private_key_bytes != private_key.private_bytes_raw():
-                raise InvalidKeyData(
-                    f"The private key bytes do not match the private key data, for type `{key_type.value}`."
-                )
-
-        else:
-            if key_type != KeySaveType.RAW:
-                raise NotImplementedError(
-                    f"Unimplemented algorithm: {private_key.name}. Can only compare the raw bytes for the key."
-                )
-
-            if private_key_bytes != private_key.private_bytes_raw():
-                raise InvalidKeyData(f"Invalid key data, for the provided {private_key.name} key.")

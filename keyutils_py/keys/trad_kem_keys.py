@@ -74,7 +74,7 @@ class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
         if use_oaep:
             kem = RSAOaepKem(hash_alg=hash_alg, ss_len=ss_length or 32)
         else:
-            kem = RSAKem(ss_length=ss_length)
+            kem = RSAKem(ss_length=ss_length, hash_alg=hash_alg)
         return kem.encaps(self._public_key)
 
     @property
@@ -86,6 +86,11 @@ class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
     def key_size(self) -> int:
         """Return the RSA modulus size in bytes."""
         return self._public_key.key_size // 8
+
+    @property
+    def ct_length(self) -> int:
+        """Return the ciphertext length in bytes: that of the modulus, for RSA-OAEP and RSA-KEM."""
+        return (self._public_key.key_size + 7) // 8
 
     @property
     def get_trad_name(self) -> str:
@@ -179,13 +184,13 @@ class RSADecapKey(TradKEMPrivateKey):
 
         :param ct: Ciphertext bytes.
         :param use_oaep: When true, use RSA-OAEP; otherwise RSA-KEM.
-        :param hash_alg: Hash and MGF1 hash name for OAEP.
+        :param hash_alg: Hash and MGF1 hash name for OAEP, or the hash of KDF3 for RSA-KEM.
         :param ss_length: Optional KDF3 output length for RSA-KEM.
         """
         if use_oaep:
             kem = RSAOaepKem(hash_alg=hash_alg)
         else:
-            kem = RSAKem(ss_length=ss_length)
+            kem = RSAKem(ss_length=ss_length, hash_alg=hash_alg)
         return kem.decaps(self._private_key, ct)
 
     @property
