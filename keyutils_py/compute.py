@@ -167,7 +167,7 @@ def sign_data_rsa_pss(
     second_hash_algorithm = hash_name_to_instance(second_hash_alg) if second_hash_alg else hash_algorithm
     pss_padding = padding.PSS(
         mgf=padding.MGF1(hash_algorithm),
-        salt_length=salt_length or hash_algorithm.digest_size,
+        salt_length=hash_algorithm.digest_size if salt_length is None else salt_length,
     )
     return private_key.sign(data=data, padding=pss_padding, algorithm=second_hash_algorithm)
 
@@ -248,7 +248,7 @@ def verify_rsassa_pss_from_alg_id(
         data=data,
         padding=padding.PSS(
             mgf=padding.MGF1(algorithm=hash_algorithm),
-            salt_length=salt_length or hash_algorithm.digest_size,
+            salt_length=salt_length,
         ),
         algorithm=hash_algorithm,
     )
