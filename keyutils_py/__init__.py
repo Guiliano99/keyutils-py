@@ -72,6 +72,8 @@ Submodules (when you need more):
 
 XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 need liboqs; install the ``pq``
 extra. Without it, those entry points raise :class:`MissingOQSDependencyError`.
+If the loaded liboqs does not have the Falcon, McEliece or SNTRUP761 algorithm,
+they raise :class:`AlgorithmUnavailableError`.
 HSS / LMS work without liboqs via ``pyhsslms``, and ML-DSA / ML-KEM / SLH-DSA /
 FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 """
@@ -96,7 +98,7 @@ from keyutils_py.compute import (
     verify_signature,
     verify_signature_with_alg_id,
 )
-from keyutils_py.exceptions import BadAlg, MissingOQSDependencyError
+from keyutils_py.exceptions import AlgorithmUnavailableError, BadAlg, MissingOQSDependencyError
 from keyutils_py.keyutils import (
     check_if_private_key_in_list,
     check_public_key_is_not_unique,
@@ -227,5 +229,6 @@ __all__ = [
     "manipulate_sig_based_on_key",
     # Exceptions
     "BadAlg",
+    "AlgorithmUnavailableError",
     "MissingOQSDependencyError",
 ]

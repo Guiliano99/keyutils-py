@@ -29,7 +29,7 @@ from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3565, rfc5208, rfc8018, rfc9480
 
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
-from keyutils_py.utils import OQS_AVAILABLE, encode_to_der, try_decode_pyasn1
+from keyutils_py.utils import encode_to_der, liboqs_hint, try_decode_pyasn1
 
 _KeyT = TypeVar("_KeyT")
 
@@ -218,8 +218,9 @@ def _decrypt_and_parse(key: bytes, iv: bytes, ciphertext: bytes, parse: Callable
         pass
     # Raised outside the handler, so that the cause is not in ``__context__`` either.
     # The hint depends on the installation only, never on the decrypted data.
-    hint = "" if OQS_AVAILABLE else " (liboqs is not installed)"
-    raise InvalidKeyData(f"Cannot decrypt the private key: wrong password, damaged file or unsupported key type{hint}.")
+    raise InvalidKeyData(
+        f"Cannot decrypt the private key: wrong password, damaged file or unsupported key type{liboqs_hint()}."
+    )
 
 
 #: The first line of the headers of a legacy encrypted PEM block, see :func:`load_legacy_encrypted_private_key`.

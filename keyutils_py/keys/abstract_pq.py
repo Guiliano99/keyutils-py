@@ -19,7 +19,7 @@ from pyasn1.type import tag, univ
 
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import KEMPrivateKey, KEMPublicKey, PQPrivateKey, PQPublicKey
-from keyutils_py.utils import encode_to_der, oqs
+from keyutils_py.utils import encode_to_der, oqs, require_oqs_if_needed
 
 
 def encode_ml_private_key_choice(seed: Optional[bytes], expanded_key: Optional[bytes]) -> bytes:
@@ -41,9 +41,7 @@ class PQSignaturePublicKey(PQPublicKey, ABC):
 
     def _initialize_key(self) -> None:
         """Initialize the `PQSignaturePublicKey` object."""
-        if oqs is None:
-            raise ImportError("The `liboqs` is not installed.")
-
+        require_oqs_if_needed(self.name)
         self._sig_method = oqs.Signature(self._other_name)
 
     @abstractmethod
@@ -114,6 +112,7 @@ class PQSignaturePrivateKey(PQPrivateKey, ABC):
 
     def _initialize_key(self) -> None:
         """Initialize the private key and public key bytes."""
+        require_oqs_if_needed(self.name)
         self._sig_method = oqs.Signature(
             self._other_name,  # type: ignore
             secret_key=self._private_key_bytes,
@@ -193,6 +192,7 @@ class PQKEMPublicKey(PQPublicKey, KEMPublicKey, ABC):
 
     def _initialize_key(self):
         """Initialize the KEM method, defaults to liboqs."""
+        require_oqs_if_needed(self.name)
         self._kem_method = oqs.KeyEncapsulation(self._other_name)  # type: ignore
 
     def _export_public_key(self) -> bytes:
@@ -241,9 +241,7 @@ class PQKEMPrivateKey(PQPrivateKey, KEMPrivateKey, ABC):
 
     def _initialize_key(self):
         """Initialize the KEM method, defaults to liboqs."""
-        if oqs is None:
-            raise ImportError(f"The `liboqs` is not installed, The {self.name} key cannot be used.")
-
+        require_oqs_if_needed(self.name)
         self._kem_method = oqs.KeyEncapsulation(
             self._other_name,  # type: ignore
             secret_key=self._private_key_bytes,
