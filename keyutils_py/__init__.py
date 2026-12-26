@@ -23,6 +23,7 @@ Public top-level surface (most callers stop here)::
         prepare_rsa_pss_alg_id,  # keyutils
         subject_public_key_info_from_pubkey,  # keyutils
         check_consistency_sig_alg_id_and_key,  # compute
+        check_consistency_sig_alg_id_and_spki,  # keyutils
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
         load_private_key_from_one_asym_key,  # keyutils
@@ -101,6 +102,7 @@ from keyutils_py.compute import (
 from keyutils_py.exceptions import AlgorithmUnavailableError, BadAlg, BadSigAlgIDParams, MissingOQSDependencyError
 from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
 from keyutils_py.keyutils import (
+    check_consistency_sig_alg_id_and_spki,
     check_if_private_key_in_list,
     check_public_key_is_not_unique,
     generate_different_public_key,
@@ -172,6 +174,7 @@ __all__ = [
     "prepare_sig_alg_id",
     "prepare_rsa_pss_alg_id",
     "check_consistency_sig_alg_id_and_key",
+    "check_consistency_sig_alg_id_and_spki",
     "get_sig_alg_info",
     "SigAlgInfo",
     "SIG_ALG_OID_2_INFO",

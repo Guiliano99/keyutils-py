@@ -18,6 +18,10 @@ SPDX-License-Identifier: Apache-2.0 -->
   (`RSA PRIVATE KEY`, `EC PRIVATE KEY`) are not read.
 - The same functions load RSA-KEM keys, which have the identifier `id-rsa-kem-spki` (RFC 9690), as `RSAEncapKey` and
   `RSADecapKey`. The parameters may be absent or `GenericHybridParameters`; they are not kept.
+- `check_consistency_sig_alg_id_and_spki` checks a signature `AlgorithmIdentifier` against a `SubjectPublicKeyInfo`. An
+  `id-RSASSA-PSS` key is only for RSASSA-PSS, and its parameters limit the hash and the salt of the signature (RFC 4055
+  Sections 1.2 and 3.3). A composite signature must have the OID of its key. `check_consistency_sig_alg_id_and_key` cannot
+  see any of this, because a loaded key has neither the OID nor the parameters.
 - `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
   SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
   no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the
