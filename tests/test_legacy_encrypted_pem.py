@@ -65,6 +65,25 @@ class TestLegacyEncryptedPem(unittest.TestCase):
         """
         self.assertEqual(self._load(b"# a comment\n\n" + _legacy_pem(self.der)), self.key)
 
+    def test_name_of_several_words_is_loaded(self):
+        """
+        GIVEN an encrypted ML-DSA key whose PEM label has a name of several words.
+        WHEN loading the file with the password,
+        THEN the same key is returned, as for an unencrypted key with such a label.
+        """
+        pem = _legacy_pem(self.der).replace(b"ML-DSA-44 PRIVATE", b"SOME OTHER_NAME PRIVATE")
+        self.assertEqual(self._load(pem), self.key)
+
+    def test_plain_key_before_a_legacy_block_is_loaded(self):
+        """
+        GIVEN a file with an unencrypted key and a legacy encrypted key after it.
+        WHEN loading the file without a password,
+        THEN the first key is returned.
+        """
+        with open(self.path, "rb") as file:
+            plain = file.read()
+        self.assertEqual(self._load(plain + _legacy_pem(b"not read"), password=None), self.key)
+
     def test_other_labels_are_refused(self):
         """
         GIVEN files with another label than AES-256-CBC, encrypted with the key length of the label or with 256 bits.

@@ -67,7 +67,6 @@ from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigP
 from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
 from keyutils_py.keys.key_pyasn1_utils import (
     LEGACY_ENCRYPTED_PEM_HEADER,
-    decode_encrypted_private_key_pem,
     load_encrypted_private_key,
     load_legacy_encrypted_private_key,
 )
@@ -121,10 +120,11 @@ from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
     algorithm_needs_oqs,
+    decode_pem_string,
     encode_to_der,
     is_stateful_hash_algorithm,
-    load_and_decode_pem_file,
     manipulate_first_byte,
+    read_pem_block,
     require_oqs_if_needed,
     try_decode_pyasn1,
 )
@@ -695,30 +695,41 @@ def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricK
     return _load_private_key_from_one_asym_key(one_asym_key)
 
 
+def _decode_key_block(block: bytes, filepath: str) -> bytes:
+    """Return the DER bytes of a block that ``read_pem_block`` found."""
+    try:
+        return decode_pem_string(block)
+    except ValueError as exc:
+        raise InvalidKeyData(f"The key in {filepath} is not valid base64.") from exc
+
+
 def load_private_key_from_file(filepath: str, password: Optional[str] = "11111"):
-    """Load a private key from a PEM file (PKCS#8 or plain).
+    """Load the first private key of a PEM file (PKCS#8, encrypted or plain).
+
+    The label of the PEM block is ``PRIVATE KEY`` or ends with it. Text, comments and other blocks around the key are
+    ignored. A file with only the base64 text of an unencrypted key is read too.
 
     A ``<NAME> PRIVATE KEY`` block that the cmp-test-suite encrypted (``Proc-Type`` and ``DEK-Info`` headers) is
     also read, if its label is ``AES-256-CBC``.
 
-    :raises InvalidKeyData: If an encrypted key cannot be decrypted or loaded. The message is the same for a wrong
-        password, a damaged file and an unsupported key type, see ``load_encrypted_private_key``.
+    :raises InvalidKeyData: If the file has no private key, if its PEM block is malformed, or if an encrypted key
+        cannot be decrypted or loaded. In the last case the message is the same for a wrong password, a damaged file
+        and an unsupported key type, see ``load_encrypted_private_key``.
     :raises ValueError: If the key is encrypted and the password is ``None`` or the encryption is not supported.
     :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
     """
-    with open(filepath, "rb") as fh:
-        raw = fh.read()
-    if b"-----BEGIN ENCRYPTED PRIVATE KEY-----" in raw:
+    block = read_pem_block(filepath, "PRIVATE KEY")
+    if block.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"):
         if password is None:
             raise ValueError("Password required to decrypt PKCS#8 encrypted private key.")
         return load_encrypted_private_key(
-            decode_encrypted_private_key_pem(raw), password, load_private_key_from_one_asym_key
+            _decode_key_block(block, filepath), password, load_private_key_from_one_asym_key
         )
-    if LEGACY_ENCRYPTED_PEM_HEADER in raw:
+    if block.startswith(b"-----BEGIN ") and LEGACY_ENCRYPTED_PEM_HEADER in block:
         if password is None:
             raise ValueError("Password required to decrypt the encrypted private key.")
-        return load_legacy_encrypted_private_key(raw, password, load_private_key_from_one_asym_key)
-    der = load_and_decode_pem_file(filepath)
+        return load_legacy_encrypted_private_key(block, password, load_private_key_from_one_asym_key)
+    der = _decode_key_block(block, filepath)
     try:
         one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
     except Exception as exc:  # noqa: BLE001
@@ -759,8 +770,16 @@ def load_public_key_from_spki(data: Union[bytes, rfc5280.SubjectPublicKeyInfo]):
 
 
 def load_public_key_from_file(filepath: str):
-    """Load a public key from a PEM ``SubjectPublicKeyInfo`` file."""
-    der = load_and_decode_pem_file(filepath)
+    """Load the first public key of a PEM file (``SubjectPublicKeyInfo``).
+
+    The label of the PEM block is ``PUBLIC KEY`` or ends with it. Text, comments and other blocks around the key are
+    ignored. A file with only the base64 text of a key is read too.
+
+    :raises InvalidKeyData: If the file has no public key or the key is malformed.
+    :raises BadAsn1Data: If data follows the ``SubjectPublicKeyInfo`` inside the block.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    der = _decode_key_block(read_pem_block(filepath, "PUBLIC KEY"), filepath)
     try:
         spki, rest = try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())
     except Exception as exc:  # noqa: BLE001

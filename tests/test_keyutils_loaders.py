@@ -18,7 +18,7 @@ from keyutils_py import (
 )
 from keyutils_py.asn1utils import encode_to_der, prepare_bit_string
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyCombination, InvalidKeyData
-from keyutils_py.utils import load_and_decode_pem_file, try_decode_pyasn1
+from keyutils_py.utils import decode_pem_string, try_decode_pyasn1
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280, rfc5958
 
@@ -51,7 +51,8 @@ def _saved_der(key) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "key.pem")
         save_key(key, path, password=None)
-        return load_and_decode_pem_file(path)
+        with open(path, "rb") as file:
+            return decode_pem_string(file.read())
 
 
 def _trad_der(key) -> bytes:
