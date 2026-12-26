@@ -21,7 +21,7 @@ from keyutils_py.asn1utils import encode_to_der, prepare_bit_string
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyCombination, InvalidKeyData
 from keyutils_py.utils import decode_pem_string, try_decode_pyasn1
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280, rfc5958, rfc8018
+from pyasn1_alt_modules import rfc5280, rfc5480, rfc5958, rfc8018
 
 ALGORITHMS = (
     "ml-kem-768",
@@ -334,14 +334,15 @@ class TestLoadPublicKeyFromSpki(unittest.TestCase):
         with self.assertRaises(BadAsn1Data):
             load_public_key_from_spki(der + b"\x00")
 
-    def test_traditional_key_not_implemented(self):
-        """GIVEN the SPKI of an EC key.
+    def test_unknown_algorithm_not_implemented(self):
+        """GIVEN the SPKI of an EC key with id-ecDH as its algorithm, for which the package has no key.
         WHEN it is loaded.
         THEN NotImplementedError, as in the file loader.
         """
-        pub = ec.generate_private_key(ec.SECP256R1()).public_key()
+        spki = prepare_spki(ec.generate_private_key(ec.SECP256R1()).public_key())
+        spki["algorithm"]["algorithm"] = rfc5480.id_ecDH
         with self.assertRaises(NotImplementedError):
-            load_public_key_from_spki(_spki_der(pub))
+            load_public_key_from_spki(spki)
 
     def test_hybrid_spki_with_parameters_raises_invalid_key_data(self):
         """GIVEN the SPKIs of a composite signature, a composite KEM, a Chempat and an X-Wing key with NULL parameters.

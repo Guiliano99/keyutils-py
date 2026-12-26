@@ -5,7 +5,7 @@
 
 import unittest
 
-from keyutils_py import generate_key, get_supported_pq_algorithms
+from keyutils_py import AlgorithmUnavailableError, generate_key, get_supported_pq_algorithms
 from keyutils_py.keyutils import get_supported_pq_stfl_algorithms
 from keyutils_py.types import (
     HybridKEMPrivateKey,
@@ -63,10 +63,10 @@ class TestSupportedAlgorithms(unittest.TestCase):
     """Each key class names the algorithms of its family."""
 
     def _generate_key(self, name: str):
-        """Generate the key ``name``, or skip the (sub)test if liboqs is needed for it and not installed."""
+        """Generate the key ``name``, or skip the (sub)test if liboqs is needed for it and does not have it."""
         try:
             return generate_key(name)
-        except ImportError as err:
+        except (ImportError, AlgorithmUnavailableError) as err:
             self.skipTest(str(err))
 
     def test_private_and_public_class_list_the_family(self):

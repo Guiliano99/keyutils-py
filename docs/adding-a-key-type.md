@@ -103,7 +103,7 @@ files change: split into stacked PRs (classes, tables, factory first).
    `TradPrivateKey` gives `BadAlg` "not a signature private key"). Elsewhere import them from
    `keyutils_py.types`. A key that does not sign goes into `TradPrivateKey`
    and `TradPublicKey` instead, as DH does. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
-5. Add `_TradAlgorithm(name, public_class, private_class, signature_oids)` to
+5. Add `_TradAlgorithm(name, public_class.load, private_class.load, signature_oids)` to
    `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. Add that OID with the key name
    to `oids.PUBLIC_KEY_OID_2_NAME` too: nothing compares the two, and without it
    `is_public_key_oid` is `False` and `list_algorithms("public_key")` lacks the key. SPKI and
@@ -135,12 +135,10 @@ files change: split into stacked PRs (classes, tables, factory first).
 11. Fixtures from another implementation in `keyutils_py/data/keys/trad_keys/`:
     `private-key-<alg>-<size>.pem`, `public-key-<alg>-<size>.pem`. MUST NOT delete, rename or
     regenerate a key file. Only `keys/**/*.pem` ships in the wheel.
-12. Update `NOT_IMPLEMENTED_HINT`, the algorithm lists in the texts of `TradKeyFactory` (message of
-    `_require_trad_oid`, docstrings), `CHANGELOG.md`, `README.md`.
+12. Update `NOT_IMPLEMENTED_HINT`, the algorithm lists in the docstrings of
+    `TradKeyFactory`, `CHANGELOG.md`, `README.md`.
 
-No change: `manipulate_sig_based_on_key`, `prepare_spki`, `_AllSigPriv`/`_AllSigPub`. RSA, EC,
-EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raises
-`NotImplementedError`).
+No change: `manipulate_sig_based_on_key`, `prepare_spki`, `_AllSigPriv`/`_AllSigPub`.
 
 ### 3b. Post-quantum signature key (ML-DSA, SLH-DSA, Falcon style)
 
@@ -278,8 +276,8 @@ do not change.
    library called directly; both directions. Models: `TestFixtureLoad` and
    `TestSignVerify.test_verify_accepts_other_hashes` in `tests/test_trad_keys.py`. Copy only the
    assertion of `TestCrossBackendInterop` (`tests/test_cryptography_backend.py`): it is one
-   direction and sets private attributes. RSA keys are not loaded from files: use
-   `generate_key_based_on_alg_id`. `sign_data` and `verify_signature` take them, see
+   direction and sets private attributes. For RSA keys see
+   `tests/test_load_trad_keys.py`. `sign_data` and `verify_signature` take them, see
    `tests/test_sign_verify_by_name.py`.
 6. Add `docs/adr/NNNN-<alg>-backed-by-<library>.md`, numbered after the highest ADR on the
    target branch and on open changes: the decision, `## Policy` (what generate, sign and verify
@@ -298,7 +296,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 
 | Function (scope) | What a new key must do; proving assertion | Model test |
 |---|---|---|
-| `generate_key` (P) | PQ/stateful name: `isinstance`, `.name` | `test_pq_keys` |
+| `generate_key` (P) | PQ/stateful name: `isinstance`, `.name`; RSA, EC, EdDSA, X25519, X448: `isinstance` | `test_pq_keys`, `test_generate_trad_keys` |
 | `generate_key_based_on_alg_id` (P) | `isinstance` per OID; bad OID `BadAlg` | `test_trad_keys` |
 | `save_key` (P) | round trip, with and without password | `test_trad_keys` |
 | `load_*_key_from_file` (P) | `isinstance`; cut file `InvalidKeyData` | `test_trad_keys` |
@@ -309,6 +307,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 | `sign_data`, `verify_signature` (P) | round trip; tampered: error | `test_ml_dsa_sign_verify` |
 | `sign_with_alg_id`, `verify_signature_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
 | `check_consistency_sig_alg_id_and_key` (P) | own OIDs pass for both halves; foreign OID `BadSigAlgID` | `test_sig_alg_id_key_consistency` |
+| `check_consistency_sig_alg_id_and_spki` (P) | own OID passes; foreign OID `BadSigAlgID` | `test_sig_alg_id_spki_consistency` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
 | `prepare_sig_alg_id` (P) | OID per hash, default without a hash; passes `validate_sig_alg_id` | `test_prepare_sig_alg_id` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |

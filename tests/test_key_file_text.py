@@ -8,7 +8,6 @@ import os
 import tempfile
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import (
     BestAvailableEncryption,
     Encoding,
@@ -185,17 +184,19 @@ class TestKeyFileText(unittest.TestCase):
                         with self.assertRaises(InvalidKeyData):
                             load(data + following)
 
-    def test_unsupported_key_after_text_is_not_implemented(self):
+    def test_traditional_key_after_text(self):
         """
-        GIVEN a private and a public EC key after other text.
+        GIVEN a private and a public EC key after other text, and the private key as a SEC 1 file.
         WHEN loading each file,
-        THEN NotImplementedError is raised, as for a file with the key alone.
+        THEN the key is loaded, and the SEC 1 file raises InvalidKeyData.
         """
-        key = ec.generate_private_key(ec.SECP256R1())
-        with self.assertRaises(NotImplementedError):
-            self._load_private(BAG_ATTRIBUTES + _private_pem(key))
-        with self.assertRaises(NotImplementedError):
-            self._load_public(BAG_ATTRIBUTES + _public_pem(key))
+        key = generate_key("ecdsa")
+        self.assertEqual(
+            self._load_private(BAG_ATTRIBUTES + _private_pem(key)).private_numbers(), key.private_numbers()
+        )
+        self.assertEqual(self._load_public(BAG_ATTRIBUTES + _public_pem(key)), key.public_key())
+        with self.assertRaises(InvalidKeyData):
+            self._load_private(key.private_bytes(Encoding.PEM, PrivateFormat.TraditionalOpenSSL, NoEncryption()))
 
 
 if __name__ == "__main__":

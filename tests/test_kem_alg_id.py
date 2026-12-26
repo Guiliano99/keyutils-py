@@ -22,6 +22,7 @@ from keyutils_py import (
     encaps_with_alg_id,
     generate_different_public_key,
     generate_key,
+    get_supported_pq_algorithms,
     kem_alg_id,
     load_public_key_from_spki,
     prepare_spki,
@@ -32,6 +33,8 @@ from keyutils_py.types import RSAPrivateKey
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5990, rfc9480, rfc9481
+
+from tests.test_helpers import generate_key_or_skip
 
 VECTOR_KEY = Path(__file__).parent / "vectors" / "rfc9690_rsa_kem_private_key.pem"
 FAILED = "KEM decapsulation failed."
@@ -321,12 +324,13 @@ class TestRfc9690RsaKem(unittest.TestCase):
 
 
 class TestEveryKemFamily(unittest.TestCase):
-    """One key of every KEM family."""
+    """One key of every KEM family, without McEliece if the loaded liboqs was built without it."""
 
     @classmethod
     def setUpClass(cls):
         """Generate the keys."""
-        cls.keys = {name: generate_key(name) for name in KEM_NAMES}
+        missing = set() if get_supported_pq_algorithms("mceliece") else {"mceliece-348864"}
+        cls.keys = {name: generate_key(name) for name in KEM_NAMES if name not in missing}
         cls.keys["rsa"] = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
     def test_round_trip(self):
@@ -385,14 +389,14 @@ class TestEveryKemFamily(unittest.TestCase):
         WHEN it is decapsulated,
         THEN the one ValueError without a cause is raised.
         """
-        mceliece = generate_key("mceliece-6960119")
-        for name, key in (
-            ("chempat", generate_key("chempat-ml-kem-768-ecdh-secp256r1")),
-            ("composite", self.keys["composite-kem-ml-kem-768-ecdh-secp256r1"]),
-            ("x25519", self.keys["composite-kem-ml-kem-768-x25519"]),
-            ("mceliece", mceliece),
+        for name, algorithm in (
+            ("chempat", "chempat-ml-kem-768-ecdh-secp256r1"),
+            ("composite", "composite-kem-ml-kem-768-ecdh-secp256r1"),
+            ("x25519", "composite-kem-ml-kem-768-x25519"),
+            ("mceliece", "mceliece-6960119"),
         ):
             with self.subTest(name):
+                key = generate_key_or_skip(self, algorithm)
                 alg_id = kem_alg_id(key)
                 _, ct = encaps_with_alg_id(key.public_key(), alg_id)
                 bad = b"\xff" * len(ct) if name == "mceliece" else bytes(len(ct))

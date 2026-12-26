@@ -16,7 +16,8 @@
   :func:`get_supported_pq_stfl_algorithms`, :func:`get_key_name`.
 * SPKI: :func:`prepare_spki`, :func:`prepare_subject_public_key_info`,
   :func:`subject_public_key_info_from_pubkey`.
-* Algorithm-identifier builders + validator: :func:`validate_sig_alg_id`,
+* Algorithm-identifier builders + validators: :func:`validate_sig_alg_id`,
+  :func:`check_consistency_sig_alg_id_and_spki`,
   :func:`prepare_alg_id`, :func:`prepare_sig_alg_id`, :func:`prepare_hash_alg_id`,
   :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`,
   :func:`decode_alg_id_parameters`.
@@ -48,6 +49,8 @@ from keyutils_py.enums import KeySaveType, SigAlgParametersSpec
 from keyutils_py.exceptions import (
     BadAlg,
     BadAsn1Data,
+    BadSigAlgID,
+    BadSigAlgIDParams,
     InvalidKeyCombination,
     InvalidKeyData,
     MissingOQSDependencyError,
@@ -100,6 +103,7 @@ from keyutils_py.oids import (
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     TRAD_SIG_NAME_2_OID,
     get_curve_name_by_oid,
+    get_sig_alg_info,
     hash_name_to_instance,
     id_rsa_kem_spki,
     may_return_oid_to_name,
@@ -158,6 +162,99 @@ def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     from keyutils_py.compute import _validate_sig_alg_id  # pylint: disable=import-outside-toplevel
 
     _validate_sig_alg_id(alg_id)
+
+
+def _pss_key_loads_without_parameters(spki: rfc5280.SubjectPublicKeyInfo) -> bool:
+    """Tell whether the RSA key in ``spki`` loads as an ``id-RSASSA-PSS`` key without parameters."""
+    without_parameters = rfc5280.SubjectPublicKeyInfo()
+    without_parameters["algorithm"] = prepare_alg_id(rfc9481.id_RSASSA_PSS)
+    without_parameters["subjectPublicKey"] = spki["subjectPublicKey"]
+    try:
+        load_public_key_from_spki(without_parameters)
+    except InvalidKeyData:
+        return False
+    return True
+
+
+def check_consistency_sig_alg_id_and_spki(
+    alg_id: rfc9480.AlgorithmIdentifier, spki: rfc5280.SubjectPublicKeyInfo
+) -> None:
+    """Check that a signature ``AlgorithmIdentifier`` may be used with the key of a ``SubjectPublicKeyInfo``.
+
+    A loaded key does not say everything: an ``id-RSASSA-PSS`` key becomes a plain RSA key without its parameters, and
+    the two OIDs of a composite key with an RSA half give the same key. So this function checks more than
+    :func:`keyutils_py.check_consistency_sig_alg_id_and_key`, which it calls first:
+
+    * An ``id-RSASSA-PSS`` key is only for RSASSA-PSS (RFC 4055 Section 1.2).
+    * If that key has parameters, the signature has the same hash and MGF1 hash, and a salt that is not shorter
+      (Section 3.3, case 3). An absent field stands for its DEFAULT value. A SHAKE identifier (RFC 8702) has no
+      parameters, so it does not match. An ``rsaEncryption`` key and a key without parameters set no limit (cases 1
+      and 2).
+    * A composite signature has the OID of its key, so a key for RSASSA-PSS is not for PKCS #1 v1.5.
+
+    The parameters of an ``id-RSASSA-PSS`` key are read before the key is loaded. Two rules are stricter than RFC 4055
+    Section 3.1: the hash and the MGF1 hash are equal, which the RFC only recommends, and a key that writes out the
+    DEFAULT hash, mask generation function or salt length is refused, because its loader reads only DER. In the
+    signature a DEFAULT value may be written out.
+
+    One rule is **not** checked: an ML-DSA or SLH-DSA key passes for the pure and for the pre-hash OIDs of its set,
+    whichever of them its SubjectPublicKeyInfo has. RFC 9909 Section 8 allows an SLH-DSA key only its own OID, and
+    RFC 9881 Section 8.3 does not allow HashML-DSA at all.
+
+    The other parameters of ``alg_id`` are not looked at; :func:`validate_sig_alg_id` checks them.
+
+    :param alg_id: The signature algorithm identifier.
+    :param spki: The key. It is not changed.
+    :raises BadSigAlgID: If the key does not fit ``alg_id`` or is not a signature key, or if ``alg_id`` is no signature
+        algorithm.
+    :raises BadSigAlgIDParams: If an ``id-RSASSA-PSS`` key has parameters, and they or those of the signature cannot be
+        read or do not match. It is a ``BadSigAlgID``.
+    :raises BadAlg: If the algorithm of the key is not supported.
+    :raises InvalidKeyData: If the key is malformed, see :func:`load_public_key_from_spki` for this and other errors.
+    """
+    from keyutils_py.compute import (  # pylint: disable=import-outside-toplevel
+        check_consistency_sig_alg_id_and_key,
+    )
+
+    key_oid, sig_oid = spki["algorithm"]["algorithm"], alg_id["algorithm"]
+    is_pss_key = key_oid == rfc9481.id_RSASSA_PSS
+    # The identifier of the key has the form of a signature identifier, so the same function reads its parameters.
+    key_info = get_sig_alg_info(spki["algorithm"]) if is_pss_key and spki["algorithm"]["parameters"].isValue else None
+    try:
+        key = load_public_key_from_spki(spki)
+    except InvalidKeyData as err:
+        if key_info is None or not _pss_key_loads_without_parameters(spki):
+            raise
+        raise BadSigAlgIDParams(
+            "The parameters of the id-RSASSA-PSS key can be read, but they are not DER. Most likely a DEFAULT value is "
+            "written out (SHA-1, MGF1 with SHA-1, saltLength 20): DER leaves it out."
+        ) from err
+    except NotImplementedError as err:
+        raise BadAlg(f"The key algorithm {may_return_oid_to_name(key_oid)} is not supported.") from err
+
+    check_consistency_sig_alg_id_and_key(alg_id, key)
+    info = get_sig_alg_info(sig_oid)
+    if info.family == "composite" and key_oid != sig_oid:
+        raise BadSigAlgID(
+            f"The composite signature {info.name} does not match the key {may_return_oid_to_name(key_oid)}."
+        )
+    if is_pss_key and not info.pss:
+        raise BadSigAlgID(
+            f"An id-RSASSA-PSS key is only for RSASSA-PSS signatures, not for {info.name} (RFC 4055 Section 1.2)."
+        )
+    if key_info is None:
+        return
+    sig_info = get_sig_alg_info(alg_id)
+    if (sig_info.hash_alg, sig_info.mgf1_hash_alg) != (key_info.hash_alg, key_info.mgf1_hash_alg):
+        raise BadSigAlgIDParams(
+            f"The signature has the hash {sig_info.hash_alg}, but the id-RSASSA-PSS key asks for {key_info.hash_alg} "
+            "(RFC 4055 Section 3.3)."
+        )
+    if (sig_info.salt_length or 0) < (key_info.salt_length or 0):
+        raise BadSigAlgIDParams(
+            f"The saltLength of the signature ({sig_info.salt_length}) is less than that of the key "
+            f"({key_info.salt_length}) (RFC 4055 Section 3.3)."
+        )
 
 
 def _cast_to_bytes(data: Union[bytes, str, base.Asn1Item]) -> bytes:
@@ -237,7 +334,11 @@ def prepare_rsa_pss_alg_id(
     mgf1_hash_alg: Optional[str] = None,
     fill_random_params: bool = False,
 ) -> rfc9480.AlgorithmIdentifier:
-    """Build the ``AlgorithmIdentifier`` for RSASSA-PSS."""
+    """Build the ``AlgorithmIdentifier`` for RSASSA-PSS. The hash names may be in any case.
+
+    :raises ValueError: If a hash name is not known, or no RFC defines RSASSA-PSS with the hash (SHA-3).
+    """
+    hash_alg = get_hash_info(hash_alg).name
     if hash_alg in {"shake128", "shake256"}:
         oid = rfc9481.id_RSASSA_PSS_SHAKE128 if hash_alg == "shake128" else rfc9481.id_RSASSA_PSS_SHAKE256
         return prepare_alg_id(oid, fill_random_params=fill_random_params)
@@ -272,8 +373,8 @@ def prepare_sig_alg_id(
     * RSA, ECDSA and DSA: it selects the OID, e.g. ``ecdsa-with-SHA384`` for an EC key with ``sha384``. ``None``
       means ``sha256``.
     * ML-DSA and SLH-DSA: the hash that has a pre-hash OID for the key selects that OID (HashML-DSA with ``sha512``,
-      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other name give the pure OID**, without
-      an error.
+      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other known hash give the pure OID**,
+      without an error.
     * EdDSA, Falcon, HSS, XMSS, XMSSMT and composite: it is ignored, the key has no OID per hash.
 
     Warning: do not pass the digest algorithm of a CMS SignerInfo on as ``hash_alg`` for an ML-DSA or SLH-DSA key,
@@ -281,11 +382,12 @@ def prepare_sig_alg_id(
     (RFC 9882, RFC 9814), which is ``hash_alg=None``.
 
     :param key: The signature key, private or public.
-    :param hash_alg: The digest name (e.g. ``sha256``), or ``None`` for the default of the key.
+    :param hash_alg: The digest name (e.g. ``sha256``) in any case, or ``None`` for the default of the key.
     :param use_rsa_pss: Select RSASSA-PSS instead of PKCS#1 v1.5: ``id-RSASSA-PSS`` for an RSA key, the ``-pss`` OID
         for a composite key with an RSA half. Ignored for every other key.
-    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, or if
-        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID).
+    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, if
+        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID), or if the hash name
+        is not known (not checked for composite and stateful-hash keys).
     :raises ValueError: If RSASSA-PSS is not defined for the hash, see :func:`prepare_rsa_pss_alg_id`.
     """
     if isinstance(key, (CompositeSigPrivateKey, CompositeSigPublicKey)):
@@ -295,6 +397,11 @@ def prepare_sig_alg_id(
             raise BadAlg(f"No signature AlgorithmIdentifier with use_rsa_pss={use_rsa_pss}: {err}") from err
     if isinstance(key, (PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)):
         return prepare_alg_id(key.get_oid())
+    if hash_alg is not None:
+        try:
+            hash_alg = get_hash_info(hash_alg).name
+        except ValueError as err:
+            raise BadAlg(f"No signature AlgorithmIdentifier with hash {hash_alg!r}: the hash is not known.") from err
     if isinstance(key, (PQSignaturePrivateKey, PQSignaturePublicKey)):
         return prepare_alg_id(PQ_SIG_PRE_HASH_NAME_2_OID.get(f"{key.name}-{hash_alg}", key.get_oid()))
 
@@ -337,10 +444,29 @@ def decode_alg_id_parameters(alg_id: rfc5280.AlgorithmIdentifier) -> rfc5280.Alg
 # ---------------------------------------------------------------------------
 
 
+def _check_trad_key_options(name: str, params: Dict[str, Any]) -> None:
+    """Refuse an option that a traditional key does not have, instead of generating a key with the defaults."""
+    options = {
+        "rsa": ("length", "public_exponent"),
+        **dict.fromkeys(("ed25519", "ed448", "x25519", "x448"), ()),
+    }.get(name, ("curve",))
+    unknown = [option for option, value in params.items() if value is not None and option not in options]
+    if unknown:
+        raise TypeError(f"generate_key({name!r}) has no option {', '.join(unknown)}.")
+
+
 def generate_key(algorithm: str = "hss", **params):
     """Generate a private key.
 
     See the package README for the algorithm name reference.
+
+    :param algorithm: The algorithm name, in any case.
+    :param params: Options of the algorithm: ``length`` (2048) and ``public_exponent`` (65537) for ``rsa``, ``curve``
+        (``secp256r1``) for ``ecdsa``, ``ecdh``, ``ec`` and ``ecc``, which all give the same kind of key.
+        ``None`` stands for the default.
+    :raises NotImplementedError: For an unknown name, and for ``dsa`` and ``dh``.
+    :raises TypeError: For an option that the algorithm does not have; the names of HSS, XMSS and XMSSMT ignore it.
+    :raises ValueError: For a length, an exponent or a curve that is not supported.
     """
     from keyutils_py.utils import is_hybrid_algorithm, is_supported_pq_algorithm  # avoid load-order issues
 
@@ -349,6 +475,9 @@ def generate_key(algorithm: str = "hss", **params):
         if name in HybridKeyFactory.supported_algorithms():
             return HybridKeyFactory.generate_hybrid_key(name, **params)
         return HybridKeyFactory.generate_hybrid_key_by_name(name)
+    if name in TradKeyFactory.supported_algorithms() and name not in ("dsa", "dh"):
+        _check_trad_key_options(name, params)
+        return TradKeyFactory.generate_trad_key(name, **params)
     if not is_supported_pq_algorithm(name):
         raise NotImplementedError(f"{algorithm!r}: {NOT_IMPLEMENTED_HINT}")
     require_oqs_if_needed(name)
@@ -703,7 +832,11 @@ def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
 def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricKey]):
     """Load a private key from a ``OneAsymmetricKey`` (DER bytes or a decoded structure).
 
-    :raises InvalidKeyData: If DER bytes do not decode to a ``OneAsymmetricKey``.
+    :raises InvalidKeyData: If DER bytes do not decode to a ``OneAsymmetricKey``, or the key in it is malformed.
+    :raises MismatchingKey: If the structure has a public key that does not match. It is an ``InvalidKeyData``. DSA and
+        DH keys raise a plain ``InvalidKeyData``, and so does an EC key for the public key inside its ``ECPrivateKey``.
+        Falcon and McEliece keys are not checked.
+    :raises BadAlg: If the key needs something that is not supported, e.g. an EC curve.
     :raises BadAsn1Data: If DER bytes have a remainder.
     :raises NotImplementedError: For key types the loaders do not support.
     """
@@ -733,16 +866,20 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
     The label of the PEM block is ``PRIVATE KEY`` or ends with it. Text, comments and other blocks around the key are
     ignored. A file with only the base64 text of an unencrypted key is read too.
 
+    The PKCS #1 and SEC 1 files of OpenSSL (``RSA PRIVATE KEY``, ``EC PRIVATE KEY``) are not read.
+
     A ``<NAME> PRIVATE KEY`` block that the cmp-test-suite encrypted (``Proc-Type`` and ``DEK-Info`` headers) is
     also read, if its label is ``AES-256-CBC``.
 
-    :raises InvalidKeyData: If the file has no private key, if its PEM block is malformed, or if an encrypted key
-        cannot be decrypted or loaded. In the last case the message is the same for a wrong password, a damaged file
-        and an unsupported key type, see ``load_encrypted_private_key``.
+    :raises InvalidKeyData: If the file has no private key, if its PEM block or the key in it is malformed, if the
+        public key in it does not match, or if an encrypted key cannot be decrypted or loaded. In the last case the
+        message is the same for a wrong password, a damaged file and an unsupported key type, see
+        ``load_encrypted_private_key``.
     :raises BadAsn1Data: If data follows an unencrypted key inside the block, or if the encryption parameters of an
         encrypted key are absent or cannot be decoded.
     :raises ValueError: If the key is encrypted and the password is ``None``, the encryption is not supported, or data
         follows the key inside the block.
+    :raises BadAlg: If an unencrypted key needs something that is not supported, e.g. an EC curve.
     :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
     """
     block = read_pem_block(filepath, "PRIVATE KEY")
@@ -769,7 +906,8 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
 def load_public_key_from_spki(data: Union[bytes, rfc5280.SubjectPublicKeyInfo]):
     """Load a public key from a ``SubjectPublicKeyInfo`` (DER bytes or a decoded structure).
 
-    :raises InvalidKeyData: If DER bytes do not decode to a ``SubjectPublicKeyInfo``.
+    :raises InvalidKeyData: If DER bytes do not decode to a ``SubjectPublicKeyInfo``, or the key in it is malformed.
+    :raises BadAlg: If the key needs something that is not supported, e.g. an EC curve.
     :raises BadAsn1Data: If DER bytes have a remainder.
     :raises NotImplementedError: For key types the loaders do not support.
     """
@@ -809,8 +947,7 @@ def is_public_key_oid(oid: Union[str, univ.ObjectIdentifier]) -> bool:
     for every other OID too, also for ``id-ecDH`` and ``id-ecMQV`` (RFC 5480 Section 2.1.2), for which this package
     has no key.
 
-    ``True`` does not mean that the loader reads the key: it raises ``NotImplementedError`` for RSA, EC, EdDSA,
-    X25519 and X448 keys. The parameters are not looked at and ``liboqs`` is not needed.
+    The parameters are not looked at and ``liboqs`` is not needed.
 
     :param oid: The OID or its dotted string. An OID field without a value gives ``False``.
     :raises ValueError: If ``oid`` is a string that cannot be read as a dotted OID.
@@ -831,6 +968,7 @@ def load_public_key_from_file(filepath: str):
     ignored. A file with only the base64 text of a key is read too.
 
     :raises InvalidKeyData: If the file has no public key or the key is malformed.
+    :raises BadAlg: If the key needs something that is not supported, e.g. an EC curve.
     :raises BadAsn1Data: If data follows the ``SubjectPublicKeyInfo`` inside the block.
     :raises NotImplementedError: For key types the loaders do not support.
     """
@@ -1081,7 +1219,7 @@ def subject_public_key_info_from_pubkey(
 
     oid = None
     if hash_alg is not None and isinstance(public_key, PQSignaturePublicKey):
-        checked_hash = public_key.check_hash_alg(hash_alg)
+        checked_hash = public_key.check_hash_alg(hash_alg.lower())
         if checked_hash is None:
             raise BadAlg(f"Hash {hash_alg!r} is not supported for {public_key.name}.")
         oid = PQ_NAME_2_OID.get(public_key.name + "-" + checked_hash)
@@ -1419,6 +1557,7 @@ __all__ = [
     "subject_public_key_info_from_pubkey",
     # AlgorithmIdentifier helpers
     "validate_sig_alg_id",
+    "check_consistency_sig_alg_id_and_spki",
     "prepare_alg_id",
     "prepare_hash_alg_id",
     "prepare_mgf1_alg_id",

@@ -43,6 +43,7 @@ from keyutils_py.oids import (
     XWING_OID_STR,
 )
 from tests.conftest import DATA_KEYS_DIR
+from tests.test_helpers import generate_key_or_skip
 
 _KINDS = ("sig", "kem", "public_key", "key_transport", "hash")
 
@@ -245,12 +246,9 @@ class TestIsPublicKeyOid(unittest.TestCase):
     def test_listed_oids_and_the_loader(self):
         """GIVEN an SPKI with each listed OID and an empty key.
         WHEN it is loaded.
-        THEN the loader reads every one but those of the RSA, EC, EdDSA, X25519 and X448 keys. An algorithm that the
-            loaded liboqs does not have is known too, the error says so.
+        THEN the loader reads every one. An algorithm that the loaded liboqs does not have is known too, the error
+            says so.
         """
-        not_loaded = oids_for_names(
-            "public_key", ["rsa", "rsa-pss", "rsa-kem", "ecdsa", "ed25519", "ed448", "x25519", "x448"]
-        )
         for row in list_algorithms("public_key"):
             with self.subTest(name=row.name):
                 spki = rfc5280.SubjectPublicKeyInfo()
@@ -261,7 +259,7 @@ class TestIsPublicKeyOid(unittest.TestCase):
                     load_public_key_from_spki(spki)
                 except Exception as exc:  # pylint: disable=broad-exception-caught
                     error = exc  # which error a family raises for an empty key is not the subject here
-                self.assertEqual(isinstance(error, NotImplementedError), row.oid in not_loaded, repr(error))
+                self.assertNotIsInstance(error, NotImplementedError)
                 if not isinstance(error, AlgorithmUnavailableError):
                     self.assertNotIsInstance(error, BadAlg)
 
@@ -347,7 +345,7 @@ class TestKeysAreListed(unittest.TestCase):
             "xwing",
         ):
             with self.subTest(name=name):
-                oid = _key_oid(generate_key(name).public_key())
+                oid = _key_oid(generate_key_or_skip(self, name).public_key())
                 self._assert_listed("public_key", name, oid)
                 self._assert_listed("kem", name, oid)
 

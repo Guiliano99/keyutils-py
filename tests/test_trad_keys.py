@@ -29,7 +29,7 @@ from keyutils_py.compute import (
 )
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData
-from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
+from keyutils_py import MAX_PBKDF2_ITERATIONS
 from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS
 from keyutils_py.keyutils import (
     generate_key_based_on_alg_id,
@@ -804,19 +804,6 @@ class TestLoadCraftedFiles(unittest.TestCase):
             with self.subTest(case=name):
                 with self.assertRaisesRegex(InvalidKeyData, "PKCS#8 version"):
                     self._load_private(y, version)
-
-    def test_other_traditional_keys_not_implemented(self):
-        """GIVEN RSA and EC key files / WHEN loaded as private and public key / THEN NotImplementedError."""
-        for key in (rsa.generate_private_key(65537, 2048), ec.generate_private_key(ec.SECP256R1())):
-            private_der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, serialization.NoEncryption())
-            public_der = key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
-            with self.subTest(key=type(key).__name__), tempfile.TemporaryDirectory() as tmp:
-                private_path = _write_pem(tmp, "key.pem", private_der, "PRIVATE KEY")
-                public_path = _write_pem(tmp, "key.pub.pem", public_der, "PUBLIC KEY")
-                with self.assertRaisesRegex(NotImplementedError, "Other traditional keys"):
-                    load_private_key_from_file(private_path, password=None)
-                with self.assertRaisesRegex(NotImplementedError, "Other traditional keys"):
-                    load_public_key_from_file(public_path)
 
 
 class TestWiring(unittest.TestCase):
