@@ -196,6 +196,14 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
   RSA key. `HybridKEMPrivateKey` checked for an EC public key where its traditional half is a private key.
+- `load_private_key_from_file` and `load_public_key_from_file` find the key in a PEM file with other text, such as the
+  `Bag Attributes` of OpenSSL, UTF-8 comments or a certificate, as RFC 7468 Sections 2 and 5.2 permit. They raised
+  `binascii.Error`, `UnicodeDecodeError`, `BadAsn1Data` or `InvalidKeyData`. Of several keys the first is loaded; an
+  encrypted key was preferred to an unencrypted one before it.
+- The same loaders raise `InvalidKeyData` for a file without a private or public key, for a malformed base64 body and
+  for an encrypted block that is not an `EncryptedPrivateKeyInfo`. They now also refuse a PEM block whose BEGIN or END
+  line has other text on it, whose END line is missing or has another label, and a key under the label of another kind,
+  for example a private key under `PUBLIC KEY`. Most such files were loaded before.
 - `generate_key("composite-sig", curve=...)` works with a curve alone and generates the first combination with it. It
   raised `AttributeError`. A curve that no combination has raises `ValueError`.
 - An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as

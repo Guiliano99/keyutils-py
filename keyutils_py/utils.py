@@ -14,7 +14,7 @@ This module is **internal** — its symbols are not re-exported from
 
 Contents:
 
-* PEM/DER helpers (:func:`decode_pem_string`, :func:`load_and_decode_pem_file`).
+* PEM/DER helpers (:func:`decode_pem_string`, :func:`read_pem_block`).
 * Generic byte mutation (:func:`manipulate_first_byte`) — kept private; the
   public negative-test entry point is :func:`keyutils_py.manipulate_sig_based_on_key`.
 * OQS gating (:data:`OQS_AVAILABLE`, :func:`require_oqs`,
@@ -24,6 +24,7 @@ Contents:
   :func:`is_*_algorithm`).
 """
 
+import codecs
 import importlib.util
 import logging
 import os
@@ -31,7 +32,7 @@ from base64 import b64decode
 from typing import Any, Union
 
 from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
-from keyutils_py.exceptions import MissingOQSDependencyError
+from keyutils_py.exceptions import InvalidKeyData, MissingOQSDependencyError
 
 # ---------------------------------------------------------------------------
 # PEM helpers
@@ -54,10 +55,31 @@ def decode_pem_string(data: Union[bytes, str]) -> bytes:
     return b64decode(result)
 
 
-def load_and_decode_pem_file(path: str) -> bytes:
-    """Read ``path`` as PEM (with optional `# comment` lines) and return DER bytes."""
-    with open(path, "r", encoding="ascii") as f:
-        return decode_pem_string(f.read())
+def read_pem_block(path: str, kind: str) -> bytes:
+    """Return the first PEM block in ``path`` whose label is ``kind`` or ends with it, as in ``ML-DSA PRIVATE KEY``.
+
+    Text and other blocks around it are skipped, as RFC 7468 Sections 2 and 5.2 permit, and so are lines that start
+    with ``#``, also inside the block. A file without any PEM block is returned without these lines, because it can hold
+    the bare base64 text of a key.
+
+    :raises InvalidKeyData: If the file has only other blocks, or if the END line of the block is missing or has
+        another label.
+    """
+    with open(path, "rb") as file:
+        data = file.read().removeprefix(codecs.BOM_UTF8)
+    lines = [line.strip() for line in data.splitlines() if not line.startswith(b"#")]
+
+    begin, suffix = b"-----BEGIN ", f" {kind}-----".encode("ascii")
+    start = next((i for i, line in enumerate(lines) if line.startswith(begin) and line.endswith(suffix)), None)
+    if start is None:
+        if any(begin in line for line in lines):
+            raise InvalidKeyData(f"No PEM block with a {kind} found in {path}.")
+        return b"\n".join(lines)
+
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(b"-----")), None)
+    if end is None or lines[end] != b"-----END " + lines[start].removeprefix(begin):
+        raise InvalidKeyData(f"The {kind} block in {path} has no END line with the label of its BEGIN line.")
+    return b"\n".join(lines[start : end + 1])
 
 
 # ---------------------------------------------------------------------------
@@ -196,7 +218,7 @@ def get_random_bytes(length: int = 16) -> bytes:
 __all__ = [
     "decode_pem_string",
     "manipulate_first_byte",
-    "load_and_decode_pem_file",
+    "read_pem_block",
     "encode_to_der",
     "try_decode_pyasn1",
     "OQS_AVAILABLE",
