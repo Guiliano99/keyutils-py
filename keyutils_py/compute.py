@@ -904,7 +904,7 @@ def decaps_with_alg_id(
         raise InvalidKeyCombination("Decapsulation needs a private key.")
     try:
         if isinstance(private_key, RSADecapKey):
-            # checks length and range itself; ct_length is an RSA-OAEP encryption, which a short modulus cannot do
+            # checks the length and the range of the ciphertext itself
             return private_key.decaps(ciphertext, use_oaep=False, hash_alg=hash_alg, ss_length=key_length)
         if len(ciphertext) == private_key.ct_length:
             return compute_decaps(private_key, ciphertext)

@@ -27,7 +27,8 @@ from keyutils_py import (
     prepare_spki,
 )
 from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyCombination, InvalidKeyData
-from keyutils_py.keys.composite_kem import CompositeKEMPrivateKey
+from keyutils_py.keys.composite_kem import CompositeKEMPrivateKey, CompositeKEMPublicKey
+from keyutils_py.types import RSAPrivateKey
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5990, rfc9480, rfc9481
@@ -94,9 +95,7 @@ def _alg_id(oid, parameters=None) -> rfc9480.AlgorithmIdentifier:
     return decoder.decode(encoder.encode(alg_id), asn1Spec=rfc9480.AlgorithmIdentifier())[0]
 
 
-def _rsa_kem(
-    hash_oid=rfc4055.id_sha256, key_length=16, *, kdf_oid=rfc5990.id_kdf_kdf3, hash_params=None
-):
+def _rsa_kem(hash_oid=rfc4055.id_sha256, key_length=16, *, kdf_oid=rfc5990.id_kdf_kdf3, hash_params=None):
     """Return ``id-kem-rsa`` with ``RsaKemParameters``; ``hash_oid=None`` leaves out the KDF parameters."""
     params = rfc5990.RsaKemParameters()
     params["keyDerivationFunction"]["algorithm"] = kdf_oid
@@ -106,7 +105,7 @@ def _rsa_kem(
     return _alg_id(rfc5990.id_kem_rsa, encoder.encode(params))
 
 
-def _short_rsa_key(bits: int) -> rsa.RSAPrivateKey:
+def _short_rsa_key(bits: int) -> RSAPrivateKey:
     """Return an RSA key of fewer bits than ``rsa.generate_private_key`` makes."""
     e, n, p, q = 65537, 0, 0, 0
     while n.bit_length() != bits or (p - 1) * (q - 1) % e == 0:
@@ -347,6 +346,23 @@ class TestEveryKemFamily(unittest.TestCase):
                 self.assertEqual(decaps_with_alg_id(key, alg_id, ct), secret)
                 self.assertEqual(compute_decaps(key, ct), secret)
 
+    def test_composite_decapsulation_does_not_encapsulate(self):
+        """
+        GIVEN composite keys with an RSA, an X25519 and a P-256 half, and a ciphertext for each,
+        WHEN the ciphertext and an empty one are decapsulated while encapsulation is not possible,
+        THEN the secret is returned and the empty one is refused: the length check does not encapsulate.
+        """
+        composite = {name: key for name, key in self.keys.items() if name.startswith("composite")}
+        self.assertTrue(composite)
+        for name, key in composite.items():
+            alg_id = kem_alg_id(key)
+            secret, ct = encaps_with_alg_id(key.public_key(), alg_id)
+            with self.subTest(name), mock.patch.object(CompositeKEMPublicKey, "encaps", side_effect=AssertionError):
+                self.assertEqual(key.public_key().ct_length, len(ct))
+                self.assertEqual(decaps_with_alg_id(key, alg_id, ct), secret)
+                with self.assertRaisesRegex(ValueError, FAILED):
+                    decaps_with_alg_id(key, alg_id, b"")
+
     def test_every_failed_decapsulation_is_one_value_error(self):
         """
         GIVEN a short, a long and an empty ciphertext for every KEM family,
@@ -365,7 +381,7 @@ class TestEveryKemFamily(unittest.TestCase):
 
     def test_a_ciphertext_that_the_library_refuses(self):
         """
-        GIVEN a ciphertext of the right length with an invalid curve point, or one that Classic McEliece 6960119 refuses,
+        GIVEN a ciphertext of the right length with an invalid curve point, or one that McEliece 6960119 refuses,
         WHEN it is decapsulated,
         THEN the one ValueError without a cause is raised.
         """

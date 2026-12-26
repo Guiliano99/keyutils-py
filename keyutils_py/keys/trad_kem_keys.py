@@ -88,6 +88,11 @@ class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
         return self._public_key.key_size // 8
 
     @property
+    def ct_length(self) -> int:
+        """Return the ciphertext length in bytes: that of the modulus, for RSA-OAEP and RSA-KEM."""
+        return (self._public_key.key_size + 7) // 8
+
+    @property
     def get_trad_name(self) -> str:
         """Return the canonical traditional name (e.g. ``"rsa2048"``)."""
         return f"rsa{self._public_key.key_size}"
