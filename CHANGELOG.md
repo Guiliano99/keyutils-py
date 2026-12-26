@@ -5,6 +5,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+## Fixed
+
+- `prepare_spki(for_kga=True, key_name="ecc")` writes `id-ecPublicKey` as the algorithm. Until now it wrote the OID of
+  the curve P-256, which is no key algorithm. With an EC key, `for_kga=True` now names the curve of the key in the
+  parameters, which RFC 5480 Section 2.1.1 requires; they were absent.
+
 # 0.2.0
 
 There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.

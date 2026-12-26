@@ -14,8 +14,9 @@ import unittest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+from pyasn1.codec.der import decoder
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc4055, rfc5280, rfc9481, rfc9690
+from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc9481, rfc9690
 
 from keyutils_py import (
     generate_key,
@@ -39,6 +40,7 @@ from keyutils_py.keyutils import (
 )
 from keyutils_py.oids import SIG_ALG_OID_2_PARAMETERS_SPEC
 from keyutils_py.data_objects import FixedSHAKE128, FixedSHAKE256
+from keyutils_py.utils import encode_to_der
 
 
 class TestRsaPssRoundTrip(unittest.TestCase):
@@ -255,6 +257,40 @@ class TestPrepareSpki(unittest.TestCase):
         spki = prepare_spki(for_kga=True, key_name="rsa")
         self.assertEqual(str(spki["algorithm"]["algorithm"]), "1.2.840.113549.1.1.1")
         self.assertEqual(spki["subjectPublicKey"].asOctets(), b"")
+
+    def test_for_kga_ec(self):
+        """GIVEN for_kga with key_name="ecc", with an EC private or public key, and with both.
+        WHEN the SPKI is prepared and read again from its DER encoding.
+        THEN it has no key, the algorithm is id-ecPublicKey and the parameters name the curve: P-256 for the name.
+        """
+        key = ec.generate_private_key(ec.SECP384R1())
+        cases = {
+            "name": ({"key_name": "ecc"}, rfc5480.secp256r1),
+            "private key": ({"key": key}, rfc5480.secp384r1),
+            "public key": ({"key": key.public_key()}, rfc5480.secp384r1),
+            "key and name": ({"key": key, "key_name": "ecc"}, rfc5480.secp384r1),
+        }
+        for name, (arguments, curve) in cases.items():
+            with self.subTest(name):
+                spki, rest = decoder.decode(
+                    encode_to_der(prepare_spki(for_kga=True, **arguments)), rfc5280.SubjectPublicKeyInfo()
+                )
+                self.assertEqual(rest, b"")
+                self.assertEqual(spki["subjectPublicKey"].asOctets(), b"")
+                self.assertEqual(spki["algorithm"]["algorithm"], rfc5480.id_ecPublicKey)
+                params, rest = decoder.decode(spki["algorithm"]["parameters"], rfc5480.ECParameters())
+                self.assertEqual((params["namedCurve"], rest), (curve, b""))
+
+    def test_for_kga_ec_with_other_parameters(self):
+        """GIVEN for_kga with an EC key and add_null, or add_params_rand_bytes.
+        WHEN the SPKI is prepared.
+        THEN the parameters are those asked for, not the curve.
+        """
+        key = ec.generate_private_key(ec.SECP256R1())
+        spki = prepare_spki(key, for_kga=True, add_null=True)
+        self.assertEqual(encode_to_der(spki["algorithm"]["parameters"]), b"\x05\x00")
+        spki = prepare_spki(key, for_kga=True, add_params_rand_bytes=True)
+        self.assertIsInstance(spki["algorithm"]["parameters"], univ.BitString)
 
     def test_add_null(self):
         """GIVEN add_null=True / WHEN preparing SPKI / THEN parameters is NULL."""
