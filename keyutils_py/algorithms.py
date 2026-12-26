@@ -8,6 +8,7 @@ from typing import FrozenSet, Iterable, Mapping, NamedTuple, Tuple
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5990
 
+from keyutils_py._hash_table import HASHES
 from keyutils_py.oids import (
     KEM_OID_2_NAME,
     KEY_TRANSPORT_OID_2_NAME,
@@ -30,6 +31,7 @@ _TABLES: Mapping[str, Mapping[univ.ObjectIdentifier, str]] = {
     "kem": {**KEM_OID_2_NAME, rfc5990.id_kem_rsa: "rsa-kem"},
     "public_key": PUBLIC_KEY_OID_2_NAME,
     "key_transport": KEY_TRANSPORT_OID_2_NAME,
+    "hash": {row.oid: row.name for row in HASHES.values()},
 }
 
 
@@ -47,7 +49,8 @@ def list_algorithms(kind: str) -> Tuple[AlgInfo, ...]:
     The list does not depend on liboqs: ``get_supported_pq_algorithms`` tells which algorithms can be used.
 
     :param kind: ``"sig"`` (the rows of ``SIG_ALG_OID_2_INFO``), ``"kem"``, ``"public_key"`` (the OIDs for which
-        ``is_public_key_oid`` is true) or ``"key_transport"`` (the RSA algorithms of ``KeyTransRecipientInfo``).
+        ``is_public_key_oid`` is true), ``"key_transport"`` (the RSA algorithms of ``KeyTransRecipientInfo``) or
+        ``"hash"`` (the hashes of ``compute_hash``).
     :raises ValueError: If ``kind`` is none of these.
     """
     table = _TABLES.get(kind)

@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `list_algorithms("hash")` lists the hashes that `compute_hash` knows, with name and OID, and `oids_for_names` takes the
+  kind `hash`.
 - `generate_key` creates RSA, EC, Ed25519, Ed448, X25519 and X448 keys: `rsa` (`length`, `public_exponent`), `ecdsa`,
   `ecdh`, `ec` and `ecc` (`curve`), `ed25519`, `ed448`, `x25519` and `x448`. Before, it raised `NotImplementedError` for
   these names, as it still does for `dsa` and `dh`. An option that the algorithm does not have raises `TypeError`.
