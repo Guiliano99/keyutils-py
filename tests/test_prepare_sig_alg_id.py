@@ -19,6 +19,7 @@ from keyutils_py import (
     validate_sig_alg_id,
     verify_signature_with_alg_id,
 )
+from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import BadAlg
 from keyutils_py.keys.trad_kem_keys import RSADecapKey
 from keyutils_py.types import DHPrivateKey
@@ -26,8 +27,6 @@ from keyutils_py.utils import OQS_AVAILABLE
 from pyasn1.codec.der import encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5480, rfc8017, rfc9481, rfc9688, rfc9708, rfc9802, rfc9881, rfc9909
-
-from tests.conftest import DATA_KEYS_DIR
 
 DATA = b"signed data"
 # NIST CSOR, id-hash-ml-dsa-{44,65,87}-with-sha512: pyasn1_alt_modules has no constant for them.
@@ -57,7 +56,7 @@ class TestPrepareSigAlgIdTraditional(unittest.TestCase):
         """Make one key of each traditional signature family."""
         cls.rsa = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         cls.ec = ec.generate_private_key(ec.SECP256R1())
-        cls.dsa = load_private_key_from_file(os.path.join(DATA_KEYS_DIR, "trad_keys", "private-key-dsa-2048.pem"))
+        cls.dsa = load_private_key_from_file(os.path.join(KEYS_DIR, "trad_keys", "private-key-dsa-2048.pem"))
         cls.ed25519 = ed25519.Ed25519PrivateKey.generate()
         cls.ed448 = ed448.Ed448PrivateKey.generate()
 
@@ -152,6 +151,8 @@ class TestPrepareSigAlgIdPostQuantum(unittest.TestCase):
                     alg_id = prepare_sig_alg_id(given, hash_alg)
                     self.assertEqual(alg_id["algorithm"], oid)
                     self.assertFalse(alg_id["parameters"].isValue)
+                    if hash_alg is None:
+                        self.assertEqual(_der(prepare_sig_alg_id(given)), _der(alg_id))
                 validate_sig_alg_id(alg_id)
                 signature = sign_with_alg_id(key, alg_id, DATA)
                 verify_signature_with_alg_id(key.public_key(), alg_id, DATA, signature)
