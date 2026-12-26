@@ -341,7 +341,7 @@ class TestPQFixtureLoading(unittest.TestCase):
 class TestCryptographyInteroperability(unittest.TestCase):
     """Keys generated and serialised by our library must load and work in the cryptography package.
 
-    Our ``PQKeyFactory.save_private_key_one_asym_key(version=0)`` produces a
+    Our ``prepare_one_asymmetric_key`` with ``version="v1"`` produces a
     standard PKCS#8 OneAsymmetricKey with the seed encoded as ``[0] IMPLICIT``
     — the exact format that OpenSSL / cryptography expects.  These tests verify:
 
@@ -355,17 +355,10 @@ class TestCryptographyInteroperability(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric import mlkem as crypto_mlkem
         from cryptography.hazmat.primitives.serialization import load_der_private_key
 
-        from keyutils_py.factories.pq_factory import PQKeyFactory
-
         key = generate_key("ml-kem-768")
 
         # Serialise with our own ASN.1 encoding (version-0 = seed-only, no trailing public key blob)
-        der = PQKeyFactory.save_private_key_one_asym_key(
-            private_key=key,
-            save_type="seed",
-            version=0,
-            include_public_key=None,
-        )
+        der = der_encode(prepare_one_asymmetric_key(key, version="v1", key_save_type="seed"))
 
         crypto_key = load_der_private_key(der, password=None)
         self.assertIsInstance(crypto_key, crypto_mlkem.MLKEM768PrivateKey)
@@ -391,16 +384,9 @@ class TestCryptographyInteroperability(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric import mldsa as crypto_mldsa
         from cryptography.hazmat.primitives.serialization import load_der_private_key
 
-        from keyutils_py.factories.pq_factory import PQKeyFactory
-
         key = generate_key("ml-dsa-44")
 
-        der = PQKeyFactory.save_private_key_one_asym_key(
-            private_key=key,
-            save_type="seed",
-            version=0,
-            include_public_key=None,
-        )
+        der = der_encode(prepare_one_asymmetric_key(key, version="v1", key_save_type="seed"))
 
         crypto_key = load_der_private_key(der, password=None)
         self.assertIsInstance(crypto_key, crypto_mldsa.MLDSA44PrivateKey)
