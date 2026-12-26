@@ -48,6 +48,11 @@ Public top-level surface (most callers stop here)::
         is_public_key_oid,  # keyutils
         list_algorithms,  # algorithms
         oids_for_names,  # algorithms
+        compute_hash,  # oids
+        sha_alg_name_to_oid,  # oids
+        get_hash_from_oid,  # oids
+        encode_to_der,  # asn1utils
+        try_decode_pyasn1,  # asn1utils
     )
 
 Submodules (when you need more):
@@ -72,6 +77,7 @@ FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 """
 
 from keyutils_py.algorithms import AlgInfo, list_algorithms, oids_for_names
+from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
 from keyutils_py.cms_algs import PURE_PQ_SIG_NAME_2_OID, cms_digest_algs
 from keyutils_py.compute import (
     check_consistency_sig_alg_id_and_key,
@@ -90,7 +96,7 @@ from keyutils_py.compute import (
     verify_signature,
     verify_signature_with_alg_id,
 )
-from keyutils_py.exceptions import MissingOQSDependencyError
+from keyutils_py.exceptions import BadAlg, MissingOQSDependencyError
 from keyutils_py.keyutils import (
     check_if_private_key_in_list,
     check_public_key_is_not_unique,
@@ -116,7 +122,15 @@ from keyutils_py.keyutils import (
     subject_public_key_info_from_pubkey,
     validate_sig_alg_id,
 )
-from keyutils_py.oids import SIG_ALG_OID_2_INFO, SigAlgInfo, get_sig_alg_info
+from keyutils_py.oids import (
+    ML_DSA_PRE_HASH_OID_2_NAME,
+    SIG_ALG_OID_2_INFO,
+    SigAlgInfo,
+    compute_hash,
+    get_hash_from_oid,
+    get_sig_alg_info,
+    sha_alg_name_to_oid,
+)
 from keyutils_py.security import estimate_key_security_strength, is_nist_approved_xmss, is_nist_approved_xmssmt
 from keyutils_py.types import (
     ensure_is_kem_priv_key,
@@ -186,11 +200,19 @@ __all__ = [
     # SPKI
     "subject_public_key_info_from_pubkey",
     "prepare_spki",
+    # Hashes
+    "compute_hash",
+    "sha_alg_name_to_oid",
+    "get_hash_from_oid",
+    # DER
+    "encode_to_der",
+    "try_decode_pyasn1",
     # Inspection
     "AlgInfo",
     "list_algorithms",
     "oids_for_names",
     "is_public_key_oid",
+    "ML_DSA_PRE_HASH_OID_2_NAME",
     "check_if_private_key_in_list",
     "check_public_key_is_not_unique",
     "private_key_to_private_numbers",
@@ -204,5 +226,6 @@ __all__ = [
     # Negative tests
     "manipulate_sig_based_on_key",
     # Exceptions
+    "BadAlg",
     "MissingOQSDependencyError",
 ]

@@ -10,19 +10,27 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc9481, rfc9688
 
-from keyutils_py import get_rsa_oaep_padding, prepare_hash_alg_id, sign_with_alg_id, verify_signature_with_alg_id
+from keyutils_py import (
+    ML_DSA_PRE_HASH_OID_2_NAME,
+    compute_hash,
+    encode_to_der,
+    get_hash_from_oid,
+    get_rsa_oaep_padding,
+    prepare_hash_alg_id,
+    sha_alg_name_to_oid,
+    sign_with_alg_id,
+    verify_signature_with_alg_id,
+)
 from keyutils_py.exceptions import BadAsn1Data, BadSigAlgIDParams
 from keyutils_py.keyutils import prepare_mgf1_alg_id, prepare_rsa_pss_alg_id
-from keyutils_py.oids import SLH_DSA_NAME_2_OID, compute_hash, get_hash_from_oid, sha_alg_name_to_oid
-from keyutils_py.utils import encode_to_der
+from keyutils_py.oids import SLH_DSA_NAME_2_OID
 
 # Digests of b"abc" from the NIST example values for FIPS 180 and FIPS 202.
 _ABC_DIGESTS = {
     "sha1": "a9993e364706816aba3e25717850c26c9cd0d89d",
     "sha3_224": "e642824c3f8cf24ad09234ee7d3c766fc9a3a5168d0c94ad73b46fdf",
     "sha3_256": "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
-    "sha3_384": "ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b2"
-    "98d88cea927ac7f539f1edf228376d25",
+    "sha3_384": "ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b298d88cea927ac7f539f1edf228376d25",
     "sha3_512": "b751850b1a57168a5693cd924b6b096e08f621827444f70d884f5d0240d2712e"
     "10e116e9192af3c91a7ec57647e3934057340b4cf408d5a56592f8274eec53f0",
     "shake128": "5881092dd818bf5cf8a3ddb793fbcba74097d5c526a6d35f97b83351940f2cc8",
@@ -108,6 +116,20 @@ class TestHashRegistry(unittest.TestCase):
         with self.assertRaises(BadAsn1Data):
             get_rsa_oaep_padding(_oaep_params(pure, pure))
         self.assertEqual(get_hash_from_oid(SLH_DSA_NAME_2_OID["slh-dsa-shake-128s-shake128"]), "shake128")
+
+    def test_hash_ml_dsa_oids_name_sha512(self):
+        """
+        GIVEN the OIDs of HashML-DSA
+        WHEN their hash is looked up
+        THEN it is SHA-512 for all three parameter sets, and the OID is not that of the hash itself
+        """
+        self.assertEqual(
+            sorted(ML_DSA_PRE_HASH_OID_2_NAME.values()), ["ml-dsa-44-sha512", "ml-dsa-65-sha512", "ml-dsa-87-sha512"]
+        )
+        for oid, name in ML_DSA_PRE_HASH_OID_2_NAME.items():
+            with self.subTest(name=name):
+                self.assertEqual(get_hash_from_oid(oid), "sha512")
+                self.assertNotEqual(sha_alg_name_to_oid("sha512"), oid)
 
     def test_sha3_alg_id_has_no_parameters(self):
         """

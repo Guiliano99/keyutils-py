@@ -261,7 +261,10 @@ _HASH_OID_2_NAME = {oid: name for name, oid in _HASH_NAME_2_OID.items()}
 
 
 def sha_alg_name_to_oid(name: str) -> univ.ObjectIdentifier:
-    """Return the SHA-family OID for ``name`` (e.g. ``"sha256"``)."""
+    """Return the SHA-family OID for ``name`` (e.g. ``"sha256"``).
+
+    :raises ValueError: If ``name`` is not a known hash name.
+    """
     key = name.lower()
     if key not in _HASH_NAME_2_OID:
         raise ValueError(f"Unsupported hash algorithm: {name}")
@@ -272,6 +275,8 @@ def compute_hash(alg_name: str, data: bytes) -> bytes:
     """Return the digest of ``data`` for a name that :func:`sha_alg_name_to_oid` knows.
 
     SHAKE128 gives 32 octets and SHAKE256 64.
+
+    :raises ValueError: If ``alg_name`` is not a known hash name.
     """
     sha_alg_name_to_oid(alg_name)  # hash_name_to_instance alone also takes e.g. "rsa-sha256"
     digest = hashes.Hash(hash_name_to_instance(alg_name.lower()))

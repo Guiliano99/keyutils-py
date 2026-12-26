@@ -194,7 +194,10 @@ The everyday surface lives at the top level:
 | SPKI | `prepare_spki`, `subject_public_key_info_from_pubkey` |
 | Inspection | `get_key_name`, `get_supported_pq_algorithms`, `estimate_key_security_strength` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
-| Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo` |
+| Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo`, `ML_DSA_PRE_HASH_OID_2_NAME` |
+| Hashes | `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid` |
+| DER | `encode_to_der`, `try_decode_pyasn1` |
+| Errors | `BadAlg`, `MissingOQSDependencyError` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:
@@ -205,7 +208,8 @@ Power-user helpers live in topic submodules:
 | `keyutils_py.compute` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake` |
 | `keyutils_py.oids` | `SIG_ALG_OID_2_PARAMETERS_SPEC`, the OID tables |
 | `keyutils_py.enums` | `SigAlgParametersSpec`, `KeySaveType` |
-| `keyutils_py.asn1utils` | `try_decode_pyasn1`, `encode_to_der` |
+| `keyutils_py.asn1utils` | `prepare_bit_string`, `get_asn1_bytes_value` |
+| `keyutils_py.exceptions` | the other error classes |
 | `keyutils_py.data_objects` | `FixedSHAKE128`, `FixedSHAKE256` |
 | `keyutils_py.factories` | `HybridKeyFactory`, `PQKeyFactory`, `PQStatefulSigFactory`, `TradKeyFactory`, `AbstractKeyFactory` |
 
