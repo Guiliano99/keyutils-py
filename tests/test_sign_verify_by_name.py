@@ -228,6 +228,21 @@ class TestOptions(_RsaTestCase):
                     sign_data(DATA, key, **options)
                 with self.assertRaisesRegex(TypeError, next(iter(options))):
                     verify_signature(key.public_key(), b"signature", DATA, **options)
+        with self.assertRaisesRegex(TypeError, "second_hash_alg"):
+            sign_data(DATA, composite, second_hash_alg="sha512")
+        with self.assertRaisesRegex(TypeError, "use_pre_hash"):
+            verify_signature(composite.public_key(), b"signature", DATA, use_pre_hash=True)
+
+    def test_second_hash_alg_is_ignored_with_shake_and_pkcs1_v1_5(self):
+        """GIVEN an RSA key.
+
+        WHEN data is signed with second_hash_alg, under RSASSA-PSS with SHAKE and under PKCS#1 v1.5.
+        THEN the option has no effect and the signature verifies.
+        """
+        for options in ({"use_rsa_pss": True, "hash_alg": "shake256"}, {"hash_alg": "sha256"}):
+            with self.subTest(options):
+                signature = sign_data(DATA, self.key, second_hash_alg="sha512", **options)
+                verify_signature(self.key.public_key(), signature, DATA, **options)
 
 
 if __name__ == "__main__":

@@ -292,7 +292,9 @@ def sign_data(
     Dispatches on the type of ``key``:
 
     * Stateful-hash keys (HSS / XMSS / XMSSMT) sign the message bytes directly.
-    * PQ signatures (ML-DSA / SLH-DSA / Falcon) honour ``hash_alg`` (pre-hash mode) and ``ctx``.
+    * ML-DSA and SLH-DSA keys honour ``ctx``, and ``hash_alg`` for the pre-hash mode: ``sha512`` for ML-DSA, the
+      hash of the parameter set for SLH-DSA. Another hash name is ignored: the signature is a pure one.
+    * Falcon keys ignore ``hash_alg`` and refuse a ``ctx``.
     * Composite-sig (hybrid) keys honour ``ctx`` and ``use_pss``; the other options raise ``TypeError``.
     * RSA keys sign PKCS#1 v1.5 with ``hash_alg``, or RSASSA-PSS with ``use_rsa_pss=True``: see
       :func:`sign_data_rsa_pss` for ``hash_alg`` (SHAKE128 and SHAKE256 too), ``salt_length`` and
@@ -310,7 +312,7 @@ def sign_data(
     :param use_rsa_pss: Sign with RSASSA-PSS instead of PKCS#1 v1.5 (RSA keys).
     :param salt_length: The RSASSA-PSS salt length in bytes: ``None`` is the digest size, 0 is no salt.
     :param second_hash_alg: The RSASSA-PSS message hash if it differs from the MGF1 hash ``hash_alg``. This is for
-        negative tests: :func:`verify_signature` refuses the signature.
+        negative tests: :func:`verify_signature` refuses the signature. Ignored with SHAKE and PKCS#1 v1.5.
     :param use_pss: Sign with the RSASSA-PSS variant of the combination (composite keys with an RSA half).
     :raises TypeError: If the key would use another hash or padding than an option says, see above.
     :raises NotImplementedError: If ``key`` is not a supported signature key type.
@@ -356,8 +358,8 @@ def verify_signature(
 
     The verification counterpart of :func:`sign_data`: it dispatches on the type of ``public_key``, and the options
     have the same meaning, the same defaults and the same ``TypeError`` for each key family. There is no
-    ``second_hash_alg``: a signature made with it raises ``InvalidSignature``. SHA-1 is accepted if ``hash_alg``
-    names it, unlike ``sha1WithRSAEncryption`` in :func:`verify_signature_with_alg_id`.
+    ``second_hash_alg``: an RSASSA-PSS signature with two different hashes raises ``InvalidSignature``. SHA-1 is
+    accepted if ``hash_alg`` names it, unlike ``sha1WithRSAEncryption`` in :func:`verify_signature_with_alg_id`.
 
     :param public_key: The signature public key selecting the algorithm.
     :param signature: The signature bytes to check.

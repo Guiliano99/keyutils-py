@@ -106,8 +106,9 @@ SPDX-License-Identifier: Apache-2.0 -->
   ignored. The file loads back with `load_private_key_from_file`.
 - `sign_data` signs with an RSA key without `use_rsa_pss=True`, too: PKCS#1 v1.5 with `hash_alg` (default `sha256`).
   Before, it raised `NotImplementedError`. `verify_signature` takes RSA keys: PKCS#1 v1.5, and RSASSA-PSS with
-  `use_rsa_pss`, `hash_alg` (SHAKE128 and SHAKE256 too) and `salt_length`, with the defaults of `sign_data`. It refuses a
-  signature made with `second_hash_alg`, which is for negative tests. `keyutils_py.types` exports `RSAPrivateKey`.
+  `use_rsa_pss`, `hash_alg` (SHAKE128 and SHAKE256 too) and `salt_length`, with the defaults of `sign_data`. It refuses an
+  RSASSA-PSS signature whose message hash differs from the MGF1 hash (`second_hash_alg`, for negative tests).
+  `keyutils_py.types` exports `RSAPrivateKey`.
 
 ## Changed
 
