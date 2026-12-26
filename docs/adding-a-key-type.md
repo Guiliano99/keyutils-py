@@ -26,6 +26,7 @@ SPDX-License-Identifier: Apache-2.0
 |---|---|---|
 | Sig OID to name | `oids.py`: `<ALG>_OID_2_NAME`, `TRAD_SIG_OID_2_NAME` | trad |
 | Signature row | `oids.py`: loop in `_build_sig_alg_rows` (a new table; a new entry needs nothing) | sig OID |
+| Public key OID `[H]` | `oids.py`: `PUBLIC_KEY_OID_2_NAME` (PQ, stateful and hybrid come from their tables) | trad |
 | PQ name to OID | `oids.py`: `PQ_SIG_NAME_2_OID`, `PQ_KEM_NAME_2_OID` | PQ |
 | Stateful OID | `oids.py`: `PQ_STATEFUL_HASH_SIG_NAME_2_OID` | stfl |
 | Unions, export | `types.py`: imports, `TradSignKey`, `__all__` | own class |
@@ -102,9 +103,11 @@ files change: split into stacked PRs (classes, tables, factory first).
    `keyutils_py.types`. A key that does not sign goes into `TradPrivateKey`
    and `TradPublicKey` instead, as DH does. Proof: `assertIsInstance(key, keyutils_py.types.<Class>)`.
 5. Add `_TradAlgorithm(name, public_class, private_class, signature_oids)` to
-   `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. SPKI and PKCS#8 loading and
-   the certificate path of `compute.py` follow from it; generation by `AlgorithmIdentifier`
-   needs item 6 too. Proof (after item 6): `load_*_key_from_file` return the classes for a file
+   `TradKeyFactory._TRAD_ALGORITHMS`, keyed by the public key OID. Add that OID with the key name
+   to `oids.PUBLIC_KEY_OID_2_NAME` too: nothing compares the two, and without it
+   `is_public_key_oid` is `False` and `list_algorithms("public_key")` lacks the key. SPKI and
+   PKCS#8 loading and the certificate path of `compute.py` follow from the entry; generation by
+   `AlgorithmIdentifier` needs item 6 too. Proof (after item 6): `load_*_key_from_file` return the classes for a file
    with the key OID (a signature OID as key algorithm raises `NotImplementedError`, by design);
    `generate_key_based_on_alg_id(prepare_alg_id(oid))` returns the private class for the key
    OID and for each signature OID. An entry with `from_alg_id=False` (DH) is not generated that
@@ -288,8 +291,8 @@ are K, not P. Scope: signature functions take traditional, PQ and stateful keys;
 `compute_decaps` and the `kem_alg_id` functions KEMs; `compute_ecdh` key agreement. `prepare_sig_alg_id` takes a key of every
 signature family and raises `BadAlg` for any other key. For PQ, stateful and composite keys the OID
 comes from `key.get_oid()`; for an ML-DSA or SLH-DSA key a `hash_alg` with a row in
-`PQ_SIG_PRE_HASH_OID_2_NAME` selects the pre-hash OID. A new family changes two tests that pin the
-family listings: `test_pq_keys` and `test_smoke`.
+`PQ_SIG_PRE_HASH_OID_2_NAME` selects the pre-hash OID. A new family changes three tests that pin the
+family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 
 | Function (scope) | What a new key must do; proving assertion | Model test |
 |---|---|---|

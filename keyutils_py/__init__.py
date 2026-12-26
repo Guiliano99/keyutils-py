@@ -41,10 +41,14 @@ Public top-level surface (most callers stop here)::
         is_nist_approved_xmssmt,  # security
         manipulate_sig_based_on_key,  # keyutils
         prepare_spki,  # keyutils
+        is_public_key_oid,  # keyutils
+        list_algorithms,  # algorithms
+        oids_for_names,  # algorithms
     )
 
 Submodules (when you need more):
 
+* ``keyutils_py.algorithms`` — the algorithms by kind, with their names and OIDs.
 * ``keyutils_py.compute`` — sign / verify / RSA-PSS / encaps / decaps / ECDH.
 * ``keyutils_py.keyutils`` — generate, save/load, SPKI, alg-id builders, manipulation.
 * ``keyutils_py.security`` — security-strength estimation.
@@ -63,6 +67,7 @@ HSS / LMS work without liboqs via ``pyhsslms``, and ML-DSA / ML-KEM / SLH-DSA /
 FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 """
 
+from keyutils_py.algorithms import AlgInfo, list_algorithms, oids_for_names
 from keyutils_py.cms_algs import PURE_PQ_SIG_NAME_2_OID, cms_digest_algs
 from keyutils_py.compute import (
     check_consistency_sig_alg_id_and_key,
@@ -89,6 +94,7 @@ from keyutils_py.keyutils import (
     generate_key,
     get_key_name,
     get_pq_stateful_sig_index_from_sig,
+    is_public_key_oid,
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_file,
@@ -170,6 +176,10 @@ __all__ = [
     # SPKI
     "prepare_spki",
     # Inspection
+    "AlgInfo",
+    "list_algorithms",
+    "oids_for_names",
+    "is_public_key_oid",
     "check_if_private_key_in_list",
     "check_public_key_is_not_unique",
     "private_key_to_private_numbers",
