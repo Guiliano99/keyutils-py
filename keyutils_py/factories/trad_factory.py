@@ -10,14 +10,23 @@
 """Factory for generating traditional (RSA/DSA/EC/EdDSA/DH) private keys."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Dict, List, Optional, Tuple, Type
+from functools import partial
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple
 
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x448, x25519
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc3279, rfc5280, rfc5480, rfc5958
+from pyasn1_alt_modules import rfc3279, rfc5280, rfc5480, rfc5958, rfc9481
 
+from keyutils_py.exceptions import BadAlg, InvalidKeyData, MismatchingKey
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
-from keyutils_py.oids import DSA_OID_2_NAME, dh_key_agreement, get_curve_instance
+from keyutils_py.oids import (
+    DSA_OID_2_NAME,
+    dh_key_agreement,
+    get_curve_instance,
+    may_return_oid_to_name,
+)
 from keyutils_py.types import (
     DHPrivateKey,
     DHPublicKey,
@@ -32,49 +41,71 @@ from keyutils_py.utils import encode_to_der
 
 @dataclass(frozen=True)
 class _TradAlgorithm:
-    """One algorithm whose keys are the ``keyutils_py`` wrapper classes.
+    """One algorithm whose keys are loaded by :class:`TradKeyFactory`.
 
-    :param name: Algorithm name accepted by :meth:`TradKeyFactory.generate_trad_key`.
-    :param public_key_class: Public key class, with a ``load(der)`` classmethod.
-    :param private_key_class: Private key class, with a ``load(der)`` classmethod.
+    :param name: Name of the algorithm.
+    :param load_public_key: Loads the DER bytes of a ``SubjectPublicKeyInfo``.
+    :param load_private_key: Loads the DER bytes of an unencrypted ``OneAsymmetricKey``.
     :param signature_oids: Signature algorithm OIDs that identify a key of this algorithm when generating by
         ``AlgorithmIdentifier``.
-    :param from_alg_id: Whether a key is generated from an ``AlgorithmIdentifier`` of this algorithm.
+    :param from_alg_id: Whether :meth:`TradKeyFactory.trad_algorithm_name` gives the name for these OIDs. It is
+        ``False`` for DH, which is not generated from an ``AlgorithmIdentifier``, and for the keys of
+        ``cryptography``, whose identifiers :func:`keyutils_py.keyutils.generate_key_based_on_alg_id` reads itself.
+    :param compare_public_key: Whether the factory compares the public key in a ``OneAsymmetricKey`` with the private
+        key. ``load_private_key`` then gets a structure without it: ``cryptography`` does not tell a public key that
+        does not match from a malformed key. The DSA and DH classes compare it themselves.
     """
 
     name: str
-    public_key_class: Type
-    private_key_class: Type
+    load_public_key: Callable[[bytes], Any]
+    load_private_key: Callable[[bytes], Any]
     signature_oids: Tuple[univ.ObjectIdentifier, ...] = ()
     from_alg_id: bool = True
+    compare_public_key: bool = False
+
+
+def _cryptography_key(name: str) -> _TradAlgorithm:
+    """Return the entry of an algorithm whose keys are those of the ``cryptography`` library."""
+    return _TradAlgorithm(
+        name,
+        serialization.load_der_public_key,
+        partial(serialization.load_der_private_key, password=None),
+        from_alg_id=False,
+        compare_public_key=True,
+    )
 
 
 class TradKeyFactory(AbstractKeyFactory):
     """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys.
 
-    Keys of the algorithms in ``_TRAD_ALGORITHMS`` (DSA and DH) are the ``keyutils_py`` wrapper classes and
-    load through this factory; the other traditional keys are not loaded here.
+    DSA and DH keys are ``keyutils_py`` classes, the others are the keys of ``cryptography``.
     """
 
     # Public key algorithm OID -> the algorithm it names; DH has two (X9.42 and PKCS #3).
     _TRAD_ALGORITHMS: ClassVar[Dict[univ.ObjectIdentifier, _TradAlgorithm]] = {
-        rfc5480.id_dsa: _TradAlgorithm("dsa", DSAPublicKey, DSAPrivateKey, tuple(DSA_OID_2_NAME)),
-        rfc3279.dhpublicnumber: _TradAlgorithm("dh", DHPublicKey, DHPrivateKey, from_alg_id=False),
-        dh_key_agreement: _TradAlgorithm("dh", DHPublicKey, DHPrivateKey, from_alg_id=False),
+        rfc5480.id_dsa: _TradAlgorithm("dsa", DSAPublicKey.load, DSAPrivateKey.load, tuple(DSA_OID_2_NAME)),
+        rfc3279.dhpublicnumber: _TradAlgorithm("dh", DHPublicKey.load, DHPrivateKey.load, from_alg_id=False),
+        dh_key_agreement: _TradAlgorithm("dh", DHPublicKey.load, DHPrivateKey.load, from_alg_id=False),
+        rfc9481.rsaEncryption: _cryptography_key("rsa"),
+        rfc9481.id_RSASSA_PSS: _cryptography_key("rsa"),
+        rfc5480.id_ecPublicKey: _cryptography_key("ecdsa"),
+        rfc9481.id_Ed25519: _cryptography_key("ed25519"),
+        rfc9481.id_Ed448: _cryptography_key("ed448"),
+        rfc9481.id_X25519: _cryptography_key("x25519"),
+        rfc9481.id_X448: _cryptography_key("x448"),
     }
 
     @staticmethod
     def is_trad_oid(oid: univ.ObjectIdentifier) -> bool:
-        """Return ``True`` for key OIDs this factory loads, ``id-dsa`` and the two DH OIDs."""
+        """Return ``True`` for the key OIDs that this factory loads."""
         return oid in TradKeyFactory._TRAD_ALGORITHMS
 
     @staticmethod
     def trad_algorithm_name(oid: univ.ObjectIdentifier) -> Optional[str]:
-        """Return the name of the wrapped algorithm to generate for ``oid``, or ``None``.
+        """Return the name of the algorithm to generate for ``oid``, or ``None``, see ``from_alg_id``.
 
         ``oid`` is either the public key algorithm OID or one of the algorithm's signature OIDs; the name can be
-        passed to :meth:`generate_trad_key`. DH keys are not generated from an ``AlgorithmIdentifier``, so the
-        DH OIDs give ``None``.
+        passed to :meth:`generate_trad_key`.
         """
         for key_oid, algorithm in TradKeyFactory._TRAD_ALGORITHMS.items():
             if algorithm.from_alg_id and (oid == key_oid or oid in algorithm.signature_oids):
@@ -103,21 +134,36 @@ class TradKeyFactory(AbstractKeyFactory):
 
     @staticmethod
     def load_public_key_from_spki(spki: rfc5280.SubjectPublicKeyInfo) -> PublicKey:
-        """Load a DSA or DH public key from a ``SubjectPublicKeyInfo``.
+        """Load a traditional public key from a ``SubjectPublicKeyInfo``.
+
+        The parameters of ``id-RSASSA-PSS`` are not kept.
 
         :param spki: The ``SubjectPublicKeyInfo`` to decode.
         :raises InvalidKeyData: If the key is malformed or inconsistent.
-        :raises NotImplementedError: For any other algorithm; RSA, EC, EdDSA, X25519 and X448 keys are not
-            loaded here, use ``cryptography`` directly.
+        :raises BadAlg: If the parameters name something that is not supported, e.g. a curve.
+        :raises NotImplementedError: For an algorithm that is not traditional or not known.
         """
         oid = spki["algorithm"]["algorithm"]
         TradKeyFactory._require_trad_oid(oid)
-        public_key_class = TradKeyFactory._TRAD_ALGORITHMS[oid].public_key_class
-        return public_key_class.load(encode_to_der(spki))
+        # The loaders read DER, so take off the tag that the field of another structure has, such as a CertTemplate.
+        untagged = rfc5280.SubjectPublicKeyInfo()
+        untagged["algorithm"] = spki["algorithm"]
+        untagged["subjectPublicKey"] = spki["subjectPublicKey"]
+        return TradKeyFactory._load(TradKeyFactory._TRAD_ALGORITHMS[oid].load_public_key, untagged, "public", oid)
+
+    @staticmethod
+    def _load(load: Callable[[bytes], Any], structure: univ.Sequence, kind: str, oid: univ.ObjectIdentifier) -> Any:
+        """Call ``load`` with the DER bytes of ``structure`` and raise the errors of this package."""
+        try:
+            return load(encode_to_der(structure))
+        except UnsupportedAlgorithm as err:
+            raise BadAlg(f"The {may_return_oid_to_name(oid)} {kind} key is not supported: {err}") from err
+        except ValueError as err:
+            raise InvalidKeyData(f"The {may_return_oid_to_name(oid)} {kind} key is malformed: {err}") from err
 
     @staticmethod
     def validate_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> None:
-        """Check that ``alg_id`` names an algorithm that loads through this factory (DSA or DH).
+        """Check that ``alg_id`` names an algorithm that loads through this factory.
 
         :param alg_id: Algorithm identifier to validate.
         :raises NotImplementedError: For any other algorithm.
@@ -128,9 +174,7 @@ class TradKeyFactory(AbstractKeyFactory):
     def _require_trad_oid(oid: univ.ObjectIdentifier) -> None:
         if not TradKeyFactory.is_trad_oid(oid):
             raise NotImplementedError(
-                f"Loading keys of the algorithm {oid} is not implemented in this package: "
-                "only DSA and DH keys are loaded, not RSA, EC, EdDSA, X25519 or X448 keys. "
-                "Use the cryptography library directly."
+                f"Loading traditional keys of the algorithm {oid} is not implemented in this package."
             )
 
     @classmethod
@@ -140,14 +184,23 @@ class TradKeyFactory(AbstractKeyFactory):
         private_key_bytes: bytes,
         public_key_bytes: Optional[bytes] = None,
     ) -> PrivateKey:
-        # The wrapper parses the whole PKCS#8 structure, so rebuild it from the parts.
+        oid = alg_id["algorithm"]
+        algorithm = cls._TRAD_ALGORITHMS[oid]
+        compare = algorithm.compare_public_key and public_key_bytes is not None
+        # The loaders parse the whole PKCS#8 structure, so rebuild it from the parts.
         one_asym_key = rfc5958.OneAsymmetricKey()
-        one_asym_key["version"] = 0 if public_key_bytes is None else 1
+        one_asym_key["version"] = 0 if compare or public_key_bytes is None else 1
         one_asym_key["privateKeyAlgorithm"] = alg_id
         one_asym_key["privateKey"] = private_key_bytes
-        AbstractKeyFactory._set_public_key_in_one_asym_key(one_asym_key, public_key_bytes)
-        private_key_class = cls._TRAD_ALGORITHMS[alg_id["algorithm"]].private_key_class
-        return private_key_class.load(encode_to_der(one_asym_key))
+        AbstractKeyFactory._set_public_key_in_one_asym_key(one_asym_key, None if compare else public_key_bytes)
+        private_key = cls._load(algorithm.load_private_key, one_asym_key, "private", oid)
+        if compare:
+            spki = rfc5280.SubjectPublicKeyInfo()
+            spki["algorithm"] = alg_id
+            spki["subjectPublicKey"] = univ.BitString.fromOctetString(public_key_bytes)
+            if cls.load_public_key_from_spki(spki) != private_key.public_key():
+                raise MismatchingKey("The public key does not match the private key.")
+        return private_key
 
     # ------------------------------------------------------------------
     # Key generation

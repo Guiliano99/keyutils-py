@@ -15,8 +15,8 @@ and hybrid (composite, Chempat, X-Wing) keys, and signs, verifies, encapsulates 
 with them. `compute.py` also accepts some traditional keys made by `cryptography`; which types
 differs per function, so read the function before you rely on it. DSA and DH keys are the
 classes of `keys/trad_keys.py`: a `cryptography` DSA key is refused.
-`generate_key` creates RSA, EC, EdDSA, X25519 and X448 keys, but no DSA or DH keys. Among the traditional
-keys the file loaders load only DSA and DH and `save_key` writes only their private keys (Rule 1).
+`generate_key` creates RSA, EC, EdDSA, X25519 and X448 keys, but no DSA or DH keys. The file
+loaders load all of them (Rule 1). `save_key` writes only DSA and DH among the traditional private keys.
 It is the key layer that test suites use to check real implementations. It is not a production
 crypto library:
 
@@ -57,10 +57,11 @@ rejected in review.
   name. `PQKeyFactory`, `PQStatefulSigFactory` and `HybridKeyFactory` also load a key from a
   `SubjectPublicKeyInfo` or a `OneAsymmetricKey` (`HybridKeyFactory` reads a `OneAsymmetricKey` with
   `from_one_asym_key`). `TradKeyFactory` loads the algorithms of its table `_TRAD_ALGORITHMS` (key
-  OID to a `_TradAlgorithm`: name, public and private class, signature OIDs and `from_alg_id`; it
-  holds `id-dsa` and the two DH OIDs) the same way, and its loaders raise `NotImplementedError` for any other OID.
+  OID to a `_TradAlgorithm`: name, a loader for the public and one for the private key, signature OIDs,
+  `from_alg_id` and `compare_public_key`) the same way, and its loaders raise `NotImplementedError` for
+  any other OID.
   `TradKeyFactory.is_trad_oid` tells the callers which keys it loads, and `trad_algorithm_name`
-  names the algorithm to generate for a key or signature OID (`None` for the DH OIDs).
+  names the algorithm to generate for a key or signature OID (`None` for entries with `from_alg_id=False`).
 - `keyutils.py`, `compute.py` and `security.py` MUST call the factory. They MUST NOT get a new
   `if oid == <one algorithm>` branch that loads or generates a key. The file loaders of
   `keyutils.py` and `_public_key_from_cert` of `compute.py` ask `TradKeyFactory.is_trad_oid` and
@@ -78,11 +79,10 @@ rejected in review.
   `generate`. The file loaders return them. `_generate_trad_key_from_alg_id` generates a DSA key
   from an `AlgorithmIdentifier` without parameters, never a DH key (`from_alg_id=False` in the
   table), and `save_key` writes a `DSAPrivateKey` or `DHPrivateKey`. `generate_key` creates neither.
-- RSA, EC, EdDSA, X25519 and X448 keys are NOT loaded from files by the package, by decision: the
-  file loaders raise `NotImplementedError` with `NOT_IMPLEMENTED_HINT`. Do not add that loading and
-  do not fall back to `cryptography` for them. Only an explicit task to load one of these types
-  from a file changes the decision: then add it through `TradKeyFactory` (Rule 1) and name the
-  reversed decision in the PR description.
+- RSA, EC, EdDSA, X25519 and X448 keys are the keys of `cryptography`. `TradKeyFactory` loads them and
+  turns the errors of `cryptography` into `InvalidKeyData` and `BadAlg`: do not load them with
+  `cryptography` directly. `save_key` does not write them, and the PKCS #1 and SEC 1 files of OpenSSL
+  (`RSA PRIVATE KEY`, `EC PRIVATE KEY`) are not read.
 
 `docs/adding-a-key-type.md` is the full guide for every key family and for a new crypto library.
 To add a traditional algorithm, do these in order:
