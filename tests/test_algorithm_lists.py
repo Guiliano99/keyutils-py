@@ -41,6 +41,7 @@ from keyutils_py.oids import (
     XWING_OID_STR,
 )
 from tests.conftest import DATA_KEYS_DIR
+from tests.test_helpers import generate_key_or_skip
 
 _KINDS = ("sig", "kem", "public_key", "key_transport")
 
@@ -329,7 +330,7 @@ class TestKeysAreListed(unittest.TestCase):
             "xwing",
         ):
             with self.subTest(name=name):
-                oid = _key_oid(generate_key(name).public_key())
+                oid = _key_oid(generate_key_or_skip(self, name).public_key())
                 self._assert_listed("public_key", name, oid)
                 self._assert_listed("kem", name, oid)
 
