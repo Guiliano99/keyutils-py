@@ -12,7 +12,7 @@ import unittest
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from keyutils_py import (
     generate_key,
     manipulate_sig_based_on_key,
@@ -22,6 +22,7 @@ from keyutils_py import (
     verify_signature_with_alg_id,
 )
 from keyutils_py.keyutils import prepare_rsa_pss_alg_id
+from keyutils_py.types import Ed25519PrivateKey
 
 DATA = b"keyutils-py sign and verify by name"
 HASHES = {
@@ -178,7 +179,7 @@ class TestOptions(_RsaTestCase):
         WHEN hash_algo is given instead of hash_alg.
         THEN sign_data and verify_signature raise TypeError and name it.
         """
-        keys = [self.key, ec.generate_private_key(ec.SECP256R1()), ed25519.Ed25519PrivateKey.generate()]
+        keys = [self.key, ec.generate_private_key(ec.SECP256R1()), Ed25519PrivateKey.generate()]
         for key in [*keys, generate_key("ml-dsa-44"), generate_key("composite-sig-ml-dsa-44-ed25519")]:
             with self.subTest(type(key).__name__):
                 signature = sign_data(DATA, key)
@@ -194,7 +195,7 @@ class TestOptions(_RsaTestCase):
         THEN the data is signed and verified as without them.
         """
         shared = {"hash_alg": "sha512", "ctx": b"ctx", "use_rsa_pss": True, "salt_length": 0, "use_pss": True}
-        for key in (ed25519.Ed25519PrivateKey.generate(), generate_key("hss_lms_sha256_m32_h5_lmots_sha256_n32_w8")):
+        for key in (Ed25519PrivateKey.generate(), generate_key("hss_lms_sha256_m32_h5_lmots_sha256_n32_w8")):
             with self.subTest(type(key).__name__):
                 signature = sign_data(DATA, key, second_hash_alg="sha1", **shared)
                 verify_signature(key.public_key(), signature, DATA)
