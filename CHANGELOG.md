@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `list_algorithms("hash")` lists the hashes that `compute_hash` knows, with name and OID, and `oids_for_names` takes the
+  kind `hash`.
 - `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
   SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
   no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the

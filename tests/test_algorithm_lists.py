@@ -16,6 +16,7 @@ from keyutils_py import (
     AlgInfo,
     AlgorithmUnavailableError,
     BadAlg,
+    compute_hash,
     encrypt_data_with_public_key_alg_id,
     generate_key,
     is_public_key_oid,
@@ -24,6 +25,7 @@ from keyutils_py import (
     load_public_key_from_spki,
     oids_for_names,
     prepare_spki,
+    sha_alg_name_to_oid,
 )
 from keyutils_py.exceptions import BadAsn1Data
 from keyutils_py.oids import (
@@ -42,7 +44,7 @@ from keyutils_py.oids import (
 )
 from tests.conftest import DATA_KEYS_DIR
 
-_KINDS = ("sig", "kem", "public_key", "key_transport")
+_KINDS = ("sig", "kem", "public_key", "key_transport", "hash")
 
 # The key algorithms of a SubjectPublicKeyInfo by family. The HashML-DSA identifiers are left out of "ML-DSA"
 # (RFC 9881 Section 8.3), the HashSLH-DSA identifiers stay in "SLH-DSA" (RFC 9909 Section 5).
@@ -100,6 +102,22 @@ class TestListAlgorithms(unittest.TestCase):
         self.assertEqual(oids_for_names("kem", ["rsa-kem"]), frozenset({rfc9690.id_kem_rsa}))
         self.assertFalse(is_public_key_oid(rfc9690.id_kem_rsa))
         self.assertNotIn(rfc9690.id_kem_rsa, {row.oid for row in list_algorithms("public_key")})
+
+    def test_hash_list_has_the_names_of_the_hash_functions(self):
+        """
+        GIVEN the list of the hashes,
+        WHEN each name is hashed with and looked up,
+        THEN both functions know it, and every hash of the registry is in the list once.
+        """
+        rows = list_algorithms("hash")
+        for row in rows:
+            with self.subTest(row.name):
+                self.assertEqual(sha_alg_name_to_oid(row.name), row.oid)
+                self.assertTrue(compute_hash(row.name, b""))
+        sha3 = [f"sha3_{size}" for size in (224, 256, 384, 512)]
+        names = ["sha1", "sha224", "sha256", "sha384", "sha512", *sha3, "shake128", "shake256"]
+        self.assertCountEqual([row.name for row in rows], names)
+        self.assertEqual(oids_for_names("hash", ["sha256"]), frozenset({rfc9481.id_sha256}))
 
     def test_oids_for_names(self):
         """GIVEN names, one of them with two OIDs, in a generator.
