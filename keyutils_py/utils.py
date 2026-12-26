@@ -193,6 +193,15 @@ def require_oqs_if_needed(algorithm: str) -> None:
         raise AlgorithmUnavailableError(name, oqs.oqs_version())
 
 
+def liboqs_hint() -> str:
+    """Return what the installation lacks of liboqs, in parentheses for the end of an error message, or ``""``."""
+    if not OQS_AVAILABLE:
+        return " (liboqs is not installed)"
+    needed = (name for name in PQ_NAME_2_OID if algorithm_needs_oqs(name) and not is_xmss_or_xmssmt(name))
+    missing = sorted(name for name in needed if not liboqs_has(name))
+    return f" (the loaded liboqs {oqs.oqs_version()} has no {', '.join(missing)})" if missing else ""
+
+
 def is_stateful_hash_algorithm(algorithm: str) -> bool:
     """Return True for HSS / LMS / XMSS / XMSSMT names."""
     name = algorithm.lower()

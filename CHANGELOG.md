@@ -10,8 +10,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
   SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
   no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the
-  errors of liboqs-python came through. `MissingOQSDependencyError` still means that liboqs is not installed
-  ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
+  errors of liboqs-python came through. Loading an encrypted private key still raises `InvalidKeyData` for every failure;
+  its message now names the algorithms that liboqs lacks. `MissingOQSDependencyError` still means that liboqs is not
+  installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 
 ## Changed
 

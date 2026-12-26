@@ -35,8 +35,9 @@ Without the `pq` extra, OQS-backed entry points raise
 but takes seconds per key.
 
 If liboqs is installed, but the loaded build does not have the algorithm, the same
-entry points raise `AlgorithmUnavailableError`, a `BadAlg`.
-`get_supported_pq_algorithms` lists only what the loaded liboqs has.
+entry points raise `AlgorithmUnavailableError`, a `BadAlg`. Loading an encrypted private
+key raises `InvalidKeyData` as for a wrong password, and the message names the missing
+algorithms. `get_supported_pq_algorithms` lists only what the loaded liboqs has.
 
 Match the native liboqs release to the Python binding (for example, liboqs
 0.16.0 for liboqs-python 0.16.0.2). For Classic McEliece with liboqs 0.17,

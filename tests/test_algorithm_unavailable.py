@@ -7,6 +7,8 @@ The missing algorithm is simulated: the lists of the enabled algorithms are patc
 Keys that a test needs from before are made with the real liboqs, and the test is skipped if that has no such key.
 """
 
+import os
+import tempfile
 import unittest
 from contextlib import ExitStack
 from unittest import mock
@@ -24,13 +26,16 @@ from keyutils_py import (
     get_supported_pq_algorithms,
     is_public_key_oid,
     kem_alg_id,
+    load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_spki,
     prepare_one_asymmetric_key,
     prepare_spki,
+    save_key,
     sign_data,
     verify_signature,
 )
+from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.kem_keys import McEliecePrivateKey, Sntrup761PrivateKey
 from keyutils_py.keys.sig_keys import FalconPrivateKey
 from keyutils_py.utils import OQS_AVAILABLE, oqs
@@ -136,6 +141,28 @@ class TestAlgorithmUnavailable(unittest.TestCase):
                 self._assert_unavailable(missing, load_private_key_from_one_asym_key, private_der)
                 with _liboqs_without("classic-mceliece", "sntrup", "falcon"):
                     self.assertTrue(is_public_key_oid(spki["algorithm"]["algorithm"]))
+
+    def test_load_encrypted_file(self):
+        """GIVEN encrypted files with a McEliece, a Chempat and an ML-KEM key, and liboqs without McEliece.
+        WHEN they are loaded, the ML-KEM file with a wrong password.
+        THEN the one InvalidKeyData for every failure names what liboqs lacks, and says nothing about the content.
+        """
+        messages = set()
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "key.pem")
+            for alg, password in (
+                ("mceliece-348864", "11111"),
+                ("chempat-mceliece-348864-x25519", "11111"),
+                ("ml-kem-768", "wrong"),
+            ):
+                with self.subTest(alg):
+                    save_key(self._key(alg), path, password="11111")
+                    with _liboqs_without("classic-mceliece"), self.assertRaises(InvalidKeyData) as ctx:
+                        load_private_key_from_file(path, password=password)
+                    messages.add(str(ctx.exception))
+                    self.assertIn(f"liboqs {oqs.oqs_version()} has no mceliece-348864", str(ctx.exception))
+                    self.assertIsNone(ctx.exception.__context__)
+        self.assertLessEqual(len(messages), 1, messages)
 
     def test_generate_chempat(self):
         """GIVEN liboqs without McEliece and SNTRUP761.
