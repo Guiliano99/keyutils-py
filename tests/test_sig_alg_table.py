@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 from unittest import mock
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from pyasn1.codec.der import decoder, encoder
@@ -25,6 +26,8 @@ from keyutils_py import (
     SIG_ALG_OID_2_INFO,
     SigAlgInfo,
     get_sig_alg_info,
+    prepare_sig_alg_id,
+    sign_data,
     sign_with_alg_id,
     validate_sig_alg_id,
     verify_signature_with_alg_id,
@@ -630,6 +633,40 @@ class TestSignAndVerifyReadThePssParameters(unittest.TestCase):
         for function, call in self._calls(rfc5280.AlgorithmIdentifier(), b"signature").items():
             with self.subTest(function=function), self.assertRaises(BadAlg):
                 call()
+
+    def test_pkcs1_signature_with_absent_parameters_verifies(self):
+        """
+        GIVEN a PKCS #1 v1.5 signature with SHA-2, SHA-1 and SHA-3, and a received identifier without the NULL.
+        WHEN it is verified, validated and used to sign.
+        THEN SHA-2 verifies (RFC 4055 Section 5: MUST accept the parameters being absent). SHA-1 and SHA-3 are refused,
+            and every hash is refused by the functions for a sender.
+        """
+        for hash_alg in ("sha224", "sha256", "sha384", "sha512", "sha1", "sha3_256"):
+            signature = sign_data(b"data", self.key, hash_alg=hash_alg)
+            oid = prepare_sig_alg_id(self.key, hash_alg=hash_alg)["algorithm"]
+            received, _ = decoder.decode(encoder.encode(_alg_id(oid)), asn1Spec=rfc5280.AlgorithmIdentifier())
+            calls = self._calls(received, signature)
+            refused = ["validate", "sign"]
+            with self.subTest(hash_alg=hash_alg):
+                if hash_alg in ("sha1", "sha3_256"):
+                    refused.append("verify")
+                else:
+                    calls["verify"]()
+                    with self.assertRaises(InvalidSignature):
+                        self._calls(received, signature[:-1] + bytes([signature[-1] ^ 1]))["verify"]()
+                for function in refused:
+                    with self.assertRaises(BadSigAlgIDParams):
+                        calls[function]()
+
+    def test_pkcs1_parameters_other_than_null_do_not_verify(self):
+        """
+        GIVEN a valid signature and its identifier with an INTEGER where NULL belongs.
+        WHEN it is verified.
+        THEN BadSigAlgIDParams is raised.
+        """
+        alg_id = _alg_id(rfc9481.sha256WithRSAEncryption, univ.Any(encoder.encode(univ.Integer(5))))
+        with self.assertRaises(BadSigAlgIDParams):
+            self._calls(alg_id, sign_data(b"data", self.key, hash_alg="sha256"))["verify"]()
 
     def test_rsa_encryption_is_refused(self):
         """
