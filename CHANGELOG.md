@@ -16,6 +16,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- Classic McEliece is deprecated: `mceliece-348864`, `mceliece-460896`, `mceliece-6688128`, `mceliece-6960119` and
+  `mceliece-8192128`, and the ten `chempat-mceliece-*` algorithms with them. liboqs 0.17.0 is the last release that
+  supports it. The README says what to do with existing keys ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 - `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
   them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 

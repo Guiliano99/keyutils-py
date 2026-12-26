@@ -73,7 +73,8 @@ Submodules (when you need more):
 XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 need liboqs; install the ``pq``
 extra. Without it, those entry points raise :class:`MissingOQSDependencyError`.
 If the loaded liboqs does not have the Falcon, McEliece or SNTRUP761 algorithm,
-they raise :class:`AlgorithmUnavailableError`.
+they raise :class:`AlgorithmUnavailableError`. McEliece is deprecated: liboqs
+0.17.0 is the last release that supports it.
 HSS / LMS work without liboqs via ``pyhsslms``, and ML-DSA / ML-KEM / SLH-DSA /
 FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 """

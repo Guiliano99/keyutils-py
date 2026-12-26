@@ -16,7 +16,7 @@ optionally `liboqs`.
 | Family                  | Algorithms                                                                     | Backed by                       |
 |-------------------------|--------------------------------------------------------------------------------|---------------------------------|
 | PQ signature            | ML-DSA-44/65/87 (± pre-hash), SLH-DSA-* (12 modes), Falcon-512/1024 (± padded) | bundled FIPS 204/205 / liboqs   |
-| PQ KEM                  | ML-KEM-512/768/1024, McEliece-* (5 modes), FrodoKEM-* (4 modes), SNTRUP761     | bundled Python code / liboqs    |
+| PQ KEM                  | ML-KEM-512/768/1024, McEliece-* (5 modes, [deprecated](#classic-mceliece-is-deprecated)), FrodoKEM-* (4 modes), SNTRUP761 | bundled Python code / liboqs    |
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
@@ -44,6 +44,22 @@ Match the native liboqs release to the Python binding (for example, liboqs
 build liboqs with `-DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON` and point
 `OQS_INSTALL_PATH` to its install prefix; it is disabled by default upstream.
 The project's Docker base image enables it and the stateful signature options.
+
+### Classic McEliece is deprecated
+
+liboqs 0.17.0 is the last release that supports Classic McEliece, and 0.18.0 will remove it
+([release notes](https://github.com/open-quantum-safe/liboqs/releases/tag/0.17.0)). So the five
+`mceliece-*` algorithms and the ten `chempat-mceliece-*` combinations are deprecated here too.
+They work only if the loaded liboqs has them, not simply because the `pq` extra is installed.
+Without them, generating, loading and using such a key raises `AlgorithmUnavailableError`,
+and loading an encrypted private key raises `InvalidKeyData`.
+
+- For new keys, use ML-KEM, for example `ml-kem-768`, and issue new certificates for them.
+- PKCS #8 and SPKI files with McEliece keys stay valid. `is_public_key_oid` and
+  `list_algorithms("kem")` still know their OIDs. Loading and using them needs liboqs 0.17.0
+  or older, built with Classic McEliece.
+- A McEliece key or ciphertext cannot be converted to ML-KEM. Decrypt the data that you still
+  need, or encrypt it again for a new key, while you have such a liboqs.
 
 ## Quick tour
 
