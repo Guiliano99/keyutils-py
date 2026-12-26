@@ -189,8 +189,8 @@ The everyday surface lives at the top level:
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
-| Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
+| Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:

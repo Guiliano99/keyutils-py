@@ -291,8 +291,8 @@ are K, not P. Scope: signature functions take traditional, PQ and stateful keys;
 `compute_decaps` and the `kem_alg_id` functions KEMs; `compute_ecdh` key agreement. `prepare_sig_alg_id` takes a key of every
 signature family and raises `BadAlg` for any other key. For PQ, stateful and composite keys the OID
 comes from `key.get_oid()`; for an ML-DSA or SLH-DSA key a `hash_alg` with a row in
-`PQ_SIG_PRE_HASH_OID_2_NAME` selects the pre-hash OID. A new family changes two tests that pin the
-family listings: `test_pq_keys` and `test_smoke`.
+`PQ_SIG_PRE_HASH_OID_2_NAME` selects the pre-hash OID. A new family changes three tests that pin the
+family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 
 | Function (scope) | What a new key must do; proving assertion | Model test |
 |---|---|---|
