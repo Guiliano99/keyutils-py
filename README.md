@@ -20,6 +20,7 @@ optionally `liboqs`.
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
+| Traditional keys        | RSA, EC, Ed25519, Ed448, X25519, X448 with `generate_key`                      | `cryptography`                  |
 | RSA signature           | PKCS#1 v1.5 (SHA-1/2/3), RSASSA-PSS (SHA-1/2/3 + SHAKE128/256)                 | `cryptography` + `pycryptodome` |
 
 ## Install
@@ -56,6 +57,9 @@ key = generate_key("ml-dsa-44")
 sig = sign_data(b"hello", key)
 verify_signature(key.public_key(), sig, b"hello")
 ```
+
+`generate_key` also takes `rsa` (`length=3072`), `ecdsa` or `ecdh` (`curve="secp384r1"`), `ed25519`, `ed448`, `x25519`
+and `x448`. The result is a key of `cryptography`.
 
 RSA keys of `cryptography` sign PKCS#1 v1.5 with SHA-256 by default. `verify_signature` takes the same options:
 

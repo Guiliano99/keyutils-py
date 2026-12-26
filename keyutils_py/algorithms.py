@@ -37,8 +37,8 @@ def list_algorithms(kind: str) -> Tuple[AlgInfo, ...]:
     """Return the algorithms of a kind, sorted by OID.
 
     The names of the key algorithms (``"kem"`` and ``"public_key"``) are those that ``generate_key`` takes, where it
-    takes one: it generates no traditional key, so none named ``rsa``, ``rsa-pss``, ``rsa-kem``, ``ecdsa``,
-    ``ed25519``, ``ed448``, ``x25519``, ``x448``, ``dsa`` or ``dh``. A name can have more than one OID (``dh``).
+    takes one: it takes none of ``rsa-pss``, ``rsa-kem``, ``dsa`` and ``dh``. A name can have more than one OID
+    (``dh``).
     A key generated under a HashSLH-DSA name carries the OID of that name only in
     ``prepare_spki(key, hash_alg=...)``; without ``hash_alg`` its SPKI has the pure SLH-DSA OID. A key generated under
     a composite signature name with RSA is saved with the OID of that name, but ``prepare_spki`` does not follow it: a
