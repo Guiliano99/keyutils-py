@@ -235,7 +235,7 @@ def verify_rsassa_pss_shake(
     alg_id: rfc9480.AlgorithmIdentifier,
     salt_length: Optional[int] = None,
 ) -> None:
-    """Verify RSASSA-PSS-SHAKE128 / SHAKE256 via PyCryptodome (RFC 9481 §3.2.3)."""
+    """Verify RSASSA-PSS-SHAKE128 / SHAKE256 via PyCryptodome (RFC 9481 Section 3.1)."""
     if alg_id["parameters"].isValue:
         raise BadDataFormat("RSASSA-PSS-SHAKE: `parameters` must be absent.")
 

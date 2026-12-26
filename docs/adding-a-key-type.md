@@ -27,7 +27,7 @@ SPDX-License-Identifier: Apache-2.0
 | Sig OID to name | `oids.py`: `<ALG>_OID_2_NAME`, `TRAD_SIG_OID_2_NAME` | trad |
 | Signature row | `oids.py`: loop in `_build_sig_alg_rows` (a new table; a new entry needs nothing) | sig OID |
 | Public key OID `[H]` | `oids.py`: `PUBLIC_KEY_OID_2_NAME` (PQ, stateful and hybrid come from their tables) | trad |
-| Hash | `_hash_table.py`: `HASHES` (OID, object, strength, NULL); what a scheme accepts is a list of its own | hash |
+| Hash | `_hash_table.py`: `HASHES` (OID, object, strength, NULL); its docstring names the lists of what RSASSA-PSS, OAEP and KDF3 accept | hash |
 | PQ name to OID | `oids.py`: `PQ_SIG_NAME_2_OID`, `PQ_KEM_NAME_2_OID` | PQ |
 | Stateful OID | `oids.py`: `PQ_STATEFUL_HASH_SIG_NAME_2_OID` | stfl |
 | Unions, export | `types.py`: imports, `TradSignKey`, `__all__` | own class |

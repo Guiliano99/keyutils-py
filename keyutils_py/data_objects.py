@@ -68,14 +68,14 @@ class _FixedSHAKE:
 
 
 class FixedSHAKE128(_FixedSHAKE):
-    """SHAKE128 wrapper exposing a fixed 32-byte ``digest_size`` (RFC 9481 §3.2.3)."""
+    """SHAKE128 wrapper exposing a fixed 32-byte ``digest_size`` (RFC 9481 Section 2.2)."""
 
     digest_length = hash_name_to_instance("shake128").digest_size
     _shake_module = SHAKE128
 
 
 class FixedSHAKE256(_FixedSHAKE):
-    """SHAKE256 wrapper exposing a fixed 64-byte ``digest_size`` (RFC 9481 §3.2.3)."""
+    """SHAKE256 wrapper exposing a fixed 64-byte ``digest_size`` (RFC 9481 Section 2.2)."""
 
     digest_length = hash_name_to_instance("shake256").digest_size
     _shake_module = SHAKE256
