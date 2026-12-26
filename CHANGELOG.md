@@ -206,6 +206,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- RSASSA-PSS with a salt length of 0 is signed and verified without salt. `sign_with_alg_id`, `sign_data`,
+  `verify_signature_with_alg_id` and `verify_rsassa_pss_from_alg_id` took the length of the digest instead: they refused
+  a valid signature and accepted one with the wrong salt length.
 - `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
   `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
