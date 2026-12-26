@@ -259,6 +259,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
   key were loaded as well. They now raise
   `InvalidKeyData`, and so does a malformed RSA half of a composite signature public key, which raised `BadAsn1Data`.
+- `id_rsa_kem_spki` is `1.2.840.113549.1.9.16.3.14` (RFC 9690). It was `1.2.840.113549.1.9.16.3`, the arc above
+  the S/MIME algorithms, so `prepare_spki` with the key name `rsa-kem` and the RSA-KEM key classes wrote an OID that
+  names no algorithm. What was written with the old OID has to be written again.
 - A post-quantum or hybrid `OneAsymmetricKey` with a `publicKey` in version 0 is refused with `InvalidKeyData`, and so is
   a hybrid one with a version other than 0 or 1. RFC 5958 Section 2 defines only these two versions and requires
   version 1 (`v2`) for a `publicKey`. Such keys were loaded before. A decoded structure without a version and a version
