@@ -979,6 +979,9 @@ def _same_public_key(first: PublicKey, second: PublicKey) -> bool:
             return False
         if first.use_rfc9180 != second.use_rfc9180:
             return False
+    if isinstance(first, CompositeSigPublicKey) and isinstance(second, CompositeSigPublicKey):
+        # The OID can name another RSA padding for the same key.
+        return first == second
     return _public_key_der(first) == _public_key_der(second)
 
 

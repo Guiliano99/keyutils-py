@@ -730,9 +730,10 @@ class HybridKeyFactory(AbstractKeyFactory):
             pq_key=pq_key,
             trad_key=trad_key,  # type: ignore[arg-type]
         )
-        if isinstance(key, CompositeSigPrivateKey) and algorithm in COMPOSITE_SIG_NAME_TO_OID:
-            # A name without "-pss" and without OID, as ML-DSA-87 with RSA has, stays the RSASSA-PSS algorithm.
-            key = CompositeSigPrivateKey(key.pq_key, key.trad_key, use_pss=algorithm.endswith("-pss"))
+        if isinstance(key, CompositeSigPrivateKey):
+            # ML-DSA-87 with RSA has no OID for PKCS #1 v1.5: its name without "-pss" is the RSASSA-PSS algorithm.
+            use_pss = "-pss" in algorithm or key.name not in COMPOSITE_SIG_NAME_TO_OID
+            key = CompositeSigPrivateKey(key.pq_key, key.trad_key, use_pss=use_pss)
         # Raises InvalidKeyCombination for a combination without OID.
         key.public_key().get_oid()  # type: ignore[attr-defined]
         return key
