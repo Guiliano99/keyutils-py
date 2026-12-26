@@ -9,7 +9,7 @@
 
 """Composite KEM implementation.
 
-Composite ML-KEM follows draft-ietf-lamps-pq-composite-kem and composite FrodoKEM
+Composite ML-KEM follows draft-ietf-lamps-pq-composite-kem-24 and composite FrodoKEM
 draft-song-lamps-pq-composite-frodokem-02, which uses the same combiner.
 """
 

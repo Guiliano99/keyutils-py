@@ -119,7 +119,7 @@ SLH_DSA: Dict[str, Tuple[str, str, str]] = {
     "slh-dsa-shake-256f": ("id_slh_dsa_shake_256f", "shake256", "id_hash_slh_dsa_shake_256f_with_shake256"),
 }
 
-# ---- Composite signatures: arc -> (name, hash of M'); the hash is the last component of the draft's label --------
+# ---- Composite signatures: arc -> (name, hash of M'); the hash is the last component of the RFC's label ----------
 COMPOSITE_BASE = "1.3.6.1.5.5.7.6."
 COMPOSITE: Dict[int, Tuple[str, str]] = {
     37: ("composite-sig-ml-dsa-44-rsa2048-pss", "sha256"),

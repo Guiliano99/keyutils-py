@@ -344,7 +344,7 @@ dh_key_agreement = univ.ObjectIdentifier("1.2.840.113549.1.3.1")
 XWING_OID_STR = "1.3.6.1.4.1.62253.25722"
 
 # ---------------------------------------------------------------------------
-# Composite Signature OIDs (draft-ietf-lamps-pq-composite-sigs)
+# Composite Signature OIDs (RFC 10073 Section 6, arc: 1.3.6.1.5.5.7.6.37-54)
 # ---------------------------------------------------------------------------
 
 id_compSig_base = univ.ObjectIdentifier("1.3.6.1.5.5.7.6")
@@ -382,7 +382,7 @@ COMPOSITE_SIG_INNER_HASH_OID_2_NAME = {id_compSig_base + (row[1],): row[3] for r
 COMPOSITE_SIG_PREHASH_OID_2_HASH = {id_compSig_base + (row[1],): row[4] for row in _COMPOSITE_SIG_TABLE}
 
 # ---------------------------------------------------------------------------
-# Composite KEM OIDs (draft-ietf-lamps-pq-composite-kem-14, arc: 1.3.6.1.5.5.7.6.55-66)
+# Composite KEM OIDs (draft-ietf-lamps-pq-composite-kem-24 Section 6, arc: 1.3.6.1.5.5.7.6.55-66)
 # ---------------------------------------------------------------------------
 
 _COMPOSITE_KEM_MLKEM_NAMES = [

@@ -500,7 +500,7 @@ class HybridKeyFactory(AbstractKeyFactory):
             return private_key.private_bytes_raw()
 
         if isinstance(private_key, (CompositeKEMPrivateKey, CompositeSigPrivateKey)):
-            # RFC 10073 and draft-ietf-lamps-pq-composite-kem define only the seed of the post-quantum half, and the
+            # RFC 10073 and draft-ietf-lamps-pq-composite-kem-24 define only the seed of the post-quantum half, and the
             # loader splits it off by its fixed size.
             if key_type != KeySaveType.SEED:
                 raise ValueError(f"{type(private_key).__name__} supports only 'seed', not {key_type.value!r}.")
@@ -554,7 +554,7 @@ class HybridKeyFactory(AbstractKeyFactory):
     def _load_uncompressed_ec_point(curve: ec.EllipticCurve, data: bytes, name: str) -> ec.EllipticCurvePublicKey:
         """Load the EC key of a composite key, which MUST be an uncompressed point.
 
-        RFC 10073 Section 4 (ECDSA) and draft-ietf-lamps-pq-composite-kem-14 Section 4 (ECDH) ask for the
+        RFC 10073 Section 4 (ECDSA) and draft-ietf-lamps-pq-composite-kem-24 Section 4 (ECDH) ask for the
         uncompressed X9.62 point with the leading octet 0x04; ``from_encoded_point`` also takes a compressed one.
 
         :raises InvalidKeyData: If ``data`` does not start with 0x04.
@@ -631,7 +631,7 @@ class HybridKeyFactory(AbstractKeyFactory):
         """Load any hybrid public key from a SubjectPublicKeyInfo structure.
 
         :raises InvalidKeyData: If the SPKI has parameters: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
-            Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3); or if the key data does not have the form of
+            Section 5.3, draft-ietf-lamps-pq-composite-kem-24 Section 5.3); or if the key data does not have the form of
             its algorithm.
         :raises BadAlg: If the OID is no hybrid algorithm.
         """

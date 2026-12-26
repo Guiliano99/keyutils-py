@@ -7,7 +7,7 @@
 # This code may be modified, or just copy pasted from the original.
 #
 
-"""Composite Signature Implementation (draft-ietf-lamps-pq-composite-sigs)."""
+"""Composite ML-DSA signatures (RFC 10073)."""
 
 from typing import Callable, List, Optional, Union
 
@@ -108,7 +108,7 @@ class _CompositeSigKey[KeyT: Union[MLDSAPublicKey, MLDSAPrivateKey]]:
 
     @staticmethod
     def prepare_sig_input(domain_oid: univ.ObjectIdentifier, data: bytes, ctx: bytes) -> tuple:
-        """Build the prehashed input message ``M'`` and label per the composite-sig draft.
+        """Build the prehashed input message ``M'`` and label (RFC 10073 Section 2.2).
 
         :param domain_oid: OID of the composite signature combination.
         :param data: Application message.
