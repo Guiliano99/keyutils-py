@@ -472,7 +472,8 @@ class PQKeyFactory(AbstractKeyFactory):
         :param one_asym_key: An `rfc5958.OneAsymmetricKey` object containing the private key information.
         :param must_be_version_2: If True, the key must be a version 2 key (public key present).
         :return: A post-quantum private key instance.
-        :raises InvalidKeyData: If the key data is invalid or does not match the expected format.
+        :raises InvalidKeyData: If the version is not allowed, or the key data is invalid or does not match the
+        expected format.
         :raises KeyError: If the algorithm identifier from the provided key is not recognized.
         :raises ValueError: If the key is not a version 2 key and `must_be_version_2` is True.
         :raises NotImplementedError: If the algorithm is not implemented.
@@ -484,9 +485,7 @@ class PQKeyFactory(AbstractKeyFactory):
 
         one_asym_key: rfc5958.OneAsymmetricKey
 
-        version = int(one_asym_key["version"])
-        if version not in [0, 1]:
-            raise InvalidKeyData(f"Invalid `OneAsymmetricKey` version: {version}. Supported versions are 0 and 1.")
+        PQKeyFactory._validate_one_asym_key_version(one_asym_key)
 
         if must_be_version_2 and one_asym_key["version"] != 1:
             raise ValueError("The provided key must be a version 2 key.")
