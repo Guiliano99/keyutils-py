@@ -17,7 +17,7 @@
 * SPKI: :func:`prepare_spki`, :func:`prepare_subject_public_key_info`,
   :func:`subject_public_key_info_from_pubkey`.
 * Algorithm-identifier builders + validator: :func:`validate_sig_alg_id`,
-  :func:`prepare_alg_id`, :func:`prepare_hash_alg_id`,
+  :func:`prepare_alg_id`, :func:`prepare_sig_alg_id`, :func:`prepare_hash_alg_id`,
   :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`,
   :func:`decode_alg_id_parameters`.
 * Negative-test entry point: :func:`manipulate_sig_based_on_key`
@@ -42,10 +42,11 @@ from pyasn1.type import base, univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5958, rfc8017, rfc9480, rfc9481
 
 from keyutils_py.asn1utils import prepare_bit_string
-from keyutils_py.enums import KeySaveType
+from keyutils_py.enums import KeySaveType, SigAlgParametersSpec
 from keyutils_py.exceptions import (
     BadAlg,
     BadAsn1Data,
+    InvalidKeyCombination,
     InvalidKeyData,
     MissingOQSDependencyError,
 )
@@ -87,10 +88,12 @@ from keyutils_py.oids import (
     KEY_CLASS_MAPPING,
     PQ_NAME_2_OID,
     PQ_OID_2_NAME,
+    PQ_SIG_PRE_HASH_NAME_2_OID,
     PQ_SIG_PRE_HASH_OID_2_NAME,
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
+    SIG_ALG_OID_2_INFO,
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     TRAD_SIG_NAME_2_OID,
     get_curve_name_by_oid,
@@ -262,35 +265,55 @@ def prepare_rsa_pss_alg_id(
 
 def prepare_sig_alg_id(
     key: Union[PrivateKey, PublicKey],
-    hash_alg: str = "sha256",
+    hash_alg: Optional[str] = None,
     use_rsa_pss: bool = False,
 ) -> rfc5280.AlgorithmIdentifier:
-    """Build the signature ``AlgorithmIdentifier`` for a traditional signing/verifying key.
+    """Build the signature ``AlgorithmIdentifier`` for a signing or verifying key of any signature family.
 
-    Maps a key plus a digest to the matching signature OID (e.g. a DSA key with
-    ``sha256`` to ``id-dsa-with-sha256``; an EC key with ``sha384`` to
-    ``ecdsa-with-SHA384``). EdDSA keys ignore ``hash_alg`` (Ed25519 / Ed448 carry
-    no separate digest); RSA keys yield a PKCS#1 v1.5 identifier (NULL parameters)
-    unless ``use_rsa_pss`` selects RSASSA-PSS.
+    What ``hash_alg`` does depends on the family of the key:
+
+    * RSA, ECDSA and DSA: it selects the OID, e.g. ``ecdsa-with-SHA384`` for an EC key with ``sha384``. ``None``
+      means ``sha256``.
+    * ML-DSA and SLH-DSA: the hash that has a pre-hash OID for the key selects that OID (HashML-DSA with ``sha512``,
+      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other name give the pure OID**, without
+      an error.
+    * EdDSA, Falcon, HSS, XMSS, XMSSMT and composite: it is ignored, the key has no OID per hash.
+
+    Warning: do not pass the digest algorithm of a CMS SignerInfo on as ``hash_alg`` for an ML-DSA or SLH-DSA key,
+    unless the pre-hash mode is wanted: ``sha512`` with an ML-DSA key gives HashML-DSA. CMS uses only the pure mode
+    (RFC 9882, RFC 9814), which is ``hash_alg=None``.
 
     :param key: The signature key, private or public.
-    :param hash_alg: The digest name (e.g. ``sha256``); ignored for EdDSA keys.
-    :param use_rsa_pss: For an RSA key, build a RSASSA-PSS identifier instead of
-        PKCS#1 v1.5.
-    :raises BadAlg: If the key type / hash combination has no known signature OID.
+    :param hash_alg: The digest name (e.g. ``sha256``), or ``None`` for the default of the key.
+    :param use_rsa_pss: Select RSASSA-PSS instead of PKCS#1 v1.5: ``id-RSASSA-PSS`` for an RSA key, the ``-pss`` OID
+        for a composite key with an RSA half. Ignored for every other key.
+    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, or if
+        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID).
+    :raises ValueError: If RSASSA-PSS is not defined for the hash, see :func:`prepare_rsa_pss_alg_id`.
     """
-    name = get_key_name(key)
-    if name in ("ed25519", "ed448"):
-        return prepare_alg_id(TRAD_SIG_NAME_2_OID[name])
+    if isinstance(key, (CompositeSigPrivateKey, CompositeSigPublicKey)):
+        try:
+            return prepare_alg_id(key.get_oid(use_pss=use_rsa_pss))
+        except InvalidKeyCombination as err:
+            raise BadAlg(f"No signature AlgorithmIdentifier with use_rsa_pss={use_rsa_pss}: {err}") from err
+    if isinstance(key, (PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)):
+        return prepare_alg_id(key.get_oid())
+    if isinstance(key, (PQSignaturePrivateKey, PQSignaturePublicKey)):
+        return prepare_alg_id(PQ_SIG_PRE_HASH_NAME_2_OID.get(f"{key.name}-{hash_alg}", key.get_oid()))
+
+    try:
+        name = get_key_name(key)
+    except ValueError as err:
+        raise BadAlg(f"Not a signature key: {type(key).__name__}.") from err
+    trad_hash_alg = "sha256" if hash_alg is None else hash_alg
     if name == "rsa" and use_rsa_pss:
-        return prepare_rsa_pss_alg_id(hash_alg)
-    oid = TRAD_SIG_NAME_2_OID.get(f"{name}-{hash_alg}")
+        return prepare_rsa_pss_alg_id(trad_hash_alg)
+    # The name of an EdDSA key is the name of its OID; the other names carry the hash.
+    oid = TRAD_SIG_NAME_2_OID.get(name, TRAD_SIG_NAME_2_OID.get(f"{name}-{trad_hash_alg}"))
     if oid is None:
         raise BadAlg(f"No signature AlgorithmIdentifier for a {name!r} key with hash {hash_alg!r}.")
-    if name == "rsa":
-        # RSA PKCS#1 v1.5 carries NULL parameters (RFC 4055 / RFC 8017).
+    if SIG_ALG_OID_2_INFO[oid].params is SigAlgParametersSpec.MUST_BE_NULL:
         return prepare_alg_id(oid, value=univ.Null(""))
-    # ECDSA / DSA — parameters absent (RFC 5758).
     return prepare_alg_id(oid)
 
 

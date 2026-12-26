@@ -18,6 +18,7 @@ Public top-level surface (most callers stop here)::
         sign_with_alg_id,  # compute
         verify_signature_with_alg_id,  # compute
         validate_sig_alg_id,  # keyutils
+        prepare_sig_alg_id,  # keyutils
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
         load_private_key_from_one_asym_key,  # keyutils
@@ -87,6 +88,7 @@ from keyutils_py.keyutils import (
     manipulate_sig_based_on_key,
     prepare_hash_alg_id,
     prepare_one_asymmetric_key,
+    prepare_sig_alg_id,
     prepare_spki,
     private_key_to_private_numbers,
     save_key,
@@ -126,6 +128,7 @@ __all__ = [
     "verify_signature_with_alg_id",
     "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
+    "prepare_sig_alg_id",
     "get_sig_alg_info",
     "SigAlgInfo",
     "SIG_ALG_OID_2_INFO",
