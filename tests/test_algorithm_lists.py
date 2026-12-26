@@ -14,6 +14,7 @@ from pyasn1_alt_modules import rfc3279, rfc4055, rfc5280, rfc5480, rfc8017, rfc9
 from keyutils_py import (
     ML_DSA_PRE_HASH_OID_2_NAME,
     AlgInfo,
+    AlgorithmUnavailableError,
     BadAlg,
     encrypt_data_with_public_key_alg_id,
     generate_key,
@@ -226,7 +227,8 @@ class TestIsPublicKeyOid(unittest.TestCase):
     def test_listed_oids_and_the_loader(self):
         """GIVEN an SPKI with each listed OID and an empty key.
         WHEN it is loaded.
-        THEN the loader reads every one but those of the RSA, EC, EdDSA, X25519 and X448 keys.
+        THEN the loader reads every one but those of the RSA, EC, EdDSA, X25519 and X448 keys. An algorithm that the
+            loaded liboqs does not have is known too, the error says so.
         """
         not_loaded = oids_for_names(
             "public_key", ["rsa", "rsa-pss", "rsa-kem", "ecdsa", "ed25519", "ed448", "x25519", "x448"]
@@ -242,7 +244,8 @@ class TestIsPublicKeyOid(unittest.TestCase):
                 except Exception as exc:  # pylint: disable=broad-exception-caught
                     error = exc  # which error a family raises for an empty key is not the subject here
                 self.assertEqual(isinstance(error, NotImplementedError), row.oid in not_loaded, repr(error))
-                self.assertNotIsInstance(error, BadAlg)
+                if not isinstance(error, AlgorithmUnavailableError):
+                    self.assertNotIsInstance(error, BadAlg)
 
 
 class TestKeysAreListed(unittest.TestCase):

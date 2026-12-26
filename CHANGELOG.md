@@ -5,6 +5,20 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+## Added
+
+- `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
+  SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
+  no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the
+  errors of liboqs-python came through. Loading an encrypted private key still raises `InvalidKeyData` for every failure;
+  its message now names the algorithms that liboqs lacks. `MissingOQSDependencyError` still means that liboqs is not
+  installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
+
+## Changed
+
+- `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
+  them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
+
 ## Fixed
 
 - `verify_signature_with_alg_id` accepts absent parameters for RSA PKCS #1 v1.5 with SHA-2, as RFC 4055 Section 5 and

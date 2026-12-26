@@ -260,7 +260,8 @@ class AlgorithmFamily(ABC):
     def supported_algorithms(cls) -> List[str]:
         """Return the algorithm names of this key family, as a new list.
 
-        The names do not depend on liboqs: a listed name can still raise ``MissingOQSDependencyError``.
+        The names do not depend on liboqs: a listed name can still raise ``MissingOQSDependencyError`` or
+        ``AlgorithmUnavailableError``.
         """
 
 
