@@ -114,7 +114,8 @@ class AbstractKeyFactory(metaclass=_SingletonABCMeta):
     def _validate_one_asym_key_version(one_asym_key: rfc5958.OneAsymmetricKey) -> None:
         """Check the version rules of RFC 5958 Section 2; a version 1 key without ``publicKey`` is accepted.
 
-        :raises InvalidKeyData: If the version is absent or not 0 or 1, or if a version 0 key has a ``publicKey``.
+        :raises InvalidKeyData: If the version is absent or not 0 or 1, if a version 0 key has a ``publicKey``, or if
+            the ``publicKey`` has unused bits: ``asOctets`` would fill them up with zero bits at the front.
         """
         version = one_asym_key["version"]
         if not version.isValue:
@@ -123,6 +124,8 @@ class AbstractKeyFactory(metaclass=_SingletonABCMeta):
             raise InvalidKeyData("Unsupported PKCS#8 version: only 0 and 1 are defined.")
         if one_asym_key["publicKey"].isValue and version == 0:
             raise InvalidKeyData("Public key is not allowed in PKCS#8 version 0.")
+        if one_asym_key["publicKey"].isValue and len(one_asym_key["publicKey"]) % 8:
+            raise InvalidKeyData("The public key in the PKCS#8 structure has unused bits.")
 
     @classmethod
     def load_private_key_from_one_asym_key(cls, one_asym_key: rfc5958.OneAsymmetricKey) -> PrivateKey:
@@ -146,7 +149,7 @@ class AbstractKeyFactory(metaclass=_SingletonABCMeta):
         centralising it here removes the duplication.
         """
         if public_key_bytes is not None:
-            one_asym_key["publicKey"] = univ.BitString(hexValue=public_key_bytes.hex()).subtype(
+            one_asym_key["publicKey"] = univ.BitString.fromOctetString(public_key_bytes).subtype(
                 implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 1)
             )
 

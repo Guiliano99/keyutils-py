@@ -19,13 +19,12 @@ import tempfile
 import unittest
 
 from keyutils_py.utils import OQS_AVAILABLE, decode_pem_string, encode_to_der, try_decode_pyasn1
-from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
 from keyutils_py.keys.stateful_sig_keys import (
     HSSPrivateKey,
     XMSSMTPrivateKey,
     XMSSPrivateKey,
 )
-from keyutils_py import load_private_key_from_file, save_key
+from keyutils_py import MAX_PBKDF2_ITERATIONS, load_private_key_from_file, save_key
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5208, rfc8018
 

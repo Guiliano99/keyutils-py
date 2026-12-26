@@ -7,12 +7,31 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `generate_key` creates RSA, EC, Ed25519, Ed448, X25519 and X448 keys: `rsa` (`length`, `public_exponent`), `ecdsa`,
+  `ecdh`, `ec` and `ecc` (`curve`), `ed25519`, `ed448`, `x25519` and `x448`. Before, it raised `NotImplementedError` for
+  these names, as it still does for `dsa` and `dh`. An option that the algorithm does not have raises `TypeError`.
+- `load_public_key_from_spki`, `load_public_key_from_file`, `load_private_key_from_one_asym_key` and
+  `load_private_key_from_file` load RSA, EC, Ed25519, Ed448, X25519 and X448 keys. Before, they raised
+  `NotImplementedError`. An RSA key may have the identifier `rsaEncryption` or `id-RSASSA-PSS`, whose parameters are not
+  kept. A malformed key raises `InvalidKeyData`, an unsupported curve `BadAlg`, and a `publicKey` field that does not match
+  the private key `MismatchingKey`. `save_key` still does not write these keys, and PKCS #1 and SEC 1 files
+  (`RSA PRIVATE KEY`, `EC PRIVATE KEY`) are not read.
+- The same functions load RSA-KEM keys, which have the identifier `id-rsa-kem-spki` (RFC 9690), as `RSAEncapKey` and
+  `RSADecapKey`. The parameters may be absent or `GenericHybridParameters`; they are not kept.
+- `check_consistency_sig_alg_id_and_spki` checks a signature `AlgorithmIdentifier` against a `SubjectPublicKeyInfo`. An
+  `id-RSASSA-PSS` key is only for RSASSA-PSS, and its parameters limit the hash and the salt of the signature (RFC 4055
+  Sections 1.2 and 3.3). A composite signature must have the OID of its key. `check_consistency_sig_alg_id_and_key` cannot
+  see any of this, because a loaded key has neither the OID nor the parameters.
 - `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
   SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
   no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the
   errors of liboqs-python came through. Loading an encrypted private key still raises `InvalidKeyData` for every failure;
   its message now names the algorithms that liboqs lacks. `MissingOQSDependencyError` still means that liboqs is not
   installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
+- `keyutils_py` exports `BadSigAlgIDParams`, the error for wrong parameters of a signature `AlgorithmIdentifier`, and
+  `MAX_PBKDF2_ITERATIONS`, the highest iteration count with which an encrypted private key is decrypted.
+  `keyutils_py.compute.__all__` lists `check_consistency_sig_alg_id_and_key`, `verify_composite_signature_with_keys`,
+  `kem_alg_id`, `encaps_with_alg_id` and `decaps_with_alg_id`, which were missing.
 
 ## Changed
 
@@ -21,6 +40,9 @@ SPDX-License-Identifier: Apache-2.0 -->
   `prepare_sig_alg_id`. Before, `md5-sha256` signed with SHA-256, the empty string stood for SHA-256, and ML-DSA,
   SLH-DSA, Falcon and EdDSA keys ignored an unknown name. `hash_name_to_instance` no longer takes `rsa-sha256`; pass
   `sha256`.
+- `compute_ecdh` with a certificate raises `InvalidKeyData` for a malformed EC, X25519 or X448 key, and `BadAlg` for an
+  unsupported curve. Before, it raised the `ValueError` and the `UnsupportedAlgorithm` of `cryptography`, which are now the
+  cause of the error.
 - `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
   them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 
@@ -29,6 +51,15 @@ SPDX-License-Identifier: Apache-2.0 -->
 - A hash name in capitals, such as `SHA512`, selects the same signature as in small letters. With an ML-DSA or SLH-DSA
   key it gave a pure signature instead of the pre-hash one, without an error; the other keys refused it. In
   `prepare_rsa_pss_alg_id`, `SHAKE128` gives `id-RSASSA-PSS-SHAKE128`.
+- `RSAEncapKey.from_spki` no longer writes `rsaEncryption` into the structure of the caller. It and
+  `RSADecapKey.from_pkcs8` accept `GenericHybridParameters` with `id-rsa-kem-spki`, and refuse NULL and other parameters
+  with `InvalidKeyData` (RFC 9690 Section 2.3).
+- `load_private_key_from_one_asym_key` and `load_private_key_from_file` refuse a private key whose public key is a
+  BIT STRING with unused bits with `InvalidKeyData`. Leading zero bits could be missing in the public key, and the key
+  was still loaded as a matching one. For a DSA or DH key with an empty public key they raise `InvalidKeyData` too, not
+  the `PyAsn1Error` of pyasn1.
+- `load_public_key_from_spki` loads a DSA or DH key from the `publicKey` field of a decoded `CertTemplate` (RFC 4211). It
+  refused the key as malformed because of the tag of the field.
 - `verify_signature_with_alg_id` accepts absent parameters for RSA PKCS #1 v1.5 with SHA-2, as RFC 4055 Section 5 and
   RFC 5754 Section 3.2 require. It raised `BadSigAlgIDParams` for a received `sha256WithRSAEncryption` without NULL. With
   SHA-1 and SHA-3 it still needs NULL, and so do `sign_with_alg_id` and `validate_sig_alg_id` for every hash.

@@ -8,10 +8,9 @@ import os
 import tempfile
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.hazmat.primitives.serialization import BestAvailableEncryption, Encoding, PrivateFormat
+from cryptography.hazmat.primitives.serialization import BestAvailableEncryption, Encoding, NoEncryption, PrivateFormat
 
-from keyutils_py import generate_key, load_private_key_from_file, save_key
+from keyutils_py import generate_key, load_private_key_from_file, load_private_key_from_one_asym_key, save_key
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.types import DHPrivateKey, DSAPrivateKey
@@ -19,6 +18,9 @@ from keyutils_py.types import DHPrivateKey, DSAPrivateKey
 PASSWORD = "secret"
 # The AlgorithmIdentifier of AES-256-CBC: the OID, then the OCTET STRING header of the 16-octet IV.
 AES_256_CBC_IV_HEADER = bytes.fromhex("060960864801650304012a0410")
+# 1.3.101.112, and 1.3.101.1, which is no key algorithm. They stand in the octets 7 to 11 of the PKCS#8 structure.
+ED25519_OID = bytes.fromhex("06032b6570")
+UNKNOWN_OID = bytes.fromhex("06032b6501")
 
 
 def _to_pem(der: bytes) -> bytes:
@@ -40,6 +42,14 @@ def _bad_padding(der: bytes) -> bytes:
 def _bad_structure(der: bytes) -> bytes:
     """Damage the start of the encoded key; the padding stays valid."""
     return _flip(der, der.index(AES_256_CBC_IV_HEADER) + len(AES_256_CBC_IV_HEADER))
+
+
+def _unknown_algorithm(der: bytes) -> bytes:
+    """Change the OID of an encrypted Ed25519 key: in CBC mode, a change of the IV changes the first plaintext block."""
+    data = bytearray(der)
+    index = der.index(AES_256_CBC_IV_HEADER) + len(AES_256_CBC_IV_HEADER) + 11
+    data[index] ^= ED25519_OID[-1] ^ UNKNOWN_OID[-1]
+    return bytes(data)
 
 
 def _bad_public_key(der: bytes) -> bytes:
@@ -119,16 +129,27 @@ class TestEncryptedKeyErrors(unittest.TestCase):
 
     def test_unsupported_key_type_looks_like_bad_padding(self):
         """
-        GIVEN an encrypted RSA key, which this package does not load, intact and with bad padding.
-        WHEN loading both,
-        THEN the errors are the same.
+        GIVEN an encrypted Ed25519 key, intact, with an unknown algorithm, a bad structure or bad padding.
+        WHEN loading them, the intact one also with a wrong password,
+        THEN the intact key is loaded with its password, and all other errors are the same.
         """
-        pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
-            Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(PASSWORD.encode("ascii"))
-        )
+        key = generate_key("ed25519")
+        plain = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
+        self.assertEqual(plain[7:12], ED25519_OID)
+        with self.assertRaises(NotImplementedError):
+            load_private_key_from_one_asym_key(plain.replace(ED25519_OID, UNKNOWN_OID))
+
+        pem = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, BestAvailableEncryption(PASSWORD.encode("ascii")))
         der = base64.b64decode(b"".join(pem.splitlines()[1:-1]))
-        intact = self._failure(self._load_file, pem, PASSWORD)
-        self.assertEqual(intact, self._failure(self._load_file, _to_pem(_bad_padding(der)), PASSWORD))
+        self.assertEqual(self._load_file(pem, PASSWORD).public_key(), key.public_key())
+        expected = self._failure(self._load_file, _to_pem(_bad_padding(der)), PASSWORD)
+        for case, data, password in (
+            ("unknown algorithm", _unknown_algorithm(der), PASSWORD),
+            ("wrong password", der, "wrong"),
+            ("bad structure", _bad_structure(der), PASSWORD),
+        ):
+            with self.subTest(case=case):
+                self.assertEqual(self._failure(self._load_file, _to_pem(data), password), expected)
 
 
 if __name__ == "__main__":

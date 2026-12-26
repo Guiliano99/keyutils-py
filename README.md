@@ -20,6 +20,7 @@ optionally `liboqs`.
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
+| Traditional keys        | RSA, EC, Ed25519, Ed448, X25519, X448: generate and load, but not save         | `cryptography`                  |
 | RSA signature           | PKCS#1 v1.5 (SHA-1/2/3), RSASSA-PSS (SHA-1/2/3 + SHAKE128/256)                 | `cryptography` + `pycryptodome` |
 
 ## Install
@@ -56,6 +57,9 @@ key = generate_key("ml-dsa-44")
 sig = sign_data(b"hello", key)
 verify_signature(key.public_key(), sig, b"hello")
 ```
+
+`generate_key` also takes `rsa` (`length=3072`), `ecdsa` or `ecdh` (`curve="secp384r1"`), `ed25519`, `ed448`, `x25519`
+and `x448`. The result is a key of `cryptography`.
 
 RSA keys of `cryptography` sign PKCS#1 v1.5 with SHA-256 by default. `verify_signature` takes the same options:
 
@@ -190,7 +194,7 @@ The everyday surface lives at the top level:
 
 | Concern | Functions |
 |---|---|
-| Lifecycle | `generate_key`, `generate_key_based_on_alg_id`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
+| Lifecycle | `generate_key`, `generate_key_based_on_alg_id`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki`, `MAX_PBKDF2_ITERATIONS` |
 | In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id`, `prepare_sig_alg_id`, `prepare_rsa_pss_alg_id` |
 | Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
@@ -202,7 +206,7 @@ The everyday surface lives at the top level:
 | Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo`, `ML_DSA_PRE_HASH_OID_2_NAME` |
 | Hashes | `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid` |
 | DER | `encode_to_der`, `try_decode_pyasn1` |
-| Errors | `BadAlg`, `AlgorithmUnavailableError`, `MissingOQSDependencyError` |
+| Errors | `BadAlg`, `BadSigAlgIDParams`, `AlgorithmUnavailableError`, `MissingOQSDependencyError` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:

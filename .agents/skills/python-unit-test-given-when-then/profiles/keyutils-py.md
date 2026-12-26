@@ -35,11 +35,10 @@ A test calls what `keyutils_py/__init__.py` lists in `__all__`: `generate_key`, 
   only the test bodies of `examples.md`, never the imports of the file they come from. Example 3 also uses
   `get_all_xmss_xmssmt_keys` from `tests/test_helpers.py`, which imports a private function of
   `keyutils.py`; do not copy that helper.
-- `generate_key("rsa")` and `generate_key("ed25519")` raise `NotImplementedError`. Make a traditional key with
-  `cryptography`, for example `ec.generate_private_key(ec.SECP256R1())` as `tests/test_ecdsa_eddsa_sign.py` does (that
-  file imports `TradKeyFactory`; do not copy its imports), and pass it to the function under test; not every function
-  takes every type. For DSA use `DSAPrivateKey.generate` from `keyutils_py.types`: the package refuses a `cryptography`
-  DSA key.
+- Make an RSA, EC, EdDSA, X25519 or X448 key with `generate_key`, for example `generate_key("ecdsa", curve="secp384r1")`,
+  as `tests/test_generate_trad_keys.py` does; not every function takes every type. `generate_key("dsa")` and
+  `generate_key("dh")` raise `NotImplementedError`. For DSA use `DSAPrivateKey.generate` from `keyutils_py.types`: the
+  package refuses a `cryptography` DSA key.
 - `examples.md` has three tests to copy: positive (`tests/test_ml_kem_encaps.py`), negative with `assertRaises`
   (`tests/test_ml_dsa_sign_verify.py`) and `subTest`
   (`tests/tests_pqc_stateful_sigs/test_xmss_xmssmt_key_loading_file.py`).
