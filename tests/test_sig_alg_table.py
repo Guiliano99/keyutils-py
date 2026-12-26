@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the signature algorithm table (``SIG_ALG_OID_2_INFO``) and ``get_sig_alg_info``.
+"""Tests for the signature algorithm table (``SIG_ALG_OID_2_INFO``), ``get_sig_alg_info`` and its callers.
 
 The golden rows in ``tests/golden/sig_alg_table.tsv`` are not derived from the table under test: they are written
 by ``tests/golden/generate_sig_alg_table.py`` from the facts of the RFCs and cross-checked against the OIDs of
@@ -15,11 +15,21 @@ from pathlib import Path
 from typing import Optional
 from unittest import mock
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc8017, rfc9481, rfc9688
 
-from keyutils_py import SIG_ALG_OID_2_INFO, SigAlgInfo, get_sig_alg_info
+from keyutils_py import (
+    SIG_ALG_OID_2_INFO,
+    SigAlgInfo,
+    get_sig_alg_info,
+    sign_with_alg_id,
+    validate_sig_alg_id,
+    verify_signature_with_alg_id,
+)
+from keyutils_py.compute import verify_rsassa_pss_from_alg_id
 from keyutils_py.enums import SigAlgParametersSpec
 from keyutils_py.exceptions import BadAlg, BadSigAlgID, BadSigAlgIDParams
 from keyutils_py.keyutils import prepare_rsa_pss_alg_id
@@ -28,11 +38,13 @@ from keyutils_py.oids import (
     DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
     ED_OID_2_NAME,
+    ML_DSA_NAME_2_OID,
     PQ_SIG_OID_2_NAME,
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
     SIG_ALG_OID_2_PARAMETERS_SPEC,
+    SLH_DSA_NAME_2_OID,
     TRAD_SIG_OID_2_NAME,
     hash_name_to_instance,
     sha_alg_name_to_oid,
@@ -533,6 +545,101 @@ class TestRsaPssParameters(unittest.TestCase):
         """
         with self.assertRaises(BadSigAlgID):
             get_sig_alg_info(_alg_id(rfc9481.id_RSASSA_PSS))
+
+
+class TestSignAndVerifyReadThePssParameters(unittest.TestCase):
+    """Validation, signing and verification read an ``AlgorithmIdentifier`` as ``get_sig_alg_info`` does."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Generate one RSA key."""
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.pub = cls.key.public_key()
+
+    def _calls(self, alg_id: rfc5280.AlgorithmIdentifier, signature: bytes) -> dict:
+        """Return the four functions that take ``alg_id``, ready to call."""
+        return {
+            "validate": lambda: validate_sig_alg_id(alg_id),
+            "sign": lambda: sign_with_alg_id(self.key, alg_id, b"data"),
+            "verify": lambda: verify_signature_with_alg_id(self.pub, alg_id, b"data", signature),
+            "verify_pss": lambda: verify_rsassa_pss_from_alg_id(self.pub, b"data", signature, alg_id),
+        }
+
+    def test_omitted_pss_fields_have_the_default_values(self):
+        """
+        GIVEN identifiers that omit fields of RSASSA-PSS-params, and the padding they stand for (RFC 4055 Section 3.1).
+        WHEN they are validated, used to sign and used to verify a signature with that padding.
+        THEN all of them work and the new signature has that padding, too.
+        """
+        sha1, sha256 = sha_alg_name_to_oid("sha1"), sha_alg_name_to_oid("sha256")
+        cases = {
+            "all omitted": (_pss_alg_id(), hashes.SHA1(), 20),
+            "hash omitted": (_pss_alg_id(None, sha1, 24), hashes.SHA1(), 24),
+            "MGF1 omitted": (_pss_alg_id(sha1, None, 24), hashes.SHA1(), 24),
+            "salt omitted": (_pss_alg_id(sha256, sha256), hashes.SHA256(), 20),
+        }
+        for case, (alg_id, hash_alg, salt_length) in cases.items():
+            pss = padding.PSS(mgf=padding.MGF1(hash_alg), salt_length=salt_length)
+            for function, call in self._calls(alg_id, self.key.sign(b"data", pss, hash_alg)).items():
+                with self.subTest(case=case, function=function):
+                    result = call()
+                    if function == "sign":
+                        self.pub.verify(result, b"data", pss, hash_alg)
+
+    def test_bad_pss_parameters_are_refused(self):
+        """
+        GIVEN RSASSA-PSS parameters that are malformed or name something that is not a hash for RSASSA-PSS.
+        WHEN they are validated, used to sign and used to verify a SHA-256 signature.
+        THEN each function raises BadSigAlgIDParams.
+        """
+        sha256 = sha_alg_name_to_oid("sha256")
+        trailing = _pss_alg_id(sha256, sha256, 32)
+        trailing["parameters"] = univ.Any(trailing["parameters"].asOctets() + b"\x05\x00")
+        mgf1_trailing = _pss_alg_id(sha256, sha256, 32, as_any=False)
+        mgf1_trailing["parameters"]["maskGenAlgorithm"]["parameters"] = univ.Any(
+            encoder.encode(_alg_id(sha256, univ.Null(""))) + b"\x05\x00"
+        )
+        cases = {
+            "trailing data": trailing,
+            "trailing data after the MGF1 hash": mgf1_trailing,
+            "trailerField 2": _pss_alg_id(sha256, sha256, 32, trailer_field=2),
+            "other MGF1 hash": _pss_alg_id(sha256, sha_alg_name_to_oid("sha512"), 32),
+            "MGF1 with the default SHA-1": _pss_alg_id(sha256, None, 32),
+        }
+        not_a_hash = {
+            "unknown OID": univ.ObjectIdentifier("1.2.3.4"),
+            "SHA3-256": rfc9688.id_sha3_256,
+            "SLH-DSA": SLH_DSA_NAME_2_OID["slh-dsa-sha2-128s"],
+            "HashSLH-DSA": SLH_DSA_NAME_2_OID["slh-dsa-sha2-128s-sha256"],
+            "HashML-DSA": ML_DSA_NAME_2_OID["ml-dsa-44-sha512"],
+        }
+        cases.update({name: _pss_alg_id(oid, oid, 32) for name, oid in not_a_hash.items()})
+        pss = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32)
+        signature = self.key.sign(b"data", pss, hashes.SHA256())
+        for case, alg_id in cases.items():
+            for function, call in self._calls(alg_id, signature).items():
+                with self.subTest(case=case, function=function), self.assertRaises(BadSigAlgIDParams):
+                    call()
+
+    def test_identifier_without_oid_is_refused(self):
+        """
+        GIVEN an AlgorithmIdentifier without an OID.
+        WHEN it is validated, used to sign and used to verify.
+        THEN each function raises BadAlg.
+        """
+        for function, call in self._calls(rfc5280.AlgorithmIdentifier(), b"signature").items():
+            with self.subTest(function=function), self.assertRaises(BadAlg):
+                call()
+
+    def test_rsa_encryption_is_refused(self):
+        """
+        GIVEN an rsaEncryption identifier, which is in the table but names no hash.
+        WHEN it is validated, used to sign and used to verify.
+        THEN each function raises BadAlg.
+        """
+        for function, call in self._calls(_alg_id(rfc8017.rsaEncryption, univ.Null("")), b"signature").items():
+            with self.subTest(function=function), self.assertRaises(BadAlg):
+                call()
 
 
 if __name__ == "__main__":
