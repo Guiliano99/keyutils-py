@@ -36,7 +36,7 @@ SPDX-License-Identifier: Apache-2.0
 | Predicates `[H]` | `utils.py`: `is_pq_*_algorithm`, `is_stateful_hash_algorithm` | PQ, stfl |
 | liboqs gate `[H]` | `utils.py`: `_OQS_REQUIRED_PREFIXES`, `algorithm_needs_oqs` | liboqs |
 | Private, save `[H]` | `keyutils.py`: `_is_private_key`, `save_key` guard and branch | own class |
-| Sign, verify `[H]` | `compute.py`: `sign_data`, `verify_signature`, `*_with_alg_id` | own class |
+| Sign, verify `[H]` | `compute.py`: `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id` | own class |
 | Key fits OID `[H]` | `compute.py`: `_TRAD_SIG_KEY_TYPES` | trad |
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
 | CMS digests `[H]` | `cms_algs.py`: `_SECURITY_BITS`, the family tuples of both tables | PQ sig, EdDSA |
@@ -120,8 +120,8 @@ files change: split into stacked PRs (classes, tables, factory first).
    (loading needs no `compute.py` change, signing does). Add both
    classes to `_TRAD_SIG_KEY_TYPES` under the key name: `_check_key_matches` then accepts only the
    family OIDs (`BadSigAlgID` otherwise) and refuses them for foreign keys, for
-   `check_consistency_sig_alg_id_and_key` and both `*_with_alg_id` functions. Add a branch to
-   `sign_with_alg_id`, and to `verify_signature_with_alg_id` or refuse there with `BadAlg`. Proof:
+   `check_consistency_sig_alg_id_and_key`, `sign_with_alg_id` and `verify_signature_with_alg_id`. Add a
+   branch to `sign_with_alg_id`, and to `verify_signature_with_alg_id` or refuse there with `BadAlg`. Proof:
    round trips, and one `assertRaises` per refusal.
 9. `security.py`: add a public-key branch (the `_TRAD_PRIVATE_KEY_TYPES` entry is optional:
    `public_key()` covers it). Proof: `estimate_key_security_strength` is equal for both halves.
@@ -207,7 +207,8 @@ No change: `sign_data`, `verify_signature`, `get_key_name`, `validate_sig_alg_id
    `KEY_TYPE_TO_ID`, `CURVE_NAMES_TO_INSTANCES` (generation by `AlgorithmIdentifier` follows) and
    `CURVE_2_COFACTORS`.
 6. Proof: `ss, ct = compute_encaps(priv.public_key())`; `len(ct) == ct_length`;
-   `compute_decaps(priv, ct) == ss`, also after `save_key` and reload; strength > 0.
+   `compute_decaps(priv, ct) == ss`, also after `save_key` and reload; strength > 0. The same round trip
+   with `encaps_with_alg_id` and `decaps_with_alg_id`; the OID of another KEM raises `InvalidKeyCombination`.
 
 ### 3d. Stateful hash-based signature key (XMSS, XMSSMT, HSS)
 
@@ -284,7 +285,7 @@ do not change.
 P = in `keyutils_py/__init__.py` `__all__`. K = public in `keyutils_py.keyutils` only (import it
 from there): `generate_key_based_on_alg_id`, `prepare_alg_id`, `modify_pq_stateful_sig_private_key`
 are K, not P. Scope: signature functions take traditional, PQ and stateful keys; `compute_encaps`,
-`compute_decaps` KEMs; `compute_ecdh` key agreement. `prepare_sig_alg_id` takes a key of every
+`compute_decaps` and the `kem_alg_id` functions KEMs; `compute_ecdh` key agreement. `prepare_sig_alg_id` takes a key of every
 signature family and raises `BadAlg` for any other key. For PQ, stateful and composite keys the OID
 comes from `key.get_oid()`; for an ML-DSA or SLH-DSA key a `hash_alg` with a row in
 `PQ_SIG_PRE_HASH_OID_2_NAME` selects the pre-hash OID. A new family changes two tests that pin the
@@ -301,11 +302,12 @@ family listings: `test_pq_keys` and `test_smoke`.
 | `get_key_name` (P) | equal name for both halves | `test_dispatch` |
 | `estimate_key_security_strength` (P) | value for both halves | `test_security_utils` |
 | `sign_data`, `verify_signature` (P) | round trip; tampered: error | `test_ml_dsa_sign_verify` |
-| `*_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
+| `sign_with_alg_id`, `verify_signature_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
 | `check_consistency_sig_alg_id_and_key` (P) | own OIDs pass for both halves; foreign OID `BadSigAlgID` | `test_sig_alg_id_key_consistency` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
 | `prepare_sig_alg_id` (P) | OID per hash, default without a hash; passes `validate_sig_alg_id` | `test_prepare_sig_alg_id` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |
+| `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id` (P) | equal secrets; foreign OID `InvalidKeyCombination` | `test_kem_alg_id` |
 | `compute_ecdh` (P) | agreement keys: equal secrets | `test_dispatch` |
 | `manipulate_sig_based_on_key` (P) | verify raises `InvalidSignature` | skeleton, section 5 |
 | `get_supported_pq_*algorithms` (K) | new names under their family | `test_pq_keys`, `test_smoke` |

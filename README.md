@@ -186,7 +186,7 @@ The everyday surface lives at the top level:
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id` |
 | Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
 | CMS SignerInfo digest | `cms_digest_algs`, `PURE_PQ_SIG_NAME_2_OID`, `prepare_hash_alg_id` |
-| KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
+| KEMs / ECDH | `compute_encaps`, `compute_decaps`, `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
