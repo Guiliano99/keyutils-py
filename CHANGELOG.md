@@ -21,6 +21,14 @@ SPDX-License-Identifier: Apache-2.0 -->
   expanded FrodoKEM key and not a seed, so `save_key` ignores `save_type`. **The OIDs are the prototype OIDs of the
   draft** (`1.3.6.1.4.1.22554.5.12.1` to `.8`): they will change when IANA assigns the final ones, and a key file saved now
   will then no longer load.
+- `list_algorithms(kind)` and `oids_for_names(kind, names)` (`keyutils_py.algorithms`): the algorithms of the kinds
+  `sig`, `kem`, `public_key` and `key_transport` as `AlgInfo(kind, name, oid)`, sorted by OID, and the OIDs of given
+  names; unknown names raise `ValueError`. The names of keys are those of `generate_key` where it takes one.
+  `id-kem-rsa` is listed as the KEM `rsa-kem`.
+- `is_public_key_oid` tells whether an OID is the algorithm of a public key that a certificate may carry, the OIDs
+  of the `public_key` list. HashML-DSA is not (RFC 9881 Section 8.3), HashSLH-DSA is (RFC 9909 Section 5).
+  A string that cannot be read as a dotted OID raises `ValueError`.
+  It also answers `True` for the RSA, EC, EdDSA, X25519 and X448 keys, which the loaders do not read.
 - `get_sig_alg_info`, `SigAlgInfo` and `SIG_ALG_OID_2_INFO`: one table with a row per signature
   algorithm (family, key name, hash, pre-hash mode, RSASSA-PSS padding, parameter shape, name of
   the CMS digest). `get_sig_alg_info` takes an OID or an `AlgorithmIdentifier`, reads
@@ -262,6 +270,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
   key were loaded as well. They now raise
   `InvalidKeyData`, and so does a malformed RSA half of a composite signature public key, which raised `BadAsn1Data`.
+- `id_rsa_kem_spki` is `1.2.840.113549.1.9.16.3.14` (RFC 9690). It was `1.2.840.113549.1.9.16.3`, the arc above
+  the S/MIME algorithms, so `prepare_spki` with the key name `rsa-kem` and the RSA-KEM key classes wrote an OID that
+  names no algorithm. What was written with the old OID has to be written again.
 - A post-quantum or hybrid `OneAsymmetricKey` with a `publicKey` in version 0 is refused with `InvalidKeyData`, and so is
   a hybrid one with a version other than 0 or 1. RFC 5958 Section 2 defines only these two versions and requires
   version 1 (`v2`) for a `publicKey`. Such keys were loaded before. A decoded structure without a version and a version

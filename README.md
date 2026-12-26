@@ -194,6 +194,7 @@ The everyday surface lives at the top level:
 | SPKI | `prepare_spki`, `subject_public_key_info_from_pubkey` |
 | Inspection | `get_key_name`, `get_supported_pq_algorithms`, `estimate_key_security_strength` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
+| Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:

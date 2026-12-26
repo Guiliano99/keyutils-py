@@ -23,7 +23,7 @@ from typing import Dict, Mapping, Optional, Tuple, Union
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5990, rfc8017, rfc9480, rfc9481, rfc9688, rfc9708
+from pyasn1_alt_modules import rfc3279, rfc4055, rfc5280, rfc5480, rfc5990, rfc8017, rfc9480, rfc9481, rfc9688, rfc9708
 
 from keyutils_py.asn1utils import try_decode_pyasn1
 from keyutils_py.enums import SigAlgParametersSpec
@@ -329,8 +329,8 @@ id_composite_sig_test_suite = f"{id_hybrid_sig_test_suite}.1"
 id_Chempat = f"{id_hybrid_kems_test_suite}.2"
 id_composite_kem_test_suite = f"{id_hybrid_kems_test_suite}.1"
 
-# RSA-KEM SPKI OID (RFC 9690)
-id_rsa_kem_spki = univ.ObjectIdentifier("1.2.840.113549.1.9.16.3")
+# RSA-KEM SPKI OID: id-rsa-kem-spki is id-rsa-kem, 1.2.840.113549.1.9.16.3.14 (RFC 9690 Appendix B).
+id_rsa_kem_spki = rfc5990.id_rsa_kem
 
 # PKCS #3 dhKeyAgreement: no constant in pyasn1-alt-modules (X9.42 keys use rfc3279.dhpublicnumber).
 dh_key_agreement = univ.ObjectIdentifier("1.2.840.113549.1.3.1")
@@ -958,3 +958,34 @@ def get_sig_alg_info(
 ALG_ID_PARAMETERS_OID_2_SPEC: Dict[univ.ObjectIdentifier, type] = {
     rfc9481.id_RSASSA_PSS: rfc4055.RSASSA_PSS_params,
 }
+
+
+# ---------------------------------------------------------------------------
+# Key algorithms
+# ---------------------------------------------------------------------------
+
+# The key algorithm of a SubjectPublicKeyInfo, with the key name, for the public keys of a certificate. It holds the
+# traditional key algorithms and, from the tables above, the post-quantum and hybrid ones. The HashML-DSA identifiers
+# are left out: RFC 9881 Section 8.3 says they are no public key algorithm of a certificate.
+PUBLIC_KEY_OID_2_NAME: Mapping[univ.ObjectIdentifier, str] = MappingProxyType(
+    {
+        rfc9481.rsaEncryption: "rsa",
+        rfc9481.id_RSASSA_PSS: "rsa-pss",
+        id_rsa_kem_spki: "rsa-kem",
+        rfc5480.id_ecPublicKey: "ecdsa",
+        rfc9481.id_Ed25519: "ed25519",
+        rfc9481.id_Ed448: "ed448",
+        rfc9481.id_X25519: "x25519",
+        rfc9481.id_X448: "x448",
+        rfc5480.id_dsa: "dsa",
+        rfc3279.dhpublicnumber: "dh",
+        dh_key_agreement: "dh",
+        **{oid: name for oid, name in PQ_OID_2_NAME.items() if oid not in ML_DSA_PRE_HASH_OID_2_NAME},
+        **_HYBRID_OID_2_NAME,
+    }
+)
+
+# The RSA algorithms of a KeyTransRecipientInfo that ``encrypt_data_with_public_key_alg_id`` takes.
+KEY_TRANSPORT_OID_2_NAME: Mapping[univ.ObjectIdentifier, str] = MappingProxyType(
+    {rfc8017.rsaEncryption: "rsa-pkcs1v15", rfc4055.id_RSAES_OAEP: "rsa-oaep"}
+)

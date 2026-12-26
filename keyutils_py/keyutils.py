@@ -38,6 +38,7 @@ from typing import Any, Dict, List, Optional, Tuple, TypeVar, Union
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
+from pyasn1.error import PyAsn1Error
 from pyasn1.type import base, univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5958, rfc8017, rfc9480, rfc9481
 
@@ -91,6 +92,7 @@ from keyutils_py.oids import (
     PQ_SIG_PRE_HASH_NAME_2_OID,
     PQ_SIG_PRE_HASH_OID_2_NAME,
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
+    PUBLIC_KEY_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
     SIG_ALG_OID_2_INFO,
@@ -793,6 +795,34 @@ def load_public_key_from_spki(data: Union[bytes, rfc5280.SubjectPublicKeyInfo]):
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 
 
+def is_public_key_oid(oid: Union[str, univ.ObjectIdentifier]) -> bool:
+    """Tell whether ``oid`` is the algorithm of a ``SubjectPublicKeyInfo`` that a certificate may carry.
+
+    It is ``True`` for the traditional key algorithms (``rsaEncryption``, ``id-RSASSA-PSS``, RSA-KEM,
+    ``id-ecPublicKey``, Ed25519, Ed448, X25519, X448, DSA, DH as ``dhpublicnumber`` and ``dhKeyAgreement``), ML-DSA,
+    ML-KEM, SLH-DSA, Falcon, FrodoKEM, McEliece, sntrup761, HSS, XMSS, XMSS^MT, the composite signatures and KEMs,
+    Chempat and X-Wing. These are the OIDs of ``list_algorithms("public_key")``.
+
+    The HashSLH-DSA identifiers are public key identifiers (RFC 9909 Section 5). The HashML-DSA identifiers are not,
+    although :func:`load_public_key_from_spki` reads them as the pure key (RFC 9881 Section 8.3). It is ``False``
+    for every other OID too, also for ``id-ecDH`` and ``id-ecMQV`` (RFC 5480 Section 2.1.2), for which this package
+    has no key.
+
+    ``True`` does not mean that the loader reads the key: it raises ``NotImplementedError`` for RSA, EC, EdDSA,
+    X25519 and X448 keys. The parameters are not looked at and ``liboqs`` is not needed.
+
+    :param oid: The OID or its dotted string. An OID field without a value gives ``False``.
+    :raises ValueError: If ``oid`` is a string that cannot be read as a dotted OID.
+    """
+    # An OID object is not turned into a string: that raises ValueError for a received arc of thousands of digits.
+    if isinstance(oid, str):
+        try:
+            oid = univ.ObjectIdentifier(oid)
+        except PyAsn1Error:
+            raise ValueError("Not a dotted object identifier.") from None
+    return oid.isValue and oid in PUBLIC_KEY_OID_2_NAME
+
+
 def load_public_key_from_file(filepath: str):
     """Load the first public key of a PEM file (``SubjectPublicKeyInfo``).
 
@@ -1385,4 +1415,5 @@ __all__ = [
     # Loading
     "load_private_key_from_one_asym_key",
     "load_public_key_from_spki",
+    "is_public_key_oid",
 ]

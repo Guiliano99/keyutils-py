@@ -15,7 +15,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc4055, rfc5280, rfc9481
+from pyasn1_alt_modules import rfc4055, rfc5280, rfc9481, rfc9690
 
 from keyutils_py import (
     generate_key,
@@ -248,7 +248,7 @@ class TestPrepareSpki(unittest.TestCase):
         """GIVEN RSA + key_name=rsa-kem / WHEN preparing SPKI / THEN rsa-kem-spki OID."""
         priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         spki = prepare_spki(priv, key_name="rsa-kem")
-        self.assertEqual(str(spki["algorithm"]["algorithm"]), "1.2.840.113549.1.9.16.3")
+        self.assertEqual(spki["algorithm"]["algorithm"], rfc9690.id_rsa_kem_spki)
 
     def test_for_kga_rsa(self):
         """GIVEN for_kga + key_name=rsa / WHEN preparing SPKI / THEN empty bitstring + rsa OID."""
