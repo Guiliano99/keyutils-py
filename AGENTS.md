@@ -174,6 +174,10 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
 `MissingOQSDependencyError`. The README lists them by topic, and the public names of the submodules.
 
+`keyutils_py/__init__.py` imports the key and compute modules eagerly, on purpose: every submodule import loads all key
+classes and, if it is installed, liboqs. There are no lazy exports. So do not split a module or move a name to make an
+import lighter, and do not move an import into a function for that reason. Do that only to break an import cycle.
+
 ## Setup and gates
 
 - Set up: `make setup-dev` (`scripts/setup.sh dev=1` creates `.venv` and runs `uv sync
