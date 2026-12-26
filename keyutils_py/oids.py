@@ -25,6 +25,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3279, rfc4055, rfc5280, rfc5480, rfc5990, rfc8017, rfc9480, rfc9481, rfc9688, rfc9708
 
+from keyutils_py._hash_table import HASHES, get_hash_info
 from keyutils_py.asn1utils import try_decode_pyasn1
 from keyutils_py.enums import SigAlgParametersSpec
 from keyutils_py.exceptions import BadAlg, BadSigAlgIDParams
@@ -243,21 +244,7 @@ KEM_OID_2_NAME = {y: x for x, y in PQ_KEM_NAME_2_OID.items()}
 # Hash helpers (subset of resources/oid_mapping.py used by sig_keys.py)
 # ---------------------------------------------------------------------------
 
-_HASH_NAME_2_OID = {
-    "sha1": univ.ObjectIdentifier("1.3.14.3.2.26"),
-    "sha224": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.4"),
-    "sha256": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.1"),
-    "sha384": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.2"),
-    "sha512": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.3"),
-    "shake128": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.11"),
-    "shake256": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.12"),
-    "sha3_224": rfc9688.id_sha3_224,
-    "sha3_256": rfc9688.id_sha3_256,
-    "sha3_384": rfc9688.id_sha3_384,
-    "sha3_512": rfc9688.id_sha3_512,
-}
-
-_HASH_OID_2_NAME = {oid: name for name, oid in _HASH_NAME_2_OID.items()}
+_HASH_OID_2_NAME = {row.oid: row.name for row in HASHES.values()}
 
 
 def sha_alg_name_to_oid(name: str) -> univ.ObjectIdentifier:
@@ -265,10 +252,7 @@ def sha_alg_name_to_oid(name: str) -> univ.ObjectIdentifier:
 
     :raises ValueError: If ``name`` is not a known hash name.
     """
-    key = name.lower()
-    if key not in _HASH_NAME_2_OID:
-        raise ValueError(f"Unsupported hash algorithm: {name}")
-    return _HASH_NAME_2_OID[key]
+    return get_hash_info(name).oid
 
 
 def compute_hash(alg_name: str, data: bytes) -> bytes:
@@ -278,8 +262,7 @@ def compute_hash(alg_name: str, data: bytes) -> bytes:
 
     :raises ValueError: If ``alg_name`` is not a known hash name.
     """
-    sha_alg_name_to_oid(alg_name)  # hash_name_to_instance alone also takes e.g. "rsa-sha256"
-    digest = hashes.Hash(hash_name_to_instance(alg_name.lower()))
+    digest = hashes.Hash(get_hash_info(alg_name).algorithm)
     digest.update(data)
     return digest.finalize()
 
@@ -661,21 +644,6 @@ for _curve in CURVE_NAMES_TO_INSTANCES.values():
     CURVE_NAME_2_OID[_curve.name.lower()] = univ.ObjectIdentifier(_tmp_oid.dotted_string)
 
 
-_ALLOWED_HASH_TYPES: Dict[str, hashes.HashAlgorithm] = {
-    "sha1": hashes.SHA1(),
-    "sha224": hashes.SHA224(),
-    "sha256": hashes.SHA256(),
-    "sha384": hashes.SHA384(),
-    "sha512": hashes.SHA512(),
-    "shake128": hashes.SHAKE128(32),
-    "shake256": hashes.SHAKE256(64),
-    "sha3_224": hashes.SHA3_224(),
-    "sha3_256": hashes.SHA3_256(),
-    "sha3_384": hashes.SHA3_384(),
-    "sha3_512": hashes.SHA3_512(),
-}
-
-
 KEY_CLASS_MAPPING = {
     "RSAPrivateKey": "rsa",
     "RSAPublicKey": "rsa",
@@ -717,8 +685,8 @@ def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:
     """Return the :mod:`cryptography` hash instance for *alg* (e.g. ``"sha256"``)."""
     try:
         if "-" in alg:
-            return _ALLOWED_HASH_TYPES[alg.split("-")[1]]
-        return _ALLOWED_HASH_TYPES[alg]
+            return HASHES[alg.split("-")[1]].algorithm
+        return HASHES[alg].algorithm
     except KeyError as err:
         raise ValueError(f"Unsupported hash algorithm: {alg}") from err
 
@@ -871,11 +839,11 @@ def _read_rsassa_pss_parameters(parameters) -> Tuple[str, str, int]:
             raise BadSigAlgIDParams("RSASSA-PSS `parameters` has trailing data.")
 
     # DEFAULT hashAlgorithm sha1, maskGenAlgorithm MGF1 with sha1, saltLength 20, trailerField 1 (RFC 4055 3.1).
-    hash_oid = params["hashAlgorithm"]["algorithm"] if params["hashAlgorithm"].isValue else _HASH_NAME_2_OID["sha1"]
+    hash_oid = params["hashAlgorithm"]["algorithm"] if params["hashAlgorithm"].isValue else HASHES["sha1"].oid
     hash_alg_ids = [params["hashAlgorithm"]] if params["hashAlgorithm"].isValue else []
     mgf = params["maskGenAlgorithm"]
     if not mgf.isValue:
-        mgf_hash_oid = _HASH_NAME_2_OID["sha1"]
+        mgf_hash_oid = HASHES["sha1"].oid
     else:
         if mgf["algorithm"] != rfc8017.id_mgf1:
             raise BadSigAlgIDParams("`maskGenAlgorithm` must be MGF1.")

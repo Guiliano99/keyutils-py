@@ -128,6 +128,21 @@ class TestCmsDigestAlgs(unittest.TestCase):
                 self.assertEqual(sorted(h for h, bits in _OUTPUT_BITS.items() if bits >= 2 * level), sorted(digests))
                 self.assertEqual(tree_hash, digests[0])
 
+    def test_the_order_of_the_digests(self):
+        """
+        GIVEN ML-DSA and SLH-DSA keys
+        WHEN the digests that a SignerInfo may name are read
+        THEN the default is first, then SHA-2, SHA-3 and SHAKE by size
+        """
+        expected = {
+            "ml-dsa-44": "sha512 sha256 sha384 sha3_256 sha3_384 sha3_512 shake128 shake256",
+            "ml-dsa-87": "sha512 sha3_512 shake256",
+            "slh-dsa-shake-128s": "shake128 sha256 sha384 sha512 sha3_256 sha3_384 sha3_512 shake256",
+        }
+        for name, digests in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual(tuple(digests.split()), _digests(name))
+
     def test_ml_dsa_without_signed_attrs_is_sha_512(self):
         """
         GIVEN each ML-DSA key

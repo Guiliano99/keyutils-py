@@ -18,6 +18,7 @@ from typing import Optional, Union
 from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, rsa, x448, x25519
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, EllipticCurvePublicKey
 
+from keyutils_py._hash_table import HASHES
 from keyutils_py.keys.abstract_pq import PQKEMPublicKey, PQSignaturePublicKey
 from keyutils_py.keys.abstract_stateful_hash_sig import PQHashStatefulSigPublicKey
 from keyutils_py.keys.abstract_wrapper_keys import HybridPublicKey, TradKEMPublicKey
@@ -66,19 +67,8 @@ def is_nist_approved_xmssmt(name: str) -> bool:
     return name.lower() in _NIST_XMSSMT_NAMES
 
 
-HASH_ALG_TO_STRENGTH = {
-    "sha1": 80,
-    "sha224": 112,
-    "sha256": 128,
-    "sha384": 192,
-    "sha512": 256,
-    "sha3_224": 112,
-    "sha3_256": 128,
-    "sha3_384": 192,
-    "sha3_512": 256,
-    "shake128": 128,  # 32-byte output in CMP per RFC 9481.
-    "shake256": 256,  # 64-byte output in CMP per RFC 9481.
-}
+# The collision strength in bits of every hash; SHAKE128 has 32 and SHAKE256 64 octets of output (RFC 9481).
+HASH_ALG_TO_STRENGTH = {row.name: row.strength for row in HASHES.values()}
 
 
 # Concrete private-key classes that own a ``.public_key()`` method.

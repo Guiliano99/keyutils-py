@@ -42,6 +42,7 @@ from pyasn1.error import PyAsn1Error
 from pyasn1.type import base, univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5958, rfc8017, rfc9480, rfc9481
 
+from keyutils_py._hash_table import get_hash_info
 from keyutils_py.asn1utils import prepare_bit_string
 from keyutils_py.enums import KeySaveType, SigAlgParametersSpec
 from keyutils_py.exceptions import (
@@ -102,7 +103,6 @@ from keyutils_py.oids import (
     hash_name_to_instance,
     id_rsa_kem_spki,
     may_return_oid_to_name,
-    sha_alg_name_to_oid,
 )
 from keyutils_py.types import (
     DHPrivateKey,
@@ -190,15 +190,6 @@ def prepare_alg_id(
     return alg_id
 
 
-_HASH_PARAMS_NULL = {
-    rfc8017.id_sha224,
-    rfc8017.id_sha256,
-    rfc8017.id_sha384,
-    rfc8017.id_sha512,
-    univ.ObjectIdentifier("1.3.14.3.2.26"),  # sha1
-}
-
-
 def prepare_hash_alg_id(
     hash_alg: str, fill_random_params: bool = False, *, with_null: Optional[bool] = None
 ) -> rfc5280.AlgorithmIdentifier:
@@ -212,16 +203,16 @@ def prepare_hash_alg_id(
     :raises ValueError: If the hash is unknown, ``with_null`` is ``True`` for a hash other than SHA-1 and SHA-2
         (RFC 9688 Section 2 and RFC 8702 Section 3.1: they are absent), or it is combined with ``fill_random_params``.
     """
-    oid = sha_alg_name_to_oid(hash_alg)
+    row = get_hash_info(hash_alg)
     if fill_random_params:
         if with_null is not None:
             raise ValueError("Only one of `fill_random_params` or `with_null` can be provided.")
-        return prepare_alg_id(oid, fill_random_params=True)
-    if with_null and oid not in _HASH_PARAMS_NULL:
+        return prepare_alg_id(row.oid, fill_random_params=True)
+    if with_null and not row.null_params:
         raise ValueError(f"The parameters of {hash_alg} must be absent, `with_null=True` is not possible.")
-    if oid in _HASH_PARAMS_NULL and with_null is not False:
-        return prepare_alg_id(oid, value=univ.Null(""))
-    return prepare_alg_id(oid)
+    if row.null_params and with_null is not False:
+        return prepare_alg_id(row.oid, value=univ.Null(""))
+    return prepare_alg_id(row.oid)
 
 
 def _refuse_sha3_for_rsa(hash_alg: str) -> None:
