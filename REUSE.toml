@@ -44,3 +44,9 @@ path = ["tests/data/composite_frodokem_vectors.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 IETF Trust and the persons identified as the document authors"
 SPDX-License-Identifier = "BSD-3-Clause"
+
+# Test vectors: the RSA key and the OpenSSL EnvelopedData files of tests/test_rsa_oaep.py.
+[[annotations]]
+path = ["tests/vectors/**"]
+SPDX-FileCopyrightText = "Copyright 2026"
+SPDX-License-Identifier = "Apache-2.0"
