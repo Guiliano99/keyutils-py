@@ -33,6 +33,11 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `sha_alg_name_to_oid`, `get_hash_from_oid`, `compute_hash` and `prepare_hash_alg_id` know `sha3_224`, `sha3_256`,
   `sha3_384` and `sha3_512` (OIDs and absent parameters of RFC 9688), and `compute_hash` also knows `sha1`.
   The `AlgorithmIdentifier` functions for RSASSA-PSS, MGF1 and RSAES-OAEP do not take SHA-3, see "Not supported".
+- `check_consistency_sig_alg_id_and_key(alg_id, key)` checks that a signature `AlgorithmIdentifier` fits a private or
+  public key, without signing or verifying. It raises `BadSigAlgID` for a mismatch in every key family, for a key that is
+  no signature key and for an OID that is no signature OID. `sign_with_alg_id` and `verify_signature_with_alg_id` match
+  the key by the same rule; the text of their `BadSigAlgID` errors changed. The parameters are not looked at, that is
+  the task of `validate_sig_alg_id`. An RSA key fits `rsaEncryption` too, which signing refuses because it names no hash.
 - `cms_digest_algs(key_name, signed_attrs=True)` returns the names of the digests that a signer may put in the
   `digestAlgorithm` of a CMS SignerInfo, the default first: for EdDSA (RFC 8419), ML-DSA (RFC 9882 Section 3.3 and
   Table 1) and SLH-DSA (RFC 9814 Section 4). It returns `None` for a key without such a rule, e.g. RSA and ECDSA.

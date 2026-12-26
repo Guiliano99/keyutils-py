@@ -103,7 +103,7 @@ To add a traditional algorithm, do these in order:
    needs it). `save_key` accepts only PQ, stateful hash-based, hybrid, DSA and DH private keys: add the
    class there if the package saves it. `compute.py` and `security.py` dispatch with `isinstance`:
    add the class to `sign_data` and `verify_signature` (and to `sign_with_alg_id` and
-   `verify_signature_with_alg_id` if it has signature OIDs), and to
+   `verify_signature_with_alg_id`, and to `_TRAD_SIG_KEY_TYPES`, if it has signature OIDs), and to
    `estimate_key_security_strength`; DH keys are the exception, not covered by decision (the
    function is for the keys that X.509 certificates carry).
 5. A test and a `CHANGELOG.md` entry (see the sections below).
