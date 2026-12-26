@@ -3,6 +3,16 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Changelog
 
+# 0.2.0
+
+- `check-import-boundaries` takes allow-lists: `"src/my_library" = { allow = ["pyasn1"], forbid = [...] }` reports every
+  module that is not listed, except the standard library and the package itself. The list form is unchanged.
+- `check-import-boundaries` checks relative imports by their absolute name and reports those beyond the top package.
+  Until now it skipped them, so a repository can see new violations when it moves its pin, also through
+  `python-quality.yml`.
+- `check-import-boundaries` ends with 2 for a rule that is mistyped or forbids nothing, such as an empty list. Before,
+  such a rule passed or stopped the tool with a traceback.
+
 # 0.1.0
 
 - `release-metadata`, `validate-sbom`, `extract-requirements` and `traceability`, moved unchanged from the copies in

@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pkix-devtools"
-version = "0.1.0"
+version = "0.2.0"
 description = "Development tools shared by keyutils-py, pkixutils and the PKIX test suites"
 readme = "README.md"
 license = "Apache-2.0"
