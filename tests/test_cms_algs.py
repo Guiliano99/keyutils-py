@@ -35,6 +35,27 @@ _RFC_9814_DIGEST = {
     "slh-dsa-shake-256": "shake256",
 }
 _SLH_DSA_DIGEST = {f"{name}{variant}": digest for name, digest in _RFC_9814_DIGEST.items() for variant in "sf"}
+# RFC 10082 Table 1, by the name of the OID in this package.
+_RFC_10082_TABLE_1 = {
+    "composite-sig-ml-dsa-44-rsa2048-pss": "sha256",
+    "composite-sig-ml-dsa-44-rsa2048": "sha256",
+    "composite-sig-ml-dsa-44-ed25519": "sha512",
+    "composite-sig-ml-dsa-44-ecdsa-secp256r1": "sha256",
+    "composite-sig-ml-dsa-65-rsa3072-pss": "sha512",
+    "composite-sig-ml-dsa-65-rsa3072": "sha512",
+    "composite-sig-ml-dsa-65-rsa4096-pss": "sha512",
+    "composite-sig-ml-dsa-65-rsa4096": "sha512",
+    "composite-sig-ml-dsa-65-ecdsa-secp256r1": "sha512",
+    "composite-sig-ml-dsa-65-ecdsa-secp384r1": "sha512",
+    "composite-sig-ml-dsa-65-ecdsa-brainpoolP256r1": "sha512",
+    "composite-sig-ml-dsa-65-ed25519": "sha512",
+    "composite-sig-ml-dsa-87-ecdsa-secp384r1": "sha512",
+    "composite-sig-ml-dsa-87-ecdsa-brainpoolP384r1": "sha512",
+    "composite-sig-ml-dsa-87-ed448": "shake256",
+    "composite-sig-ml-dsa-87-rsa3072-pss": "sha512",
+    "composite-sig-ml-dsa-87-rsa4096-pss": "sha512",
+    "composite-sig-ml-dsa-87-ecdsa-secp521r1": "sha512",
+}
 # The output size in bits; in CMS SHAKE128 gives 256 and SHAKE256 gives 512 bits (RFC 8702).
 _OUTPUT_BITS = {
     "sha1": 160,
@@ -139,13 +160,37 @@ class TestCmsDigestAlgs(unittest.TestCase):
                 with self.subTest(name, signed_attrs=signed_attrs):
                     self.assertEqual((digest,), cms_digest_algs(name, signed_attrs))
 
+    def test_composite_ml_dsa_has_the_one_digest_of_rfc_10082(self):
+        """
+        GIVEN each composite ML-DSA algorithm of RFC 10082 Table 1
+        WHEN signed attributes are present or absent
+        THEN the only digest is the one of the table, which is the pre-hash of the algorithm (Sections 3.1 and 3.4)
+        """
+        for name, digest in _RFC_10082_TABLE_1.items():
+            for signed_attrs in (True, False):
+                with self.subTest(name, signed_attrs=signed_attrs):
+                    self.assertEqual((digest,), cms_digest_algs(name, signed_attrs))
+
+    def test_the_name_of_a_composite_key_gives_its_digest(self):
+        """
+        GIVEN composite keys, whose name never ends in -pss, also if only the algorithm with RSASSA-PSS has an OID
+        WHEN the digests of their key names are listed
+        THEN each has the digest of its algorithm
+        """
+        for alg in ("composite-sig-ml-dsa-44-rsa2048-pss", "composite-sig-ml-dsa-87-rsa3072-pss"):
+            with self.subTest(alg):
+                key = generate_key(alg)
+                for name in (get_key_name(key), get_key_name(key.public_key())):
+                    self.assertEqual((_RFC_10082_TABLE_1[alg],), cms_digest_algs(name))
+
     def test_other_keys_have_no_rule(self):
         """
-        GIVEN names that are not those of an EdDSA, ML-DSA or SLH-DSA key, pre-hash names among them
+        GIVEN names that are not those of an EdDSA, ML-DSA, SLH-DSA or composite ML-DSA key, pre-hash names among them
         WHEN the digests are listed
         THEN the result is None
         """
-        names = ("rsa", "ecdsa", "dsa", "falcon-512", "hss", "ml-kem-512", "composite-sig-ml-dsa-44-rsa2048-pss")
+        names = ("rsa", "ecdsa", "dsa", "falcon-512", "hss", "ml-kem-512", "composite-kem-ml-kem-768-x25519")
+        names += ("composite-sig-ml-dsa-44-rsa1024", "composite-sig-ml-dsa-87-ed448-pss")  # no OID
         names += ("ml-dsa-65-sha512", "slh-dsa-sha2-128s-sha256", "ML-DSA-65", "unknown", "")
         for name in names:
             with self.subTest(name):

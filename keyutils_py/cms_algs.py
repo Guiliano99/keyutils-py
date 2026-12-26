@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The digest algorithms that a CMS SignerInfo of an EdDSA, ML-DSA or SLH-DSA key may name.
+"""The digest algorithms that a CMS SignerInfo of an EdDSA, ML-DSA, SLH-DSA or composite ML-DSA key may name.
 
 The module has no list of keys or hashes of its own: the keys and their default digests come from
 :data:`keyutils_py.oids.SIG_ALG_OID_2_INFO`, the hashes and their strength from
@@ -34,6 +34,16 @@ _DEFAULT_DIGEST: Dict[str, str] = {
     for row in SIG_ALG_OID_2_INFO.values()
     if row.family in ("eddsa", "ml-dsa", "slh-dsa") and not row.pre_hash and row.key_name and row.cms_digest
 }
+# The row of a composite key has no ``key_name``: a key with RSA has the same name for both paddings, without the
+# ``-pss`` of the OID name. Both names give the pre-hash of the algorithm, which both paddings share.
+_DEFAULT_DIGEST.update(
+    {
+        name: row.cms_digest
+        for row in SIG_ALG_OID_2_INFO.values()
+        if row.family == "composite" and row.cms_digest
+        for name in (row.name, row.name.removesuffix("-pss"))
+    }
+)
 
 
 # The security level in bits by the last part of the name of an ML-DSA or SLH-DSA key. A new parameter set needs an
@@ -49,9 +59,10 @@ def cms_digest_algs(key_name: str, signed_attrs: bool = True) -> Optional[Tuple[
     """Return the digests that a signer with this key may name in ``SignerInfo.digestAlgorithm``, the default first.
 
     ``None`` means that there is no rule here. An RSA, ECDSA or DSA key leaves the digest to the signer; for every
-    other name (HSS/LMS, XMSS, Falcon, composite, an unknown name) the caller has to know the rule. The other cases:
+    other name (HSS/LMS, XMSS, Falcon, an unknown name) the caller has to know the rule. The other cases:
 
     * EdDSA: the one digest of RFC 8419 Sections 3.1 and 3.2, SHA-512 for Ed25519 and SHAKE256 for Ed448.
+    * Composite ML-DSA: the pre-hash of the algorithm, the one digest of RFC 10082 Section 3.4 and Table 1.
     * ML-DSA and SLH-DSA with signed attributes: the digests of at least twice the bits of the security level, which
       is the strength of the hash being at least that level (Table 1 of RFC 9882 for ML-DSA, Section 4 of RFC 9814
       for SLH-DSA). That includes the SHA-3 digests.
@@ -60,9 +71,11 @@ def cms_digest_algs(key_name: str, signed_attrs: bool = True) -> Optional[Tuple[
 
     This is the rule for a signer. A receiver MUST ignore the ``digestAlgorithm`` of an ML-DSA signature without signed
     attributes, and with them it MAY refuse a digest that is not in the list (RFC 9882 Section 3.3).
+    For composite ML-DSA it SHOULD reject another digest, but MAY verify with the pre-hash (RFC 10082 Section 5).
 
     The result holds names, not identifiers. ``prepare_hash_alg_id(name, with_null=False)`` builds the identifier,
     except for Ed448 with signed attributes: RFC 8419 Section 3.1 requires ``id-shake256-len`` with the length 512.
+    A composite key with Ed448 is no exception: RFC 10082 Section 3.4 requires ``id-shake256`` without parameters.
 
     :param key_name: The ``get_key_name`` value of the key, e.g. ``ml-dsa-65``.
     :param signed_attrs: Whether the SignerInfo has signed attributes.
