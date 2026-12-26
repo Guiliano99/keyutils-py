@@ -18,13 +18,14 @@ from keyutils_py import (
     prepare_spki,
     sign_data,
     sign_with_alg_id,
+    try_decode_pyasn1,
     verify_signature,
     verify_signature_with_alg_id,
 )
 from keyutils_py.exceptions import BadSigAlgID, BadSigAlgIDParams, InvalidKeyCombination, InvalidKeyData
-from keyutils_py.oids import COMPOSITE_SIG_NAME_TO_OID, PQ_NAME_2_OID
+from keyutils_py.oids import COMPOSITE_KEM_NAME_2_OID, COMPOSITE_SIG_NAME_TO_OID, PQ_NAME_2_OID
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280
+from pyasn1_alt_modules import rfc5280, rfc5915
 
 
 # A test key made with: openssl ec -param_enc explicit -outform DER
@@ -38,6 +39,12 @@ _P256_EXPLICIT_PARAMETERS = bytes.fromhex(
     "85d8352fc72ebf7726c9286e6bdd43ad8f304d559f50b51b664806edd70d9df10ca96536dbd2f419473d2cd369cc28b80d8a"
     "47ea053a9731e8e7e5312fd58a6f"
 )
+
+
+def _curve_oid(key) -> str:
+    """Return the OID of the curve as it stands in the SubjectPublicKeyInfo of the key."""
+    parameters = prepare_spki(key.public_key())["algorithm"]["parameters"]
+    return str(try_decode_pyasn1(parameters, univ.ObjectIdentifier())[0])
 
 
 def _alg_id(oid) -> rfc5280.AlgorithmIdentifier:
@@ -151,6 +158,46 @@ class TestEncodingOfTheTraditionalKey(unittest.TestCase):
         """Return the ``cryptography`` key of the traditional half; a composite KEM key wraps it."""
         return getattr(key.trad_key, "_private_key", key.trad_key)
 
+    @staticmethod
+    def _seed_size(alg):
+        """Return the size of the ML-DSA or ML-KEM seed in front of the traditional half."""
+        return 32 if alg.startswith("composite-sig-") else 64
+
+    def test_exported_ec_private_key_has_the_curve_and_no_public_key(self):
+        """GIVEN a composite private key of every algorithm with an EC half.
+        WHEN it is exported.
+        THEN the EC half is an ECPrivateKey with the OID of the curve and without publicKey, and the key loads again.
+        """
+        algs = [alg for alg in (*COMPOSITE_SIG_NAME_TO_OID, *COMPOSITE_KEM_NAME_2_OID) if "-ecd" in alg]
+        self.assertEqual(len(algs), 13)
+        for alg in algs:
+            with self.subTest(alg=alg):
+                key = generate_key(alg)
+                structure = prepare_one_asymmetric_key(key, version="v1")
+                ec_der = structure["privateKey"].asOctets()[self._seed_size(alg) :]
+                ec_key, rest = try_decode_pyasn1(ec_der, rfc5915.ECPrivateKey())
+                self.assertEqual(rest, b"")
+                self.assertFalse(ec_key["publicKey"].isValue)
+                private_key = self._crypto_key(key)
+                self.assertEqual(str(ec_key["parameters"]["namedCurve"]), _curve_oid(private_key))
+                size = (private_key.curve.key_size + 7) // 8
+                scalar = private_key.private_numbers().private_value
+                self.assertEqual(ec_key["privateKey"].asOctets(), scalar.to_bytes(size, "big"))
+                self.assertEqual(load_private_key_from_one_asym_key(structure), key)
+
+    def test_ec_private_key_with_leading_zeros_keeps_its_length(self):
+        """GIVEN composite keys whose P-256 scalar is 1.
+        WHEN they are exported.
+        THEN the privateKey field has 32 octets (RFC 5915 Section 3).
+        """
+        for alg in self.EC_ALGS:
+            with self.subTest(alg=alg):
+                key = generate_key(alg)
+                key = type(key)(key.pq_key, ec.derive_private_key(1, ec.SECP256R1()))
+                data = prepare_one_asymmetric_key(key, version="v1")["privateKey"].asOctets()
+                ec_key, _ = try_decode_pyasn1(data[self._seed_size(alg) :], rfc5915.ECPrivateKey())
+                self.assertEqual(ec_key["privateKey"].asOctets(), (1).to_bytes(32, "big"))
+
     def test_public_key_with_an_spki_as_rsa_key_raises_invalid_key_data(self):
         """GIVEN composite public keys whose RSA half is an SPKI, cut off, followed by one more octet, or empty.
         WHEN they are loaded.
@@ -187,7 +234,7 @@ class TestEncodingOfTheTraditionalKey(unittest.TestCase):
             trad_key = self._crypto_key(key)
             der = trad_key.private_bytes(Encoding.DER, PrivateFormat.TraditionalOpenSSL, NoEncryption())
             structure = prepare_one_asymmetric_key(key, version="v1")
-            pq_bytes = structure["privateKey"].asOctets()[: -len(der)]
+            pq_bytes = structure["privateKey"].asOctets()[: self._seed_size(alg)]
             structure["privateKey"] = univ.OctetString(pq_bytes + der)
             self.assertEqual(load_private_key_from_one_asym_key(structure), key)
             pkcs8 = trad_key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
@@ -202,9 +249,8 @@ class TestEncodingOfTheTraditionalKey(unittest.TestCase):
         """
         for alg in self.EC_ALGS:
             key = generate_key(alg)
-            der = self._crypto_key(key).private_bytes(Encoding.DER, PrivateFormat.TraditionalOpenSSL, NoEncryption())
             structure = prepare_one_asymmetric_key(key, version="v1")
-            pq_bytes = structure["privateKey"].asOctets()[: -len(der)]
+            pq_bytes = structure["privateKey"].asOctets()[: self._seed_size(alg)]
             structure["privateKey"] = univ.OctetString(pq_bytes + _P256_EXPLICIT_PARAMETERS)
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
                 load_private_key_from_one_asym_key(structure)

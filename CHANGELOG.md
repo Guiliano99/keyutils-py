@@ -283,6 +283,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   that is no X25519 private key. It drew a random one instead.
 - `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
   `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
+- The private key of a composite ML-DSA or ML-KEM key with an EC half no longer contains `publicKey` in its
+  `ECPrivateKey`, as RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-24 Section 4 require. Key files saved
+  before still load. `key_size` of these private keys and `private_bytes_raw()` of a composite ML-KEM one are smaller
+  ([#55](https://github.com/Guiliano99/keyutils-py/issues/55)).
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
   draft-ietf-lamps-pq-composite-kem-24 Section 4 require: `RSAPublicKey`, `RSAPrivateKey` or `ECPrivateKey`. A PKCS #8
   private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public
