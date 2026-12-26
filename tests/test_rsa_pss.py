@@ -40,6 +40,7 @@ from keyutils_py.keyutils import (
 )
 from keyutils_py.oids import SIG_ALG_OID_2_PARAMETERS_SPEC
 from keyutils_py.data_objects import FixedSHAKE128, FixedSHAKE256
+from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey
 from keyutils_py.utils import encode_to_der
 
 
@@ -269,6 +270,7 @@ class TestPrepareSpki(unittest.TestCase):
             "private key": ({"key": key}, rfc5480.secp384r1),
             "public key": ({"key": key.public_key()}, rfc5480.secp384r1),
             "key and name": ({"key": key, "key_name": "ecc"}, rfc5480.secp384r1),
+            "KEM key and name": ({"key": DHKEMPrivateKey(key), "key_name": "ecc"}, rfc5480.secp384r1),
         }
         for name, (arguments, curve) in cases.items():
             with self.subTest(name):
@@ -280,6 +282,37 @@ class TestPrepareSpki(unittest.TestCase):
                 self.assertEqual(spki["algorithm"]["algorithm"], rfc5480.id_ecPublicKey)
                 params, rest = decoder.decode(spki["algorithm"]["parameters"], rfc5480.ECParameters())
                 self.assertEqual((params["namedCurve"], rest), (curve, b""))
+
+    def test_for_kga_name_wins_over_a_key_of_another_type(self):
+        """GIVEN for_kga with a key_name and a key of another type, one of them without an SPKI of its own.
+        WHEN the SPKI is prepared.
+        THEN the algorithm is that of the name, with P-256 for "ecc".
+        """
+        without_oid = generate_key("composite-sig-ml-dsa-87-rsa4096").public_key()
+        for key in (ed25519.Ed25519PrivateKey.generate(), without_oid):
+            with self.subTest(type(key).__name__):
+                self.assertEqual(
+                    prepare_spki(key, for_kga=True, key_name="ecc"), prepare_spki(for_kga=True, key_name="ecc")
+                )
+                self.assertEqual(
+                    prepare_spki(key, for_kga=True, key_name="rsa"), prepare_spki(for_kga=True, key_name="rsa")
+                )
+
+    def test_for_kga_composite_private_key(self):
+        """GIVEN for_kga with a composite private key.
+        WHEN the SPKI is prepared.
+        THEN it is that of the public key: the algorithm, also for RSASSA-PSS, and no key.
+        """
+        for name in ("composite-sig-ml-dsa-65-rsa3072", "composite-kem-ml-kem-768-x25519"):
+            key = generate_key(name)
+            for use_rsa_pss in (False, True):
+                with self.subTest(name=name, use_rsa_pss=use_rsa_pss):
+                    spki = prepare_spki(key, for_kga=True, use_rsa_pss=use_rsa_pss)
+                    self.assertEqual(spki["subjectPublicKey"].asOctets(), b"")
+                    self.assertEqual(
+                        spki["algorithm"]["algorithm"],
+                        prepare_spki(key, use_rsa_pss=use_rsa_pss)["algorithm"]["algorithm"],
+                    )
 
     def test_for_kga_ec_with_other_parameters(self):
         """GIVEN for_kga with an EC key and add_null, or add_params_rand_bytes.

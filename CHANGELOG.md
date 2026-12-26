@@ -8,8 +8,11 @@ SPDX-License-Identifier: Apache-2.0 -->
 ## Fixed
 
 - `prepare_spki(for_kga=True, key_name="ecc")` writes `id-ecPublicKey` as the algorithm. Until now it wrote the OID of
-  the curve P-256, which is no key algorithm. With an EC key, `for_kga=True` now names the curve of the key in the
-  parameters, which RFC 5480 Section 2.1.1 requires; they were absent.
+  the curve P-256, which is no key algorithm.
+- `prepare_spki(key, for_kga=True)` names the curve of an EC key in the parameters, which RFC 5480 Section 2.1.1
+  requires. Until now they were absent, or named P-256 with `key_name="ecc"`.
+- `prepare_spki(key, for_kga=True)` leaves the public key out for a composite private key too. Until now it ignored
+  `for_kga` for these keys, but RFC 9810 allows only a zero-length BIT STRING there.
 
 # 0.2.0
 

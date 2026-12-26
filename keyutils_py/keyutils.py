@@ -1124,20 +1124,23 @@ def _prepare_spki_for_kga(
         raise ValueError("Either `add_null` or `add_params_rand_bytes` can be set, not both.")
     spki = rfc5280.SubjectPublicKeyInfo()
     spki["subjectPublicKey"] = univ.BitString("")
-    key_alg_id = None
     if key is not None:
-        key_alg_id = subject_public_key_info_from_pubkey(_to_public_key(key), use_rsa_pss=use_pss)["algorithm"]
+        key = _to_public_key(key)
+        is_ec = isinstance(key, DHKEMPublicKey) and key.get_oid() == rfc5480.id_ecPublicKey
+        if key_name == "ecc" and (is_ec or isinstance(key, ec.EllipticCurvePublicKey)):
+            key_name = None  # the key says the same and names its curve
     if key_name and key_name in _KGA_KEY_NAMES_2_OID:
         spki["algorithm"]["algorithm"] = _KGA_KEY_NAMES_2_OID[key_name]
-    elif key_alg_id is not None:
+        if key_name == "ecc":
+            ec_params = rfc5480.ECParameters()
+            ec_params["namedCurve"] = rfc5480.secp256r1
+            spki["algorithm"]["parameters"] = univ.Any(encode_to_der(ec_params))
+    elif key is not None:
+        key_alg_id = subject_public_key_info_from_pubkey(public_key=key, use_rsa_pss=use_pss)["algorithm"]
         spki["algorithm"]["algorithm"] = key_alg_id["algorithm"]
-    # RFC 5480 Section 2.1.1: the parameters of id-ecPublicKey MUST always be present.
-    if key_alg_id is not None and key_alg_id["algorithm"] == spki["algorithm"]["algorithm"] == rfc5480.id_ecPublicKey:
-        spki["algorithm"]["parameters"] = key_alg_id["parameters"]
-    elif key_name == "ecc":
-        ec_params = rfc5480.ECParameters()
-        ec_params["namedCurve"] = rfc5480.secp256r1
-        spki["algorithm"]["parameters"] = univ.Any(encode_to_der(ec_params))
+        if key_alg_id["algorithm"] == rfc5480.id_ecPublicKey:
+            # RFC 5480 Section 2.1.1: the parameters MUST always be present.
+            spki["algorithm"]["parameters"] = key_alg_id["parameters"]
     if add_null:
         spki["algorithm"]["parameters"] = univ.Null("")
     if add_params_rand_bytes:
@@ -1162,7 +1165,7 @@ def prepare_subject_public_key_info(
     if add_null and add_params_rand_bytes:
         raise ValueError("Either `add_null` or `add_params_rand_bytes` can be set, not both.")
 
-    if isinstance(key, AbstractCompositePrivateKey):
+    if isinstance(key, AbstractCompositePrivateKey) and not for_kga:
         public_key_obj = key.public_key()
         pub_bytes = public_key_obj.public_bytes_raw()
         spki = rfc5280.SubjectPublicKeyInfo()
