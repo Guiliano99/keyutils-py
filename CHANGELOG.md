@@ -5,6 +5,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+# 0.1.0
+
 ## Added
 
 - `KeyUtilsError` and its subclasses carry the `PKIFailureInfo` name and bit of RFC 9810 (`failinfo`, `bit_num`,
