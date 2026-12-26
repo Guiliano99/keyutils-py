@@ -24,6 +24,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Fixed
 
+- `load_private_key_from_one_asym_key` and `load_private_key_from_file` refuse a private key whose public key is a
+  BIT STRING with unused bits with `InvalidKeyData`. Leading zero bits could be missing in the public key, and the key
+  was still loaded as a matching one. For a DSA or DH key with an empty public key they raise `InvalidKeyData` too, not
+  the `PyAsn1Error` of pyasn1.
+- `load_public_key_from_spki` loads a DSA or DH key from the `publicKey` field of a decoded `CertTemplate` (RFC 4211). It
+  refused the key as malformed because of the tag of the field.
 - `verify_signature_with_alg_id` accepts absent parameters for RSA PKCS #1 v1.5 with SHA-2, as RFC 4055 Section 5 and
   RFC 5754 Section 3.2 require. It raised `BadSigAlgIDParams` for a received `sha256WithRSAEncryption` without NULL. With
   SHA-1 and SHA-3 it still needs NULL, and so do `sign_with_alg_id` and `validate_sig_alg_id` for every hash.
