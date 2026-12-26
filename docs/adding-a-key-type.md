@@ -307,6 +307,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 | `sign_data`, `verify_signature` (P) | round trip; tampered: error | `test_ml_dsa_sign_verify` |
 | `sign_with_alg_id`, `verify_signature_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
 | `check_consistency_sig_alg_id_and_key` (P) | own OIDs pass for both halves; foreign OID `BadSigAlgID` | `test_sig_alg_id_key_consistency` |
+| `check_consistency_sig_alg_id_and_spki` (P) | own OID passes; foreign OID `BadSigAlgID` | `test_sig_alg_id_spki_consistency` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
 | `prepare_sig_alg_id` (P) | OID per hash, default without a hash; passes `validate_sig_alg_id` | `test_prepare_sig_alg_id` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |

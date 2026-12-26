@@ -16,7 +16,8 @@
   :func:`get_supported_pq_stfl_algorithms`, :func:`get_key_name`.
 * SPKI: :func:`prepare_spki`, :func:`prepare_subject_public_key_info`,
   :func:`subject_public_key_info_from_pubkey`.
-* Algorithm-identifier builders + validator: :func:`validate_sig_alg_id`,
+* Algorithm-identifier builders + validators: :func:`validate_sig_alg_id`,
+  :func:`check_consistency_sig_alg_id_and_spki`,
   :func:`prepare_alg_id`, :func:`prepare_sig_alg_id`, :func:`prepare_hash_alg_id`,
   :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`,
   :func:`decode_alg_id_parameters`.
@@ -48,6 +49,8 @@ from keyutils_py.enums import KeySaveType, SigAlgParametersSpec
 from keyutils_py.exceptions import (
     BadAlg,
     BadAsn1Data,
+    BadSigAlgID,
+    BadSigAlgIDParams,
     InvalidKeyCombination,
     InvalidKeyData,
     MissingOQSDependencyError,
@@ -100,6 +103,7 @@ from keyutils_py.oids import (
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     TRAD_SIG_NAME_2_OID,
     get_curve_name_by_oid,
+    get_sig_alg_info,
     hash_name_to_instance,
     id_rsa_kem_spki,
     may_return_oid_to_name,
@@ -158,6 +162,99 @@ def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     from keyutils_py.compute import _validate_sig_alg_id  # pylint: disable=import-outside-toplevel
 
     _validate_sig_alg_id(alg_id)
+
+
+def _pss_key_loads_without_parameters(spki: rfc5280.SubjectPublicKeyInfo) -> bool:
+    """Tell whether the RSA key in ``spki`` loads as an ``id-RSASSA-PSS`` key without parameters."""
+    without_parameters = rfc5280.SubjectPublicKeyInfo()
+    without_parameters["algorithm"] = prepare_alg_id(rfc9481.id_RSASSA_PSS)
+    without_parameters["subjectPublicKey"] = spki["subjectPublicKey"]
+    try:
+        load_public_key_from_spki(without_parameters)
+    except InvalidKeyData:
+        return False
+    return True
+
+
+def check_consistency_sig_alg_id_and_spki(
+    alg_id: rfc9480.AlgorithmIdentifier, spki: rfc5280.SubjectPublicKeyInfo
+) -> None:
+    """Check that a signature ``AlgorithmIdentifier`` may be used with the key of a ``SubjectPublicKeyInfo``.
+
+    A loaded key does not say everything: an ``id-RSASSA-PSS`` key becomes a plain RSA key without its parameters, and
+    the two OIDs of a composite key with an RSA half give the same key. So this function checks more than
+    :func:`keyutils_py.check_consistency_sig_alg_id_and_key`, which it calls first:
+
+    * An ``id-RSASSA-PSS`` key is only for RSASSA-PSS (RFC 4055 Section 1.2).
+    * If that key has parameters, the signature has the same hash and MGF1 hash, and a salt that is not shorter
+      (Section 3.3, case 3). An absent field stands for its DEFAULT value. A SHAKE identifier (RFC 8702) has no
+      parameters, so it does not match. An ``rsaEncryption`` key and a key without parameters set no limit (cases 1
+      and 2).
+    * A composite signature has the OID of its key, so a key for RSASSA-PSS is not for PKCS #1 v1.5.
+
+    The parameters of an ``id-RSASSA-PSS`` key are read before the key is loaded. Two rules are stricter than RFC 4055
+    Section 3.1: the hash and the MGF1 hash are equal, which the RFC only recommends, and a key that writes out the
+    DEFAULT hash, mask generation function or salt length is refused, because its loader reads only DER. In the
+    signature a DEFAULT value may be written out.
+
+    One rule is **not** checked: an ML-DSA or SLH-DSA key passes for the pure and for the pre-hash OIDs of its set,
+    whichever of them its SubjectPublicKeyInfo has. RFC 9909 Section 8 allows an SLH-DSA key only its own OID, and
+    RFC 9881 Section 8.3 does not allow HashML-DSA at all.
+
+    The other parameters of ``alg_id`` are not looked at; :func:`validate_sig_alg_id` checks them.
+
+    :param alg_id: The signature algorithm identifier.
+    :param spki: The key. It is not changed.
+    :raises BadSigAlgID: If the key does not fit ``alg_id`` or is not a signature key, or if ``alg_id`` is no signature
+        algorithm.
+    :raises BadSigAlgIDParams: If an ``id-RSASSA-PSS`` key has parameters, and they or those of the signature cannot be
+        read or do not match. It is a ``BadSigAlgID``.
+    :raises BadAlg: If the algorithm of the key is not supported.
+    :raises InvalidKeyData: If the key is malformed, see :func:`load_public_key_from_spki` for this and other errors.
+    """
+    from keyutils_py.compute import (  # pylint: disable=import-outside-toplevel
+        check_consistency_sig_alg_id_and_key,
+    )
+
+    key_oid, sig_oid = spki["algorithm"]["algorithm"], alg_id["algorithm"]
+    is_pss_key = key_oid == rfc9481.id_RSASSA_PSS
+    # The identifier of the key has the form of a signature identifier, so the same function reads its parameters.
+    key_info = get_sig_alg_info(spki["algorithm"]) if is_pss_key and spki["algorithm"]["parameters"].isValue else None
+    try:
+        key = load_public_key_from_spki(spki)
+    except InvalidKeyData as err:
+        if key_info is None or not _pss_key_loads_without_parameters(spki):
+            raise
+        raise BadSigAlgIDParams(
+            "The parameters of the id-RSASSA-PSS key can be read, but they are not DER. Most likely a DEFAULT value is "
+            "written out (SHA-1, MGF1 with SHA-1, saltLength 20): DER leaves it out."
+        ) from err
+    except NotImplementedError as err:
+        raise BadAlg(f"The key algorithm {may_return_oid_to_name(key_oid)} is not supported.") from err
+
+    check_consistency_sig_alg_id_and_key(alg_id, key)
+    info = get_sig_alg_info(sig_oid)
+    if info.family == "composite" and key_oid != sig_oid:
+        raise BadSigAlgID(
+            f"The composite signature {info.name} does not match the key {may_return_oid_to_name(key_oid)}."
+        )
+    if is_pss_key and not info.pss:
+        raise BadSigAlgID(
+            f"An id-RSASSA-PSS key is only for RSASSA-PSS signatures, not for {info.name} (RFC 4055 Section 1.2)."
+        )
+    if key_info is None:
+        return
+    sig_info = get_sig_alg_info(alg_id)
+    if (sig_info.hash_alg, sig_info.mgf1_hash_alg) != (key_info.hash_alg, key_info.mgf1_hash_alg):
+        raise BadSigAlgIDParams(
+            f"The signature has the hash {sig_info.hash_alg}, but the id-RSASSA-PSS key asks for {key_info.hash_alg} "
+            "(RFC 4055 Section 3.3)."
+        )
+    if (sig_info.salt_length or 0) < (key_info.salt_length or 0):
+        raise BadSigAlgIDParams(
+            f"The saltLength of the signature ({sig_info.salt_length}) is less than that of the key "
+            f"({key_info.salt_length}) (RFC 4055 Section 3.3)."
+        )
 
 
 def _cast_to_bytes(data: Union[bytes, str, base.Asn1Item]) -> bytes:
@@ -1450,6 +1547,7 @@ __all__ = [
     "subject_public_key_info_from_pubkey",
     # AlgorithmIdentifier helpers
     "validate_sig_alg_id",
+    "check_consistency_sig_alg_id_and_spki",
     "prepare_alg_id",
     "prepare_hash_alg_id",
     "prepare_mgf1_alg_id",
