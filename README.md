@@ -128,8 +128,12 @@ spki = prepare_spki(for_kga=True, key_name="rsa")  # empty-key SPKI
 ### 6. AlgorithmIdentifier-driven sign/verify
 
 ```python
-from keyutils_py import sign_with_alg_id, verify_signature_with_alg_id, validate_sig_alg_id
-from keyutils_py.keyutils import prepare_rsa_pss_alg_id
+from keyutils_py import (
+    prepare_rsa_pss_alg_id,
+    sign_with_alg_id,
+    validate_sig_alg_id,
+    verify_signature_with_alg_id,
+)
 
 alg_id = prepare_rsa_pss_alg_id("sha256")
 validate_sig_alg_id(alg_id)  # raises BadSigAlgIDParams if malformed
@@ -181,14 +185,14 @@ The everyday surface lives at the top level:
 
 | Concern | Functions |
 |---|---|
-| Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
+| Lifecycle | `generate_key`, `generate_key_based_on_alg_id`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
 | In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
-| Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id` |
+| Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id`, `prepare_sig_alg_id`, `prepare_rsa_pss_alg_id` |
 | Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
 | CMS SignerInfo digest | `cms_digest_algs`, `PURE_PQ_SIG_NAME_2_OID`, `prepare_hash_alg_id` |
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id`, `compute_ecdh` |
-| SPKI | `prepare_spki` |
-| Inspection | `get_key_name`, `estimate_key_security_strength` |
+| SPKI | `prepare_spki`, `subject_public_key_info_from_pubkey` |
+| Inspection | `get_key_name`, `get_supported_pq_algorithms`, `estimate_key_security_strength` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
@@ -196,7 +200,7 @@ Power-user helpers live in topic submodules:
 
 | Submodule | Contents |
 |---|---|
-| `keyutils_py.keyutils` | `prepare_alg_id`, `prepare_sig_alg_id`, `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `decode_alg_id_parameters`, `generate_key_based_on_alg_id`, `subject_public_key_info_from_pubkey`, `prepare_subject_public_key_info`, `get_supported_pq_algorithms`, `get_supported_pq_stfl_algorithms`, `load_pq_stfl_keys_from_dir`, `modify_pq_stateful_sig_private_key` |
+| `keyutils_py.keyutils` | `prepare_alg_id`, `prepare_mgf1_alg_id`, `decode_alg_id_parameters`, `prepare_subject_public_key_info`, `get_supported_pq_stfl_algorithms`, `load_pq_stfl_keys_from_dir`, `modify_pq_stateful_sig_private_key` |
 | `keyutils_py.compute` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake` |
 | `keyutils_py.oids` | `SIG_ALG_OID_2_PARAMETERS_SPEC`, the OID tables |
 | `keyutils_py.enums` | `SigAlgParametersSpec`, `KeySaveType` |

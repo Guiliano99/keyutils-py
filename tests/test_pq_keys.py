@@ -20,6 +20,7 @@ from pyasn1.type import univ
 
 from keyutils_py import (
     generate_key,
+    get_supported_pq_algorithms,
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_spki,
@@ -30,7 +31,6 @@ from keyutils_py import (
     sign_data,
     verify_signature,
 )
-from keyutils_py.keyutils import get_supported_pq_algorithms
 from keyutils_py.utils import OQS_AVAILABLE
 from keyutils_py.data import PQ_KEYS_DIR
 from keyutils_py.enums import KeySaveType

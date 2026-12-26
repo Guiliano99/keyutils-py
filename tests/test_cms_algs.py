@@ -15,8 +15,9 @@ from keyutils_py import (
     generate_key,
     get_key_name,
     prepare_hash_alg_id,
+    prepare_rsa_pss_alg_id,
 )
-from keyutils_py.keyutils import prepare_mgf1_alg_id, prepare_rsa_pss_alg_id
+from keyutils_py.keyutils import prepare_mgf1_alg_id
 
 # RFC 9882 Table 1, written out from the RFC and not derived from the code under test.
 _RFC_9882_TABLE_1 = {

@@ -38,6 +38,9 @@ SPDX-License-Identifier: Apache-2.0 -->
   no signature key and for an OID that is no signature OID. `sign_with_alg_id` and `verify_signature_with_alg_id` match
   the key by the same rule; the text of their `BadSigAlgID` errors changed. The parameters are not looked at, that is
   the task of `validate_sig_alg_id`. An RSA key fits `rsaEncryption` too, which signing refuses because it names no hash.
+- `keyutils_py` exports `generate_key_based_on_alg_id`, `get_supported_pq_algorithms`, `prepare_rsa_pss_alg_id` and
+  `subject_public_key_info_from_pubkey` ([#38](https://github.com/Guiliano99/keyutils-py/issues/38)). The import from
+  `keyutils_py.keyutils` still works.
 - `cms_digest_algs(key_name, signed_attrs=True)` returns the names of the digests that a signer may put in the
   `digestAlgorithm` of a CMS SignerInfo, the default first: for EdDSA (RFC 8419), ML-DSA (RFC 9882 Section 3.3 and
   Table 1) and SLH-DSA (RFC 9814 Section 4). It returns `None` for a key without such a rule, e.g. RSA and ECDSA.

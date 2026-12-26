@@ -13,12 +13,15 @@ Public top-level surface (most callers stop here)::
 
     from keyutils_py import (
         generate_key,  # keyutils
+        generate_key_based_on_alg_id,  # keyutils
         sign_data,
         verify_signature,  # compute
         sign_with_alg_id,  # compute
         verify_signature_with_alg_id,  # compute
         validate_sig_alg_id,  # keyutils
         prepare_sig_alg_id,  # keyutils
+        prepare_rsa_pss_alg_id,  # keyutils
+        subject_public_key_info_from_pubkey,  # keyutils
         check_consistency_sig_alg_id_and_key,  # compute
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
@@ -35,6 +38,7 @@ Public top-level surface (most callers stop here)::
         encrypt_data_with_public_key_alg_id,  # compute
         decrypt_data_with_public_key_alg_id,  # compute
         get_key_name,  # keyutils
+        get_supported_pq_algorithms,  # keyutils
         get_pq_stateful_sig_index_from_sig,  # keyutils
         estimate_key_security_strength,  # security
         is_nist_approved_xmss,  # security
@@ -87,8 +91,10 @@ from keyutils_py.keyutils import (
     check_public_key_is_not_unique,
     generate_different_public_key,
     generate_key,
+    generate_key_based_on_alg_id,
     get_key_name,
     get_pq_stateful_sig_index_from_sig,
+    get_supported_pq_algorithms,
     load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_file,
@@ -96,10 +102,12 @@ from keyutils_py.keyutils import (
     manipulate_sig_based_on_key,
     prepare_hash_alg_id,
     prepare_one_asymmetric_key,
+    prepare_rsa_pss_alg_id,
     prepare_sig_alg_id,
     prepare_spki,
     private_key_to_private_numbers,
     save_key,
+    subject_public_key_info_from_pubkey,
     validate_sig_alg_id,
 )
 from keyutils_py.oids import SIG_ALG_OID_2_INFO, SigAlgInfo, get_sig_alg_info
@@ -122,6 +130,7 @@ from keyutils_py.types import (
 __all__ = [
     # Key lifecycle
     "generate_key",
+    "generate_key_based_on_alg_id",
     "generate_different_public_key",
     "prepare_one_asymmetric_key",
     "save_key",
@@ -137,6 +146,7 @@ __all__ = [
     "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
     "prepare_sig_alg_id",
+    "prepare_rsa_pss_alg_id",
     "check_consistency_sig_alg_id_and_key",
     "get_sig_alg_info",
     "SigAlgInfo",
@@ -168,12 +178,14 @@ __all__ = [
     "encrypt_data_with_public_key_alg_id",
     "decrypt_data_with_public_key_alg_id",
     # SPKI
+    "subject_public_key_info_from_pubkey",
     "prepare_spki",
     # Inspection
     "check_if_private_key_in_list",
     "check_public_key_is_not_unique",
     "private_key_to_private_numbers",
     "get_key_name",
+    "get_supported_pq_algorithms",
     "get_pq_stateful_sig_index_from_sig",
     "estimate_key_security_strength",
     "is_private_key",
