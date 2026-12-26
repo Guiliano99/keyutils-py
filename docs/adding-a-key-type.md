@@ -91,9 +91,9 @@ files change: split into stacked PRs (classes, tables, factory first).
 2. `oids.py`: add `<ALG>_OID_2_NAME` (value `<key name>-<hash>`), merge it into
    `TRAD_SIG_OID_2_NAME`, and add the table with `MUST_BE_ABSENT` or `MUST_BE_NULL` to
    `_build_sig_alg_rows`: it makes the rows of `SIG_ALG_OID_2_INFO`, and
-   `SIG_ALG_OID_2_PARAMETERS_SPEC` is a view of them. `MUST_BE_NULL` also needs the name in the
-   NULL branch of `prepare_sig_alg_id` (only `rsa` has it). Proof: `validate_sig_alg_id` accepts the right
-   parameters and raises `BadSigAlgIDParams` for the wrong ones.
+   `SIG_ALG_OID_2_PARAMETERS_SPEC` is a view of them. `prepare_sig_alg_id` reads the row, too: it
+   writes NULL for `MUST_BE_NULL`. Proof: `validate_sig_alg_id` accepts the right parameters and
+   raises `BadSigAlgIDParams` for the wrong ones.
 3. Give the classes a `name` property, or add them to `KEY_CLASS_MAPPING` (keyed by the class
    `__name__`): it MUST equal the prefix of the OID-table values. Proof: `get_key_name`.
 4. `types.py`: import both classes and add them to `__all__`, `TradSignKey` and
@@ -115,8 +115,9 @@ files change: split into stacked PRs (classes, tables, factory first).
 7. `keyutils.py`: add the private class to `_is_private_key`, to the `save_key` guard and to
    its PKCS#8 branch. Proof: `save_key` then `load_private_key_from_file` gives an equal key,
    with and without a password; `prepare_spki(private)` reloads to `key.public_key()`.
-8. `compute.py`: add a branch to `sign_data` and `verify_signature` (default hash); without it
-   both raise `NotImplementedError` (loading needs no `compute.py` change, signing does). Add both
+8. `compute.py`: add a branch to `sign_data` and `verify_signature` (default hash; a new option is
+   a keyword-only parameter, there is no `**kwargs`); without it both raise `NotImplementedError`
+   (loading needs no `compute.py` change, signing does). Add both
    classes to `_TRAD_SIG_KEY_TYPES` under the key name: `_check_key_matches` then accepts only the
    family OIDs (`BadSigAlgID` otherwise) and refuses them for foreign keys, for
    `check_consistency_sig_alg_id_and_key` and both `*_with_alg_id` functions. Add a branch to
@@ -173,7 +174,7 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
 6. Fixtures: `keyutils_py/data/keys/pq_keys/private-key-<name>-<seed|raw>.pem`, from another
    implementation where one exists.
 
-No change: `sign_data`, `verify_signature`, `get_key_name`, `validate_sig_alg_id`,
+No change: `sign_data`, `verify_signature`, `get_key_name`, `validate_sig_alg_id`, `prepare_sig_alg_id`,
 `estimate_key_security_strength` (when `nist_level` exists). `sign_with_alg_id` and
 `verify_signature_with_alg_id` compare the OID with `key.get_oid()` (`_check_key_matches`). Proof: a foreign OID raises
 `BadSigAlgID` in both (model: `tests/test_key_oid_binding.py`).
@@ -271,9 +272,9 @@ do not change.
    library called directly; both directions. Models: `TestFixtureLoad` and
    `TestSignVerify.test_verify_accepts_other_hashes` in `tests/test_trad_keys.py`. Copy only the
    assertion of `TestCrossBackendInterop` (`tests/test_cryptography_backend.py`): it is one
-   direction and sets private attributes. RSA keys are not loaded from files and
-   `verify_signature` has no RSA branch: use `generate_key_based_on_alg_id` and
-   `verify_signature_with_alg_id`.
+   direction and sets private attributes. RSA keys are not loaded from files: use
+   `generate_key_based_on_alg_id`. `sign_data` and `verify_signature` take them, see
+   `tests/test_sign_verify_by_name.py`.
 6. Add `docs/adr/NNNN-<alg>-backed-by-<library>.md`, numbered after the highest ADR on the
    target branch and on open changes: the decision, `## Policy` (what generate, sign and verify
    accept), `## Differences to <old library>`. `CHANGELOG.md`: `Changed`, `Not supported`.
@@ -281,11 +282,13 @@ do not change.
 ## 4. The exposed functions matrix
 
 P = in `keyutils_py/__init__.py` `__all__`. K = public in `keyutils_py.keyutils` only (import it
-from there): `generate_key_based_on_alg_id`, `prepare_alg_id`, `prepare_sig_alg_id`,
-`modify_pq_stateful_sig_private_key` are K, not P. Scope: signature functions take traditional,
-PQ and stateful keys; `compute_encaps`, `compute_decaps` KEMs; `compute_ecdh` key agreement.
-`prepare_sig_alg_id` raises `BadAlg` for PQ and stateful keys (use `prepare_alg_id(<OID>)`). A
-new family changes two tests that pin the family listings: `test_pq_keys` and `test_smoke`.
+from there): `generate_key_based_on_alg_id`, `prepare_alg_id`, `modify_pq_stateful_sig_private_key`
+are K, not P. Scope: signature functions take traditional, PQ and stateful keys; `compute_encaps`,
+`compute_decaps` KEMs; `compute_ecdh` key agreement. `prepare_sig_alg_id` takes a key of every
+signature family and raises `BadAlg` for any other key. For PQ, stateful and composite keys the OID
+comes from `key.get_oid()`; for an ML-DSA or SLH-DSA key a `hash_alg` with a row in
+`PQ_SIG_PRE_HASH_OID_2_NAME` selects the pre-hash OID. A new family changes two tests that pin the
+family listings: `test_pq_keys` and `test_smoke`.
 
 | Function (scope) | What a new key must do; proving assertion | Model test |
 |---|---|---|
@@ -301,7 +304,7 @@ new family changes two tests that pin the family listings: `test_pq_keys` and `t
 | `*_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
 | `check_consistency_sig_alg_id_and_key` (P) | own OIDs pass for both halves; foreign OID `BadSigAlgID` | `test_sig_alg_id_key_consistency` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
-| `prepare_sig_alg_id` (K) | OID per hash; passes `validate_sig_alg_id` | `test_ecdsa_eddsa_sign` |
+| `prepare_sig_alg_id` (P) | OID per hash, default without a hash; passes `validate_sig_alg_id` | `test_prepare_sig_alg_id` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |
 | `compute_ecdh` (P) | agreement keys: equal secrets | `test_dispatch` |
 | `manipulate_sig_based_on_key` (P) | verify raises `InvalidSignature` | skeleton, section 5 |
@@ -347,6 +350,7 @@ from keyutils_py import (
     load_private_key_from_file,
     load_public_key_from_file,
     manipulate_sig_based_on_key,
+    prepare_sig_alg_id,
     prepare_spki,
     save_key,
     sign_data,
@@ -355,7 +359,7 @@ from keyutils_py import (
     verify_signature,
 )
 from keyutils_py.exceptions import BadAlg, BadSigAlgID, BadSigAlgIDParams
-from keyutils_py.keyutils import generate_key_based_on_alg_id, prepare_alg_id, prepare_sig_alg_id
+from keyutils_py.keyutils import generate_key_based_on_alg_id, prepare_alg_id
 from keyutils_py.types import DSAPrivateKey, DSAPublicKey  # NEW
 from tests.conftest import DATA_KEYS_DIR
 

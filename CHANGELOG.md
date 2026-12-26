@@ -47,6 +47,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `prepare_hash_alg_id` has the keyword `with_null` and is exported from `keyutils_py`. `with_null=False` leaves the
   parameters of SHA-1 and SHA-2 out, the form for a CMS digest algorithm (RFC 5754 Section 2 requires it for SHA-2,
   RFC 3370 Section 2.1 recommends it for SHA-1). The default still writes NULL, the form that RSASSA-PSS and MGF1 need.
+- `prepare_sig_alg_id` builds the identifier for a key of every signature family and is exported from `keyutils_py`.
+  Before, it raised `BadAlg` for ML-DSA, SLH-DSA, Falcon, HSS, XMSS, XMSSMT and composite keys. `hash_alg` is now
+  `None` by default, which is still `sha256` for RSA, ECDSA and DSA. With an ML-DSA or SLH-DSA key, the hash of its
+  pre-hash OID (`sha512` for ML-DSA) selects HashML-DSA or HashSLH-DSA; every other hash gives the pure OID.
+  `use_rsa_pss=True` selects the `-pss` OID of a composite key with RSA. An object that is no key raises `BadAlg`
+  instead of `ValueError`.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
@@ -109,6 +115,11 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `save_key` writes a `DSAPrivateKey` as PKCS#8 PEM, encrypted with the same
   PBES2 scheme and default password as the other key types; `save_type` is
   ignored. The file loads back with `load_private_key_from_file`.
+- `sign_data` signs with an RSA key without `use_rsa_pss=True`, too: PKCS#1 v1.5 with `hash_alg` (default `sha256`).
+  Before, it raised `NotImplementedError`. `verify_signature` takes RSA keys: PKCS#1 v1.5, and RSASSA-PSS with
+  `use_rsa_pss`, `hash_alg` (SHAKE128 and SHAKE256 too) and `salt_length`, with the defaults of `sign_data`. It refuses an
+  RSASSA-PSS signature whose message hash differs from the MGF1 hash (`second_hash_alg`, for negative tests).
+  `keyutils_py.types` exports `RSAPrivateKey`.
 
 ## Changed
 
@@ -117,6 +128,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
 - Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
   took 0.8 to 2.2 seconds for each key.
+- FrodoKEM keys work without liboqs in all functions, with the bundled Python code: `generate_key`, `save_key`, the
+  loaders, `compute_encaps` and `compute_decaps` raised `MissingOQSDependencyError`, although the key classes and the
+  composite and Chempat keys with FrodoKEM did not need it. `get_supported_pq_algorithms` lists them without liboqs
+  too. The Python code is slow, about one to three seconds to generate a key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
@@ -193,6 +208,10 @@ SPDX-License-Identifier: Apache-2.0 -->
   (RFC 8554, Section 6 allows 1 to 8), an HSS public key must have the exact
   length, and an LMS signature whose LM-OTS type differs from the key's is
   rejected. Keys with 9 levels can still be generated for negative tests.
+- **Breaking:** `sign_data` and `verify_signature` have keyword-only options instead of `**kwargs`. An unknown option,
+  such as `hash_algo="sha512"`, raises a `TypeError`. Before, most key types ignored it and signed with the default
+  hash. This includes `use_pre_hash` for `sign_data` and `second_hash_alg` for `verify_signature`, which never had an
+  effect. The names and defaults of the options do not change.
 
 ## Removed
 

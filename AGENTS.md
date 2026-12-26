@@ -169,9 +169,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`,
 `validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`,
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
-`MissingOQSDependencyError`. The README's submodule table (`keyutils_py.spki`, `.gen`, `.info`,
-`.keystore`, `.algid_utils`, `.rsa_pss`), its `keyutils_py.rsa_pss` import example and
-`manipulate_bytes_based_on_key` are stale: none of them exists in `keyutils_py/`.
+`MissingOQSDependencyError`. The README lists them by topic, and the public names of the submodules.
 
 ## Setup and gates
 
