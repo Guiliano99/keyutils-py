@@ -5,18 +5,15 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
-## Added
-
-- `keyutils_py` exports `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid`, `ML_DSA_PRE_HASH_OID_2_NAME`,
-  `encode_to_der`, `try_decode_pyasn1` and `BadAlg`. Until now they had to be imported from the submodules `oids`,
-  `asn1utils` and `exceptions`, which still works.
-
 # 0.2.0
 
 There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.
 
 ## Added
 
+- `keyutils_py` exports `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid`, `ML_DSA_PRE_HASH_OID_2_NAME`,
+  `encode_to_der`, `try_decode_pyasn1` and `BadAlg`. Until now they had to be imported from the submodules `oids`,
+  `asn1utils` and `exceptions`, which still works.
 - `KeyUtilsError` and its subclasses carry the `PKIFailureInfo` name and bit of RFC 9810 (`failinfo`, `bit_num`,
   `get_failinfo()`), and take a `failinfo=` argument that sets both
   ([#53](https://github.com/Guiliano99/keyutils-py/issues/53)).
