@@ -41,6 +41,7 @@ from pyasn1.error import PyAsn1Error
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5990, rfc8017, rfc9480, rfc9481
 
+from keyutils_py._hash_table import get_hash_info
 from keyutils_py.data_objects import FixedSHAKE128, FixedSHAKE256
 from keyutils_py.exceptions import (
     BadAlg,
@@ -137,6 +138,14 @@ def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier, *, received: bool 
 # ---------------------------------------------------------------------------
 
 
+def _hash_name(hash_alg: Optional[str]) -> Optional[str]:
+    """Return ``hash_alg`` as the hash table has it, in small letters. ``None`` stays, and so does a hash object.
+
+    :raises ValueError: If the name is not in the hash table.
+    """
+    return get_hash_info(hash_alg).name if isinstance(hash_alg, str) else hash_alg
+
+
 def _get_pss_padding(hash_algorithm: hashes.HashAlgorithm, salt_length: Optional[int]) -> padding.PSS:
     """Return the padding with MGF1 over ``hash_algorithm``; ``None`` is a salt as long as the digest, 0 is no salt."""
     return padding.PSS(
@@ -158,7 +167,9 @@ def sign_data_rsa_pss(
     :param salt_length: The salt length in bytes: ``None`` is the digest size of ``hash_alg``, 0 is no salt.
     :param second_hash_alg: Another hash for the message, for negative tests: ``hash_alg`` then only gives the MGF1
         hash and the default salt length. Ignored with SHAKE.
+    :raises ValueError: If a hash name is not known.
     """
+    hash_alg, second_hash_alg = _hash_name(hash_alg), _hash_name(second_hash_alg)
     if hash_alg in {"shake128", "shake256"}:
         return _sign_data_rsa_pss_shake(private_key, data, hash_alg, salt_length)
 
@@ -312,7 +323,7 @@ def sign_data(
 
     * Stateful-hash keys (HSS / XMSS / XMSSMT) sign the message bytes directly.
     * ML-DSA and SLH-DSA keys honour ``ctx``, and ``hash_alg`` for the pre-hash mode: ``sha512`` for ML-DSA, the
-      hash of the parameter set for SLH-DSA. Another hash name is ignored: the signature is a pure one.
+      hash of the parameter set for SLH-DSA. Another known hash is ignored: the signature is a pure one.
     * Falcon keys ignore ``hash_alg`` and refuse a ``ctx``.
     * Composite-sig (hybrid) keys honour ``ctx`` and ``use_pss``; the other options raise ``TypeError``.
     * RSA keys sign PKCS#1 v1.5 with ``hash_alg``, or RSASSA-PSS with ``use_rsa_pss=True``: see
@@ -326,7 +337,8 @@ def sign_data(
 
     :param data: The message bytes to sign.
     :param key: The signature private key selecting the algorithm.
-    :param hash_alg: The hash name. The default is ``sha256`` for RSA, EC and DSA keys, and no pre-hash for PQ keys.
+    :param hash_alg: The hash name, in any case. The default is ``sha256`` for RSA, EC and DSA keys, and no pre-hash for
+        PQ keys.
     :param ctx: The context string of ML-DSA, SLH-DSA and composite signatures.
     :param use_rsa_pss: Sign with RSASSA-PSS instead of PKCS#1 v1.5 (RSA keys).
     :param salt_length: The RSASSA-PSS salt length in bytes: ``None`` is the digest size, 0 is no salt.
@@ -334,6 +346,8 @@ def sign_data(
         negative tests: :func:`verify_signature` refuses the signature. Ignored with SHAKE and PKCS#1 v1.5.
     :param use_pss: Sign with the RSASSA-PSS variant of the combination (composite keys with an RSA half).
     :raises TypeError: If the key would use another hash or padding than an option says, see above.
+    :raises ValueError: If ``hash_alg`` is not a known hash name, also if the key ignores it. Stateful-hash keys do not
+        look at it.
     :raises NotImplementedError: If ``key`` is not a supported signature key type.
     """
     if isinstance(key, PQHashStatefulSigPrivateKey):
@@ -344,6 +358,7 @@ def sign_data(
             key, hash_alg=hash_alg, use_rsa_pss=use_rsa_pss, salt_length=salt_length, second_hash_alg=second_hash_alg
         )
         return key.sign(data, ctx=ctx, use_pss=use_pss)
+    hash_alg = _hash_name(hash_alg)
     if isinstance(key, PQSignaturePrivateKey):
         require_oqs_if_needed(key.name)
         return key.sign(data, hash_alg=key.check_hash_alg(hash_alg), ctx=ctx)
@@ -391,6 +406,7 @@ def verify_signature(
     :param use_pre_hash: ``data`` is already hashed with ``hash_alg`` (ML-DSA and SLH-DSA).
     :raises cryptography.exceptions.InvalidSignature: If the signature does not verify.
     :raises TypeError: If the key would use another hash or padding than an option says, see :func:`sign_data`.
+    :raises ValueError: If ``hash_alg`` is not a known hash name, see :func:`sign_data`.
     :raises NotImplementedError: If ``public_key`` is not a supported signature key type.
     """
     if isinstance(public_key, PQHashStatefulSigPublicKey):
@@ -403,6 +419,7 @@ def verify_signature(
         )
         public_key.verify(signature=signature, data=data, ctx=ctx, use_pss=use_pss)
         return
+    hash_alg = _hash_name(hash_alg)
     if isinstance(public_key, PQSignaturePublicKey):
         require_oqs_if_needed(public_key.name)
         public_key.verify(

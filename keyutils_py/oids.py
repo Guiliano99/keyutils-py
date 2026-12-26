@@ -682,10 +682,11 @@ def get_curve_name_by_oid(oid: univ.ObjectIdentifier) -> str:
 
 
 def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:
-    """Return the :mod:`cryptography` hash instance for *alg* (e.g. ``"sha256"``)."""
+    """Return the :mod:`cryptography` hash instance for *alg* (e.g. ``"sha256"``), in small letters.
+
+    :raises ValueError: If ``alg`` is not exactly a name of the hash table, such as ``rsa-sha256``.
+    """
     try:
-        if "-" in alg:
-            return HASHES[alg.split("-")[1]].algorithm
         return HASHES[alg].algorithm
     except KeyError as err:
         raise ValueError(f"Unsupported hash algorithm: {alg}") from err

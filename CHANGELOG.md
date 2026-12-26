@@ -16,11 +16,19 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- **Breaking:** `sign_data`, `verify_signature`, `sign_data_rsa_pss`, `prepare_sig_alg_id` and `prepare_rsa_pss_alg_id`
+  check the hash name against the hash table. A name such as `md5` or `md5-sha256` raises `ValueError`, or `BadAlg` in
+  `prepare_sig_alg_id`. Before, `md5-sha256` signed with SHA-256, the empty string stood for SHA-256, and ML-DSA,
+  SLH-DSA, Falcon and EdDSA keys ignored an unknown name. `hash_name_to_instance` no longer takes `rsa-sha256`; pass
+  `sha256`.
 - `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
   them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 
 ## Fixed
 
+- A hash name in capitals, such as `SHA512`, selects the same signature as in small letters. With an ML-DSA or SLH-DSA
+  key it gave a pure signature instead of the pre-hash one, without an error; the other keys refused it. In
+  `prepare_rsa_pss_alg_id`, `SHAKE128` gives `id-RSASSA-PSS-SHAKE128`.
 - `verify_signature_with_alg_id` accepts absent parameters for RSA PKCS #1 v1.5 with SHA-2, as RFC 4055 Section 5 and
   RFC 5754 Section 3.2 require. It raised `BadSigAlgIDParams` for a received `sha256WithRSAEncryption` without NULL. With
   SHA-1 and SHA-3 it still needs NULL, and so do `sign_with_alg_id` and `validate_sig_alg_id` for every hash.

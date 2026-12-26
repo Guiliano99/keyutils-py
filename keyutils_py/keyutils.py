@@ -237,7 +237,11 @@ def prepare_rsa_pss_alg_id(
     mgf1_hash_alg: Optional[str] = None,
     fill_random_params: bool = False,
 ) -> rfc9480.AlgorithmIdentifier:
-    """Build the ``AlgorithmIdentifier`` for RSASSA-PSS."""
+    """Build the ``AlgorithmIdentifier`` for RSASSA-PSS. The hash names may be in any case.
+
+    :raises ValueError: If a hash name is not known, or no RFC defines RSASSA-PSS with the hash (SHA-3).
+    """
+    hash_alg = get_hash_info(hash_alg).name
     if hash_alg in {"shake128", "shake256"}:
         oid = rfc9481.id_RSASSA_PSS_SHAKE128 if hash_alg == "shake128" else rfc9481.id_RSASSA_PSS_SHAKE256
         return prepare_alg_id(oid, fill_random_params=fill_random_params)
@@ -272,8 +276,8 @@ def prepare_sig_alg_id(
     * RSA, ECDSA and DSA: it selects the OID, e.g. ``ecdsa-with-SHA384`` for an EC key with ``sha384``. ``None``
       means ``sha256``.
     * ML-DSA and SLH-DSA: the hash that has a pre-hash OID for the key selects that OID (HashML-DSA with ``sha512``,
-      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other name give the pure OID**, without
-      an error.
+      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other known hash give the pure OID**,
+      without an error.
     * EdDSA, Falcon, HSS, XMSS, XMSSMT and composite: it is ignored, the key has no OID per hash.
 
     Warning: do not pass the digest algorithm of a CMS SignerInfo on as ``hash_alg`` for an ML-DSA or SLH-DSA key,
@@ -281,11 +285,12 @@ def prepare_sig_alg_id(
     (RFC 9882, RFC 9814), which is ``hash_alg=None``.
 
     :param key: The signature key, private or public.
-    :param hash_alg: The digest name (e.g. ``sha256``), or ``None`` for the default of the key.
+    :param hash_alg: The digest name (e.g. ``sha256``) in any case, or ``None`` for the default of the key.
     :param use_rsa_pss: Select RSASSA-PSS instead of PKCS#1 v1.5: ``id-RSASSA-PSS`` for an RSA key, the ``-pss`` OID
         for a composite key with an RSA half. Ignored for every other key.
-    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, or if
-        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID).
+    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, if
+        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID), or if the hash name
+        is not known (not checked for composite and stateful-hash keys).
     :raises ValueError: If RSASSA-PSS is not defined for the hash, see :func:`prepare_rsa_pss_alg_id`.
     """
     if isinstance(key, (CompositeSigPrivateKey, CompositeSigPublicKey)):
@@ -295,6 +300,11 @@ def prepare_sig_alg_id(
             raise BadAlg(f"No signature AlgorithmIdentifier with use_rsa_pss={use_rsa_pss}: {err}") from err
     if isinstance(key, (PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)):
         return prepare_alg_id(key.get_oid())
+    if hash_alg is not None:
+        try:
+            hash_alg = get_hash_info(hash_alg).name
+        except ValueError as err:
+            raise BadAlg(f"No signature AlgorithmIdentifier with hash {hash_alg!r}: the hash is not known.") from err
     if isinstance(key, (PQSignaturePrivateKey, PQSignaturePublicKey)):
         return prepare_alg_id(PQ_SIG_PRE_HASH_NAME_2_OID.get(f"{key.name}-{hash_alg}", key.get_oid()))
 
@@ -1081,7 +1091,7 @@ def subject_public_key_info_from_pubkey(
 
     oid = None
     if hash_alg is not None and isinstance(public_key, PQSignaturePublicKey):
-        checked_hash = public_key.check_hash_alg(hash_alg)
+        checked_hash = public_key.check_hash_alg(hash_alg.lower())
         if checked_hash is None:
             raise BadAlg(f"Hash {hash_alg!r} is not supported for {public_key.name}.")
         oid = PQ_NAME_2_OID.get(public_key.name + "-" + checked_hash)
