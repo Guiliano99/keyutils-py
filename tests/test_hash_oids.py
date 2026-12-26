@@ -14,7 +14,7 @@ from keyutils_py import get_rsa_oaep_padding, sign_with_alg_id
 from keyutils_py.compute import verify_rsassa_pss_from_alg_id
 from keyutils_py.exceptions import BadAsn1Data, BadSigAlgIDParams
 from keyutils_py.keyutils import prepare_hash_alg_id, prepare_mgf1_alg_id, prepare_rsa_pss_alg_id
-from keyutils_py.oids import compute_hash, get_hash_from_oid, sha_alg_name_to_oid
+from keyutils_py.oids import SLH_DSA_NAME_2_OID, compute_hash, get_hash_from_oid, sha_alg_name_to_oid
 from keyutils_py.utils import encode_to_der
 
 # Digests of b"abc" from the NIST example values for FIPS 180 and FIPS 202.
@@ -98,6 +98,18 @@ class TestHashRegistry(unittest.TestCase):
                 self.assertEqual(sha_alg_name_to_oid(name), oid)
                 self.assertEqual(get_hash_from_oid(oid), name)
 
+    def test_slh_dsa_oid_names_a_hash_only_in_pre_hash_mode(self):
+        """
+        GIVEN the OIDs of pure SLH-DSA and of HashSLH-DSA
+        WHEN their hash is looked up
+        THEN the pure OID has none and is refused as an OAEP hash, and the pre-hash OID has the one it names
+        """
+        pure = SLH_DSA_NAME_2_OID["slh-dsa-sha2-128s"]
+        self.assertIsNone(get_hash_from_oid(pure))
+        with self.assertRaises(BadAsn1Data):
+            get_rsa_oaep_padding(_oaep_params(pure, pure))
+        self.assertEqual(get_hash_from_oid(SLH_DSA_NAME_2_OID["slh-dsa-shake-128s-shake128"]), "shake128")
+
     def test_sha3_alg_id_has_no_parameters(self):
         """
         GIVEN a SHA-3 name
@@ -150,19 +162,15 @@ class TestSha3NotForRsaPssAndOaep(unittest.TestCase):
                 with self.assertRaises(BadSigAlgIDParams):
                     verify_rsassa_pss_from_alg_id(self.key.public_key(), b"data", signature, _pss_alg_id(oid))
 
-    def test_pss_sign_does_not_use_sha3(self):
+    def test_pss_sign_refuses_sha3(self):
         """
         GIVEN an RSASSA-PSS identifier that names one of the SHA-3 hashes
         WHEN sign_with_alg_id signs with it
-        THEN the signature is over the SHA-256 default, as for any hash it does not take
-
-        This records the current fallback, which does not match the identifier; it is not a wanted behaviour.
+        THEN BadSigAlgIDParams is raised
         """
-        pss = padding.PSS(mgf=padding.MGF1(hashes.SHA256()), salt_length=32)
         for name, oid in _SHA3_OIDS.items():
-            with self.subTest(name=name):
-                signature = sign_with_alg_id(self.key, _pss_alg_id(oid), b"data")
-                self.key.public_key().verify(signature, b"data", pss, hashes.SHA256())
+            with self.subTest(name=name), self.assertRaises(BadSigAlgIDParams):
+                sign_with_alg_id(self.key, _pss_alg_id(oid), b"data")
 
     def test_oaep_padding_refuses_sha3(self):
         """

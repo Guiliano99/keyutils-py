@@ -140,7 +140,7 @@ logger = logging.getLogger(__name__)
 def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     """Validate a signature ``AlgorithmIdentifier`` against the catalog.
 
-    Catalog-driven (see :data:`keyutils_py.oids.SIG_ALG_OID_2_PARAMETERS_SPEC`):
+    Catalog-driven (see :func:`keyutils_py.oids.get_sig_alg_info`, used with ``strict=True``):
     covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig.
 
     :raises BadSigAlgIDParams: parameters don't match the expected shape.

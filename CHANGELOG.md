@@ -27,7 +27,7 @@ SPDX-License-Identifier: Apache-2.0 -->
   `RSASSA-PSS-params` with the defaults of RFC 4055, refuses a `saltLength` outside 0 to 65535
   and, with `strict=True`, absent parameters where NULL is required. The table also has a row for
   rsaEncryption; `SIG_ALG_OID_2_PARAMETERS_SPEC`, now a view of the table, keeps its content.
-  Signing, verification and `validate_sig_alg_id` do not use `get_sig_alg_info` yet.
+  `sign_with_alg_id`, `verify_signature_with_alg_id` and `validate_sig_alg_id` use it.
   As hash and MGF1 hash, `RSASSA-PSS-params` may name SHA-1, SHA-2 and SHAKE only, with absent or
   NULL parameters.
 - `sha_alg_name_to_oid`, `get_hash_from_oid`, `compute_hash` and `prepare_hash_alg_id` know `sha3_224`, `sha3_256`,
@@ -337,6 +337,18 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   truncated public key) instead of the `ValueError` of `pyhsslms`, as the HSS
   key constructors already did. A truncated HSS private key, which `pyhsslms`
   parses into a different key without an error, is now rejected as well.
+- `validate_sig_alg_id`, `sign_with_alg_id`, `verify_signature_with_alg_id` and `verify_rsassa_pss_from_alg_id` read
+  `RSASSA-PSS-params` as `get_sig_alg_info` does:
+  - Omitted fields have their default values (RFC 4055 Section 3.1): SHA-1, MGF1 with SHA-1, salt length 20. Signing and
+    verifying raised `PyAsn1Error`.
+  - Trailing data (also in the MGF1 parameters), a `trailerField` other than 1, a `saltLength` outside 0 to 65535, a mask
+    generation function other than MGF1, an MGF1 hash that differs from the hash, hash parameters other than NULL, and a
+    hash that is unknown, SHA-3 or the OID of a signature algorithm raise `BadSigAlgIDParams`. `sign_with_alg_id` signed with SHA-256 or with another MGF1 hash than the identifier says. To
+    make a signature that does not match its identifier, sign with
+    `sign_data(data, key, use_rsa_pss=True, hash_alg=...)`.
+  - An `AlgorithmIdentifier` without an OID raises `BadAlg`, no longer `PyAsn1Error`.
+- `get_hash_from_oid` returns `None` for the OIDs of pure SLH-DSA, as it did for pure ML-DSA; `get_rsa_oaep_padding`
+  no longer takes them as a hash.
 - Decrypting an encrypted PKCS#8 key (`load_private_key_from_file`) refuses a
   PBKDF2 iteration count outside 1 to 10,000,000 and a `keyLength` other than
   32 with a `ValueError` before any key derivation, so a crafted file cannot
@@ -345,10 +357,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 ## Not supported
 
 - SHA-3 in an RSASSA-PSS, MGF1 or RSAES-OAEP `AlgorithmIdentifier`: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and
-  ECDSA only). `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `verify_rsassa_pss_from_alg_id` and
-  `get_rsa_oaep_padding` refuse it. `sign_with_alg_id` does not: as for any RSASSA-PSS hash it does not take, it signs
-  with SHA-256, so the signature does not match the identifier. `sign_data` with `use_rsa_pss=True` and
-  `sign_data_rsa_pss` take the hash by name and still sign with SHA-3, as before.
+  ECDSA only). `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `get_rsa_oaep_padding` and the
+  functions that validate, sign or verify with an `AlgorithmIdentifier` refuse it. `sign_data` with
+  `use_rsa_pss=True` and `sign_data_rsa_pss` take the hash by name and still sign with SHA-3, as before.
 - `estimate_key_security_strength` for DH keys: the function is for the keys that X.509 certificates carry, so a DH
   key raises `NotImplementedError`.
 - The eFrodoKEM-976/1344 variants: draft-ietf-lamps-frodokem-certificates-01

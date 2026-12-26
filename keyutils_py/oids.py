@@ -305,7 +305,8 @@ def get_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
     """Return the hash-algorithm name for ``oid``, or ``None``.
 
     Recognises plain SHA / SHA-3 / SHAKE OIDs, as well as the embedded
-    pre-hash hint in ML-DSA / SLH-DSA pre-hash OIDs.
+    pre-hash hint in ML-DSA / SLH-DSA pre-hash OIDs. The pure ML-DSA / SLH-DSA
+    OIDs name no hash.
     """
     if oid in _HASH_OID_2_NAME:
         return _HASH_OID_2_NAME[oid]
@@ -314,8 +315,6 @@ def get_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
     if oid in SLH_DSA_PRE_HASH_OID_2_NAME:
         name = SLH_DSA_PRE_HASH_OID_2_NAME[oid]
         return name.rsplit("-", 1)[-1]
-    if oid in SLH_DSA_OID_2_NAME:
-        return SLH_DSA_HASH_MAPPING.get(SLH_DSA_OID_2_NAME[oid])
     return None
 
 
@@ -878,11 +877,13 @@ def _read_rsassa_pss_parameters(parameters) -> Tuple[str, str, int]:
         mgf_params = mgf["parameters"]
         try:
             if isinstance(mgf_params, rfc5280.AlgorithmIdentifier):
-                mgf_hash_alg_id = mgf_params
+                mgf_hash_alg_id, rest = mgf_params, b""
             else:
-                mgf_hash_alg_id, _ = try_decode_pyasn1(mgf_params, rfc5280.AlgorithmIdentifier())
+                mgf_hash_alg_id, rest = try_decode_pyasn1(mgf_params, rfc5280.AlgorithmIdentifier())
         except Exception as exc:  # pylint: disable=broad-exception-caught
             raise BadSigAlgIDParams(f"The MGF1 parameters are not an AlgorithmIdentifier: {exc}") from exc
+        if rest:
+            raise BadSigAlgIDParams("The MGF1 parameters have trailing data.")
         mgf_hash_oid = mgf_hash_alg_id["algorithm"]
         hash_alg_ids.append(mgf_hash_alg_id)
     # RFC 4055 Section 2.1: the parameters of a hash identifier are NULL or absent.

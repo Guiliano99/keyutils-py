@@ -41,7 +41,6 @@ from keyutils_py.exceptions import (
     BadAsn1Data,
     BadDataFormat,
     BadSigAlgID,
-    BadSigAlgIDParams,
     InvalidKeyCombination,
 )
 from keyutils_py.factories.trad_factory import TradKeyFactory
@@ -72,15 +71,13 @@ from keyutils_py.oids import (
     CURVE_2_COFACTORS,
     DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
-    PQ_SIG_OID_2_NAME,
     PQ_SIG_PRE_HASH_OID_2_NAME,
-    PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
-    SIG_ALG_OID_2_PARAMETERS_SPEC,
-    TRAD_SIG_OID_2_NAME,
-    _is_parameters_null,
+    SigAlgInfo,
+    _read_rsassa_pss_parameters,
     get_hash_from_oid,
+    get_sig_alg_info,
     hash_name_to_instance,
     may_return_oid_to_name,
 )
@@ -100,40 +97,11 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
-    """Catalog-driven validator; called by :func:`keyutils.validate_sig_alg_id`."""
-    from keyutils_py.enums import SigAlgParametersSpec  # local import to keep enum module light
-
-    oid = alg_id["algorithm"]
-    spec = SIG_ALG_OID_2_PARAMETERS_SPEC.get(oid)
-    if spec is None:
-        raise BadAlg(f"Unsupported signature AlgorithmIdentifier OID: {oid}.")
-
-    has_value = alg_id["parameters"].isValue
-
-    if spec is SigAlgParametersSpec.MUST_BE_ABSENT:
-        if has_value:
-            raise BadSigAlgIDParams(
-                f"AlgorithmIdentifier `parameters` must be absent for {oid}; got {alg_id['parameters'].prettyPrint()}"
-            )
-        return
-    if spec is SigAlgParametersSpec.MUST_BE_NULL:
-        if not _is_parameters_null(alg_id["parameters"]):
-            raise BadSigAlgIDParams(
-                f"AlgorithmIdentifier `parameters` must be NULL for {oid}; "
-                f"got {alg_id['parameters'].prettyPrint() if has_value else '<absent>'}"
-            )
-        return
-    if spec is SigAlgParametersSpec.MUST_BE_RSASSA_PSS_PARAMS:
-        if not has_value:
-            raise BadSigAlgIDParams(f"RSASSA-PSS requires `parameters` to be present (OID {oid}).")
-        if not isinstance(alg_id["parameters"], rfc4055.RSASSA_PSS_params):
-            try:
-                try_decode_pyasn1(alg_id["parameters"], rfc4055.RSASSA_PSS_params())
-            except Exception as exc:
-                raise BadSigAlgIDParams(f"RSASSA-PSS `parameters` is not a valid RSASSA-PSS-params: {exc}") from exc
-        return
-    raise NotImplementedError(f"Unsupported SigAlgParametersSpec: {spec!r}")
+def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> SigAlgInfo:
+    """Return the :class:`SigAlgInfo` of a valid ``alg_id``; called by :func:`keyutils.validate_sig_alg_id`."""
+    if get_sig_alg_info(alg_id["algorithm"]).oid == rfc8017.rsaEncryption:
+        raise BadAlg("rsaEncryption is not supported as a signature algorithm: it names no hash.")
+    return get_sig_alg_info(alg_id, strict=True)
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +110,7 @@ def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
 
 
 def _rsa_padding_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
-    """Return :func:`get_hash_from_oid` for RSASSA-PSS and RSAES-OAEP, which no RFC defines with SHA-3."""
+    """Return :func:`get_hash_from_oid` for RSAES-OAEP, which no RFC defines with SHA-3."""
     name = get_hash_from_oid(oid)
     return None if name is not None and name.startswith("sha3_") else name
 
@@ -203,8 +171,13 @@ def verify_rsassa_pss_from_alg_id(
     signature: bytes,
     alg_id: rfc9480.AlgorithmIdentifier,
 ) -> None:
-    """Verify an RSASSA-PSS signature using the parameters carried in ``alg_id``."""
-    oid = alg_id["algorithm"]
+    """Verify an RSASSA-PSS signature using the parameters carried in ``alg_id``.
+
+    :raises BadAlg: If the OID is not an RSASSA-PSS OID, or ``alg_id`` has no OID.
+    :raises BadSigAlgIDParams: If the parameters of ``id-RSASSA-PSS`` are invalid.
+    :raises cryptography.exceptions.InvalidSignature: If the signature does not verify.
+    """
+    oid = get_sig_alg_info(alg_id["algorithm"]).oid
     if oid in (rfc9481.id_RSASSA_PSS_SHAKE128, rfc9481.id_RSASSA_PSS_SHAKE256):
         verify_rsassa_pss_shake(public_key, data, signature, alg_id)
         return
@@ -212,33 +185,8 @@ def verify_rsassa_pss_from_alg_id(
     if oid != rfc9481.id_RSASSA_PSS:
         raise BadAlg(f"Unsupported RSASSA-PSS OID: {oid}.")
 
-    if not alg_id["parameters"].isValue:
-        raise BadSigAlgIDParams("RSASSA-PSS requires `parameters` to be present.")
-
-    if isinstance(alg_id["parameters"], rfc4055.RSASSA_PSS_params):
-        params = alg_id["parameters"]
-    else:
-        params, _ = try_decode_pyasn1(alg_id["parameters"], rfc4055.RSASSA_PSS_params())
-
-    salt_length = int(params["saltLength"])
-    hash_alg = _rsa_padding_hash_from_oid(params["hashAlgorithm"]["algorithm"])
-    if hash_alg is None:
-        raise BadSigAlgIDParams("Unrecognised hash algorithm in RSASSA-PSS parameters.")
+    hash_alg, _, salt_length = _read_rsassa_pss_parameters(alg_id["parameters"])
     hash_algorithm = hash_name_to_instance(hash_alg)
-
-    mgf_oid = params["maskGenAlgorithm"]["algorithm"]
-    if mgf_oid != rfc8017.id_mgf1:
-        raise BadSigAlgIDParams(f"`maskGenAlgorithm` must be MGF1, got {mgf_oid}.")
-
-    mgf_params_field = params["maskGenAlgorithm"]["parameters"]
-    if isinstance(mgf_params_field, rfc9480.AlgorithmIdentifier):
-        mgf = mgf_params_field
-    else:
-        mgf, _ = try_decode_pyasn1(mgf_params_field, rfc9480.AlgorithmIdentifier())
-
-    if mgf["algorithm"] != params["hashAlgorithm"]["algorithm"]:
-        raise BadSigAlgIDParams("MGF1 hash and `hashAlgorithm` must match.")
-
     public_key.verify(
         signature=signature,
         data=data,
@@ -393,23 +341,6 @@ def verify_signature(public_key: VerifyKey, signature: bytes, data: bytes, **kwa
 # ---------------------------------------------------------------------------
 
 
-def _resolve_sig_alg_name(alg_id: rfc9480.AlgorithmIdentifier) -> str:
-    """Return the registered name for ``alg_id`` (validates first)."""
-    _validate_sig_alg_id(alg_id)
-    oid = alg_id["algorithm"]
-    if oid in PQ_STATEFUL_HASH_SIG_OID_2_NAME:
-        return PQ_STATEFUL_HASH_SIG_OID_2_NAME[oid]
-    if oid in PQ_SIG_OID_2_NAME:
-        return PQ_SIG_OID_2_NAME[oid]
-    if oid in PQ_SIG_PRE_HASH_OID_2_NAME:
-        return PQ_SIG_PRE_HASH_OID_2_NAME[oid]
-    if oid in COMPOSITE_SIG_OID_TO_NAME:
-        return COMPOSITE_SIG_OID_TO_NAME[oid]
-    if oid in TRAD_SIG_OID_2_NAME:
-        return TRAD_SIG_OID_2_NAME[oid]
-    raise BadAlg(f"Unsupported signature AlgorithmIdentifier: {may_return_oid_to_name(oid)}.")
-
-
 def _check_composite_sig_oid(oid: univ.ObjectIdentifier, key: Union[HybridSigPrivateKey, HybridSigPublicKey]) -> bool:
     """Return whether ``oid`` selects RSASSA-PSS for the composite signature key ``key``.
 
@@ -482,7 +413,7 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
         (including a RSASSA-PSS ``alg_id`` paired with a non-RSA key).
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
     """
-    name = _resolve_sig_alg_name(alg_id)
+    info = _validate_sig_alg_id(alg_id)
     if not isinstance(key, _AllSigPriv):
         raise BadAlg(f"Key is not a signature private key (got {type(key).__name__}).")
     oid = alg_id["algorithm"]
@@ -497,18 +428,7 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     if oid in RSASSA_PSS_OID_2_NAME:
         if not isinstance(key, rsa.RSAPrivateKey):
             raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA private key (got {type(key).__name__}).")
-        if oid == rfc9481.id_RSASSA_PSS_SHAKE128:
-            return sign_data_rsa_pss(key, data, hash_alg="shake128")
-        if oid == rfc9481.id_RSASSA_PSS_SHAKE256:
-            return sign_data_rsa_pss(key, data, hash_alg="shake256")
-        params_field = alg_id["parameters"]
-        if isinstance(params_field, rfc4055.RSASSA_PSS_params):
-            params = params_field
-        else:
-            params, _ = try_decode_pyasn1(params_field, rfc4055.RSASSA_PSS_params())
-        hash_alg = _rsa_padding_hash_from_oid(params["hashAlgorithm"]["algorithm"]) or "sha256"
-        salt_length = int(params["saltLength"]) if params_field.isValue else None
-        return sign_data_rsa_pss(key, data, hash_alg=hash_alg, salt_length=salt_length)
+        return sign_data_rsa_pss(key, data, hash_alg=info.hash_alg, salt_length=info.salt_length)
 
     if isinstance(key, HybridSigPrivateKey):
         return key.sign(data, use_pss=_check_composite_sig_oid(oid, key))
@@ -536,7 +456,7 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
         _check_eddsa_oid_matches_key(oid, key)
         return key.sign(data)
     pre_hash_alg = _check_pq_sig_oid(oid, key)
-    require_oqs_if_needed(name)
+    require_oqs_if_needed(info.name)
     if isinstance(key, PQHashStatefulSigPrivateKey):
         return key.sign(data)
     return key.sign(data, hash_alg=pre_hash_alg)
@@ -565,7 +485,7 @@ def verify_signature_with_alg_id(
     :raises BadSigAlgIDParams: If the ``alg_id`` parameters are invalid for the OID.
     :raises cryptography.exceptions.InvalidSignature: If the signature does not verify.
     """
-    name = _resolve_sig_alg_name(alg_id)
+    info = _validate_sig_alg_id(alg_id)
     if not isinstance(public_key, _AllSigPub):
         raise BadAlg(f"Public key is not a signature public key (got {type(public_key).__name__}).")
     oid = alg_id["algorithm"]
@@ -612,7 +532,7 @@ def verify_signature_with_alg_id(
         public_key.verify(signature, data)
         return
     pre_hash_alg = _check_pq_sig_oid(oid, public_key)
-    require_oqs_if_needed(name)
+    require_oqs_if_needed(info.name)
     if isinstance(public_key, PQHashStatefulSigPublicKey):
         public_key.verify(data=data, signature=signature)
         return
