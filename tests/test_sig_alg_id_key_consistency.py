@@ -104,7 +104,7 @@ class TestCheckConsistencySigAlgIdAndKey(unittest.TestCase):
         """
         GIVEN a key of each family and an identifier with valid parameters for every signature OID but rsaEncryption
         WHEN data is signed and an own signature is verified under the identifier
-        THEN both raise BadSigAlgID where the check does, and work where it passes (except DSA, which is not verified)
+        THEN both raise BadSigAlgID where the check does, and work where it passes (DSA and RSA-SHA1 only sign)
         """
         for name, (key, _) in self.keys.items():
             for oid, info in SIG_ALG_OID_2_INFO.items():
@@ -177,14 +177,17 @@ class TestCheckConsistencySigAlgIdAndKey(unittest.TestCase):
 
     def test_composite_key_of_an_unregistered_combination(self):
         """
-        GIVEN a composite key of ML-DSA-87 with RSA-2048, a combination without an OID
-        WHEN it is checked against every signature OID
-        THEN BadSigAlgID is raised for each of them, not InvalidKeyCombination
+        GIVEN composite keys of ML-DSA-87 with RSA-2048 and of ML-DSA-44 with X25519, combinations without an OID
+        WHEN they are checked against every signature OID
+        THEN BadSigAlgID is raised for the private and the public key, not InvalidKeyCombination or ValueError
         """
-        key = CompositeSigPrivateKey(generate_key("ml-dsa-87"), self.rsa_key)
-        for oid, info in SIG_ALG_OID_2_INFO.items():
-            with self.subTest(oid=info.name), self.assertRaises(BadSigAlgID):
-                check_consistency_sig_alg_id_and_key(_alg_id(oid), key)
+        for pq_name, trad_key in (("ml-dsa-87", self.rsa_key), ("ml-dsa-44", x25519.X25519PrivateKey.generate())):
+            key = CompositeSigPrivateKey(generate_key(pq_name), trad_key)
+            for side in (key, key.public_key()):
+                for oid, info in SIG_ALG_OID_2_INFO.items():
+                    with self.subTest(pq=pq_name, type=type(side).__name__, oid=info.name):
+                        with self.assertRaises(BadSigAlgID):
+                            check_consistency_sig_alg_id_and_key(_alg_id(oid), side)
 
     @unittest.skipUnless(OQS_AVAILABLE, "The keys are generated with liboqs")
     def test_check_does_not_need_liboqs(self):

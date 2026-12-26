@@ -370,7 +370,7 @@ def _check_key_matches(info: SigAlgInfo, key: object) -> None:
     if isinstance(key, (HybridSigPrivateKey, HybridSigPublicKey)):
         try:
             matches = info.family == "composite" and key.get_oid(use_pss=info.pss) == info.oid  # type: ignore[call-arg]
-        except InvalidKeyCombination:  # the combination of the key has no OID
+        except (InvalidKeyCombination, ValueError):  # the combination of the key has no OID
             matches = False
     elif isinstance(
         key, (PQSignaturePrivateKey, PQSignaturePublicKey, PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)
