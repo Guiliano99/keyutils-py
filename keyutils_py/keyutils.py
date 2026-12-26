@@ -191,18 +191,40 @@ _HASH_PARAMS_NULL = {
 }
 
 
-def prepare_hash_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
-    """Build the ``AlgorithmIdentifier`` for a SHA / SHA-3 / SHAKE hash."""
+def prepare_hash_alg_id(
+    hash_alg: str, fill_random_params: bool = False, *, with_null: Optional[bool] = None
+) -> rfc5280.AlgorithmIdentifier:
+    """Build the ``AlgorithmIdentifier`` for a SHA / SHA-3 / SHAKE hash.
+
+    :param hash_alg: The hash name, e.g. ``sha256``.
+    :param fill_random_params: Fill the parameters with random bytes (a negative test).
+    :param with_null: ``None`` writes NULL parameters for SHA-1 and SHA-2, the form inside RSASSA-PSS, OAEP and MGF1
+        (RFC 4055 Section 2.1), and absent parameters for the other hashes. ``False`` writes absent parameters, which
+        RFC 5754 Section 2 requires for a SHA-2 digest algorithm in CMS. ``True`` writes NULL.
+    :raises ValueError: If the hash is unknown, ``with_null`` is ``True`` for a hash other than SHA-1 and SHA-2
+        (RFC 9688 Section 2 and RFC 8702 Section 3.1: they are absent), or it is combined with ``fill_random_params``.
+    """
     oid = sha_alg_name_to_oid(hash_alg)
     if fill_random_params:
+        if with_null is not None:
+            raise ValueError("Only one of `fill_random_params` or `with_null` can be provided.")
         return prepare_alg_id(oid, fill_random_params=True)
-    if oid in _HASH_PARAMS_NULL:
+    if with_null and oid not in _HASH_PARAMS_NULL:
+        raise ValueError(f"The parameters of {hash_alg} must be absent, `with_null=True` is not possible.")
+    if oid in _HASH_PARAMS_NULL and with_null is not False:
         return prepare_alg_id(oid, value=univ.Null(""))
     return prepare_alg_id(oid)
 
 
+def _refuse_sha3_for_rsa(hash_alg: str) -> None:
+    """Refuse SHA-3 for RSASSA-PSS and MGF1: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and ECDSA only)."""
+    if hash_alg.lower().startswith("sha3_"):
+        raise ValueError(f"Unsupported hash algorithm: {hash_alg}")
+
+
 def prepare_mgf1_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
     """Build the ``AlgorithmIdentifier`` for MGF1 over a given hash."""
+    _refuse_sha3_for_rsa(hash_alg)
     alg_id = rfc5280.AlgorithmIdentifier()
     alg_id["algorithm"] = rfc8017.id_mgf1
     alg_id["parameters"] = prepare_hash_alg_id(hash_alg, fill_random_params=fill_random_params)
@@ -222,6 +244,7 @@ def prepare_rsa_pss_alg_id(
     if fill_random_params:
         return prepare_alg_id(rfc9481.id_RSASSA_PSS, fill_random_params=True)
 
+    _refuse_sha3_for_rsa(hash_alg)
     inner_hash_alg_id = prepare_hash_alg_id(hash_alg)
     mgf_alg_id = prepare_mgf1_alg_id(mgf1_hash_alg or hash_alg)
     hash_inst = hash_name_to_instance(hash_alg)

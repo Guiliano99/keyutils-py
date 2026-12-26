@@ -171,6 +171,7 @@ The everyday surface lives at the top level:
 | Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
 | In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id` |
+| CMS SignerInfo digest | `cms_digest_algs`, `PURE_PQ_SIG_NAME_2_OID`, `prepare_hash_alg_id` |
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
@@ -181,7 +182,7 @@ Power-user helpers live in topic submodules:
 
 | Submodule | Contents |
 |---|---|
-| `keyutils_py.algid_utils` | `prepare_alg_id`, `prepare_hash_alg_id`, `prepare_mgf1_alg_id`, `SIG_ALG_OID_2_PARAMETERS_SPEC`, `SigAlgParametersSpec`, `decode_alg_id_parameters`, `try_decode_pyasn1` |
+| `keyutils_py.algid_utils` | `prepare_alg_id`, `prepare_mgf1_alg_id`, `SIG_ALG_OID_2_PARAMETERS_SPEC`, `SigAlgParametersSpec`, `decode_alg_id_parameters`, `try_decode_pyasn1` |
 | `keyutils_py.rsa_pss` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake`, `prepare_rsa_pss_alg_id`, `FixedSHAKE128`, `FixedSHAKE256` |
 | `keyutils_py.spki` | `subject_public_key_info_from_pubkey`, `prepare_subject_public_key_info` |
 | `keyutils_py.info` | `get_supported_pq_algorithms`, `get_supported_pq_stfl_algorithms`, `get_key_name` |

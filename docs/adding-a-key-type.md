@@ -38,6 +38,7 @@ SPDX-License-Identifier: Apache-2.0
 | Private, save `[H]` | `keyutils.py`: `_is_private_key`, `save_key` guard and branch | own class |
 | Sign, verify `[H]` | `compute.py`: `sign_data`, `verify_signature`, `*_with_alg_id` | own class |
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
+| CMS digests `[H]` | `cms_algs.py`: `_SECURITY_BITS`, the family tuples of both tables | PQ sig, EdDSA |
 
 "For": the family that needs the row. PQ, KEM and stateful classes pass the `types.py` unions
 and the `save_key` guard through their abstract bases, so do not add them to `types.py`.

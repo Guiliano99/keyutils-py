@@ -30,6 +30,18 @@ SPDX-License-Identifier: Apache-2.0 -->
   Signing, verification and `validate_sig_alg_id` do not use `get_sig_alg_info` yet.
   As hash and MGF1 hash, `RSASSA-PSS-params` may name SHA-1, SHA-2 and SHAKE only, with absent or
   NULL parameters.
+- `sha_alg_name_to_oid`, `get_hash_from_oid`, `compute_hash` and `prepare_hash_alg_id` know `sha3_224`, `sha3_256`,
+  `sha3_384` and `sha3_512` (OIDs and absent parameters of RFC 9688), and `compute_hash` also knows `sha1`.
+  The `AlgorithmIdentifier` functions for RSASSA-PSS, MGF1 and RSAES-OAEP do not take SHA-3, see "Not supported".
+- `cms_digest_algs(key_name, signed_attrs=True)` returns the names of the digests that a signer may put in the
+  `digestAlgorithm` of a CMS SignerInfo, the default first: for EdDSA (RFC 8419), ML-DSA (RFC 9882 Section 3.3 and
+  Table 1) and SLH-DSA (RFC 9814 Section 4). It returns `None` for a key without such a rule, e.g. RSA and ECDSA.
+  `PURE_PQ_SIG_NAME_2_OID` maps the names of the ML-DSA and SLH-DSA keys to the identifiers of the pure mode, the only
+  ones that a SignerInfo carries. Both are in the new module `keyutils_py.cms_algs`
+  ([#46](https://github.com/Guiliano99/keyutils-py/issues/46)).
+- `prepare_hash_alg_id` has the keyword `with_null` and is exported from `keyutils_py`. `with_null=False` leaves the
+  parameters of SHA-1 and SHA-2 out, the form for a CMS digest algorithm (RFC 5754 Section 2 requires it for SHA-2,
+  RFC 3370 Section 2.1 recommends it for SHA-1). The default still writes NULL, the form that RSASSA-PSS and MGF1 need.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
@@ -347,6 +359,11 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Not supported
 
+- SHA-3 in an RSASSA-PSS, MGF1 or RSAES-OAEP `AlgorithmIdentifier`: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and
+  ECDSA only). `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `verify_rsassa_pss_from_alg_id` and
+  `get_rsa_oaep_padding` refuse it. `sign_with_alg_id` does not: as for any RSASSA-PSS hash it does not take, it signs
+  with SHA-256, so the signature does not match the identifier. `sign_data` with `use_rsa_pss=True` and
+  `sign_data_rsa_pss` take the hash by name and still sign with SHA-3, as before.
 - `estimate_key_security_strength` for DH keys: the function is for the keys that X.509 certificates carry, so a DH
   key raises `NotImplementedError`.
 - The eFrodoKEM-976/1344 variants: draft-ietf-lamps-frodokem-certificates-01

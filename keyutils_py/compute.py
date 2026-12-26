@@ -141,6 +141,12 @@ def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _rsa_padding_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
+    """Return :func:`get_hash_from_oid` for RSASSA-PSS and RSAES-OAEP, which no RFC defines with SHA-3."""
+    name = get_hash_from_oid(oid)
+    return None if name is not None and name.startswith("sha3_") else name
+
+
 def sign_data_rsa_pss(
     private_key: rsa.RSAPrivateKey,
     data: bytes,
@@ -215,7 +221,7 @@ def verify_rsassa_pss_from_alg_id(
         params, _ = try_decode_pyasn1(alg_id["parameters"], rfc4055.RSASSA_PSS_params())
 
     salt_length = int(params["saltLength"])
-    hash_alg = get_hash_from_oid(params["hashAlgorithm"]["algorithm"])
+    hash_alg = _rsa_padding_hash_from_oid(params["hashAlgorithm"]["algorithm"])
     if hash_alg is None:
         raise BadSigAlgIDParams("Unrecognised hash algorithm in RSASSA-PSS parameters.")
     hash_algorithm = hash_name_to_instance(hash_alg)
@@ -500,7 +506,7 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
             params = params_field
         else:
             params, _ = try_decode_pyasn1(params_field, rfc4055.RSASSA_PSS_params())
-        hash_alg = get_hash_from_oid(params["hashAlgorithm"]["algorithm"]) or "sha256"
+        hash_alg = _rsa_padding_hash_from_oid(params["hashAlgorithm"]["algorithm"]) or "sha256"
         salt_length = int(params["saltLength"]) if params_field.isValue else None
         return sign_data_rsa_pss(key, data, hash_alg=hash_alg, salt_length=salt_length)
 
@@ -731,7 +737,7 @@ def get_rsa_oaep_padding(param: rfc4055.RSAES_OAEP_params) -> padding.OAEP:
     :raises BadAsn1Data: If the MGF1 parameter encoding is malformed.
     :raises NotImplementedError: If ``pSourceFunc`` is present (unsupported).
     """
-    hash_name = get_hash_from_oid(param["hashFunc"]["algorithm"])
+    hash_name = _rsa_padding_hash_from_oid(param["hashFunc"]["algorithm"])
     if hash_name is None:
         raise BadAsn1Data("Unknown hash OID in RSAES_OAEP_params hashFunc")
     hash_fun = hash_name_to_instance(hash_name)
@@ -739,7 +745,7 @@ def get_rsa_oaep_padding(param: rfc4055.RSAES_OAEP_params) -> padding.OAEP:
     oid, rest = try_decode_pyasn1(raw_mgf_params, univ.ObjectIdentifier())
     if rest != b"":
         raise BadAsn1Data("MGF1 parameters")
-    mgf_hash_name = get_hash_from_oid(oid)
+    mgf_hash_name = _rsa_padding_hash_from_oid(oid)
     if mgf_hash_name is None:
         raise BadAsn1Data("Unknown hash OID in RSAES_OAEP_params maskGenFunc")
     mgf_hash = hash_name_to_instance(mgf_hash_name)

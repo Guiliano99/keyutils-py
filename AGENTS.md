@@ -34,6 +34,7 @@ crypto library:
 | `keyutils_py/compute.py` | Sign, verify, encaps, decaps, ECDH, RSA key transport |
 | `keyutils_py/types.py` | Aliases, abstract, DSA and DH key classes: import them from here, with the exception in Rule 2 |
 | `keyutils_py/security.py` | Key security strength (`estimate_key_security_strength`) |
+| `keyutils_py/cms_algs.py` | Digests that a CMS SignerInfo of an EdDSA, ML-DSA or SLH-DSA key may name (`cms_digest_algs`) |
 | `keyutils_py/keys/`, `keyutils_py/factories/` | Key classes and per-family factories that generate and load them (internal) |
 | `keyutils_py/fips/` | Vendored FIPS 203/204/205 and FrodoKEM code: keep as is, ruff, pylint and pyright skip it |
 | `keyutils_py/data/` | Key fixtures, see the note below the table |
