@@ -150,7 +150,7 @@ NOT_IMPLEMENTED_HINT = (
     "generate_key. Other traditional keys are not supported here."
 )
 
-_OQS_REQUIRED_PREFIXES = ("falcon-", "mceliece-", "frodokem-")
+_OQS_REQUIRED_PREFIXES = ("falcon-", "mceliece-")
 
 
 def algorithm_needs_oqs(algorithm: str) -> bool:
