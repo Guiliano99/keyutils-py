@@ -184,6 +184,23 @@ class TestAlgorithmUnavailable(unittest.TestCase):
         gone = {"mceliece": [], "sntrup761": [], "falcon": []}
         self.assertEqual({**before, **gone}, after)
 
+    def test_the_listing_is_what_liboqs_reports(self):
+        """GIVEN the loaded liboqs, unchanged.
+        WHEN the McEliece, SNTRUP761 and Falcon algorithms are listed.
+        THEN each is listed exactly if liboqs reports it. Other tests skip what is not listed.
+        """
+        reported = {name.lower() for name in (*oqs.get_enabled_kem_mechanisms(), *oqs.get_enabled_sig_mechanisms())}
+        listing = get_supported_pq_algorithms()
+        for family, key_class in (
+            ("mceliece", McEliecePrivateKey),
+            ("sntrup761", Sntrup761PrivateKey),
+            ("falcon", FalconPrivateKey),
+        ):
+            for name in key_class.supported_algorithms():
+                with self.subTest(name):
+                    in_liboqs = name.replace("mceliece", "classic-mceliece") in reported
+                    self.assertEqual(in_liboqs, name in listing[family])
+
     def test_ml_kem_still_works(self):
         """GIVEN liboqs without McEliece.
         WHEN an ML-KEM-768 key is generated and used.

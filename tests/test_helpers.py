@@ -8,9 +8,19 @@
 #
 
 import os
+import unittest
 
+from keyutils_py import AlgorithmUnavailableError, generate_key
 from keyutils_py.data import XMSS_XMSSMT_KEYS_DIR
 from keyutils_py.keyutils import _stateful_hash_filename_to_algorithm
+
+
+def generate_key_or_skip(test: unittest.TestCase, name: str):
+    """Generate the key ``name``, or skip the test or subtest if the loaded liboqs was built without the algorithm."""
+    try:
+        return generate_key(name)
+    except AlgorithmUnavailableError as err:
+        test.skipTest(str(err))
 
 
 def get_all_xmss_xmssmt_keys() -> dict[str, str]:

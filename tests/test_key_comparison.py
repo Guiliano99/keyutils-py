@@ -9,6 +9,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from keyutils_py.utils import OQS_AVAILABLE
 
+from tests.test_helpers import generate_key_or_skip
+
 
 class TestKeyComparison(unittest.TestCase):
     def test_equal_keys_are_duplicates_regardless_of_object_identity(self):
@@ -108,15 +110,14 @@ class TestPrivateKeyEquality(unittest.TestCase):
         THEN the copy is equal, and the other key and the public key are not.
         """
         for alg in self.ALGORITHMS + (self.OQS_ALGORITHMS if OQS_AVAILABLE else ()):
-            key, other = keys.generate_key(alg), keys.generate_key(alg)
-            copy = self._reload(key)
             with self.subTest(alg=alg):
+                key, other = generate_key_or_skip(self, alg), generate_key_or_skip(self, alg)
+                copy = self._reload(key)
                 self.assertEqual(key, copy)
                 self.assertNotEqual(key, other)
                 self.assertNotEqual(key, key.public_key())
-            # The traditional half of a KEM is a key class of this package, that of a signature is not.
-            if alg.startswith(("composite-kem", "chempat")):
-                with self.subTest(alg=alg, half="traditional"):
+                # The traditional half of a KEM is a key class of this package, that of a signature is not.
+                if alg.startswith(("composite-kem", "chempat")):
                     self.assertEqual(key.trad_key, copy.trad_key)
                     self.assertNotEqual(key.trad_key, other.trad_key)
 
@@ -159,7 +160,7 @@ class TestPrivateKeyEquality(unittest.TestCase):
         WHEN loading a copy from the private key bytes.
         THEN it is equal to the original.
         """
-        key = keys.generate_key("chempat-mceliece-348864-x25519")
+        key = generate_key_or_skip(self, "chempat-mceliece-348864-x25519")
         self.assertEqual(key, type(key).from_private_bytes(key.private_bytes_raw(), key.name))
 
     def test_used_stateful_key_differs_from_its_older_copy(self):
@@ -199,5 +200,5 @@ class TestPublicKeyEquality(unittest.TestCase):
         WHEN comparing the keys.
         THEN they are equal.
         """
-        key = keys.generate_key("mceliece-348864").public_key()
+        key = generate_key_or_skip(self, "mceliece-348864").public_key()
         self.assertEqual(key, type(key).from_public_bytes(key.public_bytes_raw(), "Classic-McEliece-348864"))

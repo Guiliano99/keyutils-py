@@ -21,6 +21,7 @@ from keyutils_py.keys.xwing import XWingPrivateKey
 from keyutils_py.keyutils import generate_key, load_public_key_from_spki, prepare_spki
 from keyutils_py.oids import CHEMPAT_NAME_2_OID
 from keyutils_py.utils import OQS_AVAILABLE
+from tests.test_helpers import generate_key_or_skip
 
 # Nsk = DHKEM.Nsk + PQKEM.Nsk (draft-josefsson-chempat-05, Sections 11-19 and Tables 3 and 6). The draft's
 # ML-KEM-1024 values use 2400 for its private key; FIPS 203 gives 3168, which is used here.
@@ -104,7 +105,7 @@ class TestChempatPrivateKeyEncoding(unittest.TestCase):
         self.assertEqual(set(CHEMPAT_NSK), set(CHEMPAT_NAME_2_OID))
         for name, nsk in CHEMPAT_NSK.items():
             with self.subTest(name):
-                key = generate_key(name)
+                key = generate_key_or_skip(self, name)
                 raw = key.private_bytes_raw()
                 self.assertEqual(len(raw), nsk)
                 loaded = ChempatPrivateKey.from_private_bytes(raw, name)
@@ -135,7 +136,7 @@ class TestChempatPrivateKeyEncoding(unittest.TestCase):
             names += ["chempat-frodokem-976-aes-x25519", "chempat-mceliece-348864-x25519"]
         for name in names:
             with self.subTest(name):
-                raw = generate_key(name).private_bytes_raw()
+                raw = generate_key_or_skip(self, name).private_bytes_raw()
                 with mock.patch.object(PQKeyFactory, "generate_pq_key", side_effect=AssertionError("key generated")):
                     loaded = ChempatPrivateKey.from_private_bytes(raw, name)
                 self.assertEqual(loaded.private_bytes_raw(), raw)
@@ -187,7 +188,7 @@ class TestChempatPublicKeyLoading(unittest.TestCase):
         WHEN it is loaded while no McEliece key can be generated.
         THEN it loads.
         """
-        public_key = generate_key("chempat-mceliece-348864-x25519").public_key()
+        public_key = generate_key_or_skip(self, "chempat-mceliece-348864-x25519").public_key()
         spki = prepare_spki(public_key)
         with mock.patch("keyutils_py.factories.pq_factory.McEliecePrivateKey", side_effect=AssertionError):
             self.assertEqual(load_public_key_from_spki(spki), public_key)
@@ -270,7 +271,7 @@ class TestChempatWireOrder(unittest.TestCase):
         oqs_names = ("chempat-mceliece-348864-x25519", "chempat-sntrup761-x25519", "chempat-frodokem-976-aes-x25519")
         for name in self.NAMES[1:] + (oqs_names if OQS_AVAILABLE else ()):
             with self.subTest(name):
-                public_key = generate_key(name).public_key()
+                public_key = generate_key_or_skip(self, name).public_key()
                 self.assertIsNot(type(public_key), ChempatPublicKey)
                 self.assertEqual(load_public_key_from_spki(prepare_spki(public_key)), public_key)
 
