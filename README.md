@@ -16,22 +16,23 @@ optionally `liboqs`.
 | Family                  | Algorithms                                                                     | Backed by                       |
 |-------------------------|--------------------------------------------------------------------------------|---------------------------------|
 | PQ signature            | ML-DSA-44/65/87 (± pre-hash), SLH-DSA-* (12 modes), Falcon-512/1024 (± padded) | bundled FIPS 204/205 / liboqs   |
-| PQ KEM                  | ML-KEM-512/768/1024, McEliece-* (5 modes), FrodoKEM-* (6 modes), SNTRUP761     | bundled FIPS 203 / liboqs       |
+| PQ KEM                  | ML-KEM-512/768/1024, McEliece-* (5 modes), FrodoKEM-* (4 modes), SNTRUP761     | bundled Python code / liboqs    |
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
-| RSA-PSS                 | SHA-1/2/3 + SHAKE128/256                                                       | `cryptography` + `pycryptodome` |
+| RSA signature           | PKCS#1 v1.5 (SHA-1/2/3), RSASSA-PSS (SHA-1/2/3 + SHAKE128/256)                 | `cryptography` + `pycryptodome` |
 
 ## Install
 
 ```bash
 pip install -e .                # HSS / LMS works out of the box
-pip install -e '.[pq]'          # adds liboqs for XMSS / XMSSMT / Falcon / McEliece / FrodoKEM / SNTRUP761
+pip install -e '.[pq]'          # adds liboqs for XMSS / XMSSMT / Falcon / McEliece / SNTRUP761
 pip install -e '.[dev]'         # dev tooling
 ```
 
 Without the `pq` extra, OQS-backed entry points raise
-`MissingOQSDependencyError` at the dispatch boundary.
+`MissingOQSDependencyError` at the dispatch boundary. FrodoKEM works without it,
+but takes seconds per key.
 
 Match the native liboqs release to the Python binding (for example, liboqs
 0.16.0 for liboqs-python 0.16.0.2). For Classic McEliece with liboqs 0.17,
@@ -51,6 +52,17 @@ sig = sign_data(b"hello", key)
 verify_signature(key.public_key(), sig, b"hello")
 ```
 
+RSA keys of `cryptography` sign PKCS#1 v1.5 with SHA-256 by default. `verify_signature` takes the same options:
+
+```python
+sig = sign_data(b"hello", rsa_key, hash_alg="sha512")
+verify_signature(rsa_key.public_key(), sig, b"hello", hash_alg="sha512")
+
+# RSASSA-PSS. The default salt is as long as the digest, salt_length=0 is no salt.
+sig = sign_data(b"hello", rsa_key, use_rsa_pss=True, hash_alg="shake256", salt_length=0)
+verify_signature(rsa_key.public_key(), sig, b"hello", use_rsa_pss=True, hash_alg="shake256", salt_length=0)
+```
+
 ### 2. Encapsulate, decapsulate
 
 ```python
@@ -67,6 +79,7 @@ schemes:
 
 ```python
 from cryptography.hazmat.primitives.asymmetric import x25519
+from keyutils_py import generate_key, compute_encaps, compute_decaps
 
 priv = generate_key("xwing")
 ephemeral = x25519.X25519PrivateKey.generate()
@@ -116,7 +129,7 @@ spki = prepare_spki(for_kga=True, key_name="rsa")  # empty-key SPKI
 
 ```python
 from keyutils_py import sign_with_alg_id, verify_signature_with_alg_id, validate_sig_alg_id
-from keyutils_py.rsa_pss import prepare_rsa_pss_alg_id
+from keyutils_py.keyutils import prepare_rsa_pss_alg_id
 
 alg_id = prepare_rsa_pss_alg_id("sha256")
 validate_sig_alg_id(alg_id)  # raises BadSigAlgIDParams if malformed
@@ -135,7 +148,7 @@ estimate_key_security_strength(generate_key("ml-kem-1024"))  # 256
 
 ### 8. Negative-test helpers
 
-`manipulate_bytes_based_on_key` produces a guaranteed-invalid signature
+`manipulate_sig_based_on_key` produces a guaranteed-invalid signature
 shaped like the original (for regression tests):
 
 ```python
@@ -171,22 +184,25 @@ The everyday surface lives at the top level:
 | Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
 | In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id` |
-| KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
+| Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
+| CMS SignerInfo digest | `cms_digest_algs`, `PURE_PQ_SIG_NAME_2_OID`, `prepare_hash_alg_id` |
+| KEMs / ECDH | `compute_encaps`, `compute_decaps`, `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
+| Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
-| Negative tests | `manipulate_bytes_based_on_key` |
+| Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:
 
 | Submodule | Contents |
 |---|---|
-| `keyutils_py.algid_utils` | `prepare_alg_id`, `prepare_hash_alg_id`, `prepare_mgf1_alg_id`, `SIG_ALG_OID_2_PARAMETERS_SPEC`, `SigAlgParametersSpec`, `decode_alg_id_parameters`, `try_decode_pyasn1` |
-| `keyutils_py.rsa_pss` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake`, `prepare_rsa_pss_alg_id`, `FixedSHAKE128`, `FixedSHAKE256` |
-| `keyutils_py.spki` | `subject_public_key_info_from_pubkey`, `prepare_subject_public_key_info` |
-| `keyutils_py.info` | `get_supported_pq_algorithms`, `get_supported_pq_stfl_algorithms`, `get_key_name` |
-| `keyutils_py.gen` | `generate_key`, `generate_key_based_on_alg_id` |
-| `keyutils_py.keystore` | `load_pq_stfl_keys_from_dir` and the everyday save/load helpers |
+| `keyutils_py.keyutils` | `prepare_alg_id`, `prepare_sig_alg_id`, `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `decode_alg_id_parameters`, `generate_key_based_on_alg_id`, `subject_public_key_info_from_pubkey`, `prepare_subject_public_key_info`, `get_supported_pq_algorithms`, `get_supported_pq_stfl_algorithms`, `load_pq_stfl_keys_from_dir`, `modify_pq_stateful_sig_private_key` |
+| `keyutils_py.compute` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake` |
+| `keyutils_py.oids` | `SIG_ALG_OID_2_PARAMETERS_SPEC`, the OID tables |
+| `keyutils_py.enums` | `SigAlgParametersSpec`, `KeySaveType` |
+| `keyutils_py.asn1utils` | `try_decode_pyasn1`, `encode_to_der` |
+| `keyutils_py.data_objects` | `FixedSHAKE128`, `FixedSHAKE256` |
 | `keyutils_py.factories` | `HybridKeyFactory`, `PQKeyFactory`, `PQStatefulSigFactory`, `TradKeyFactory`, `AbstractKeyFactory` |
 
 ### In-memory helpers

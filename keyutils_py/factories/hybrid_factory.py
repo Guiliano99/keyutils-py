@@ -406,7 +406,8 @@ class HybridKeyFactory(AbstractKeyFactory):
     def from_one_asym_key(one_asym_key: Union[rfc5958.OneAsymmetricKey, bytes]) -> HybridPrivateKey:
         """Load a hybrid private key from a OneAsymmetricKey structure.
 
-        :raises InvalidKeyData: If the algorithm identifier has parameters or the key data is malformed.
+        :raises InvalidKeyData: If the version is not allowed, the algorithm identifier has parameters or the key
+            data is malformed.
         :raises MismatchingKey: If the public key does not match the private key.
         :raises BadAlg: If the OID is no hybrid algorithm.
         """
@@ -422,6 +423,7 @@ class HybridKeyFactory(AbstractKeyFactory):
             one_asym_key = try_decode_pyasn1(one_asym_key, rfc5958.OneAsymmetricKey())[0]
 
         parsed_key: rfc5958.OneAsymmetricKey = one_asym_key  # type: ignore[assignment]
+        HybridKeyFactory._validate_one_asym_key_version(parsed_key)
         oid = parsed_key["privateKeyAlgorithm"]["algorithm"]
         alg_oid = str(oid)
         if parsed_key["privateKeyAlgorithm"]["parameters"].isValue:

@@ -143,6 +143,11 @@ class CompositeKEMPublicKey(
         combined_ss = self.kem_combiner(mlkem_ss, trad_ss, trad_ct, self.encode_trad_part(), use_in_cms=use_in_cms)
         return combined_ss, mlkem_ct + trad_ct
 
+    @property
+    def ct_length(self) -> int:
+        """Return the ciphertext length in bytes, without encapsulating."""
+        return self.pq_key.ct_length + self.trad_key.ct_length
+
 
 class CompositeKEMPrivateKey(
     HybridKEMPrivateKey[PQKEMPrivateKey, TradKEMPrivateKey],

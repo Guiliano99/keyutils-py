@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import x25519
 from pyasn1.type import univ
 
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import InvalidKeyCombination, InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import AbstractHybridRawPrivateKey, AbstractHybridRawPublicKey
 from keyutils_py.keys.kem_keys import MLKEMPrivateKey, MLKEMPublicKey
 from keyutils_py.oids import XWING_OID_STR
@@ -79,11 +79,13 @@ class XWingPublicKey(AbstractHybridRawPublicKey[MLKEMPublicKey, x25519.X25519Pub
     def encaps(self, private_key: Optional[ECDHPrivateKey] = None) -> Tuple[bytes, bytes]:
         """Encapsulate against this XWing public key and return ``(shared_secret, ct)``.
 
-        :param private_key: Optional ephemeral X25519 private key; one is
-            generated if omitted or of the wrong type.
+        :param private_key: Optional ephemeral X25519 private key; one is generated if omitted.
+        :raises InvalidKeyCombination: If ``private_key`` is of another type.
         """
-        if not isinstance(private_key, x25519.X25519PrivateKey):
+        if private_key is None:
             private_key = x25519.X25519PrivateKey.generate()
+        elif not isinstance(private_key, x25519.X25519PrivateKey):
+            raise InvalidKeyCombination("X-Wing takes an X25519 private key as the ephemeral key.")
 
         pk_X = self._trad_key.public_bytes_raw()
         ss_X = private_key.exchange(self._trad_key)
@@ -235,9 +237,12 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey[MLKEMPrivateKey, x25519.X25519
         """Decapsulate an XWing ciphertext.
 
         :param ct: 1120-byte concatenation of ML-KEM-768 (1088) and X25519 (32) ciphertexts.
+        :raises ValueError: If ``ct`` is not exactly 1120 bytes long.
         """
+        if len(ct) != 1120:
+            raise ValueError(f"Invalid X-Wing ciphertext length. Expected: 1120, got: {len(ct)}")
         ct_M = ct[:1088]
-        ct_X = ct[1088:1120]
+        ct_X = ct[1088:]
         ss_M = self.pq_key.decaps(ct_M)
         ss_X = self._trad_key.exchange(x25519.X25519PublicKey.from_public_bytes(ct_X))
         pk_X = self._trad_key.public_key().public_bytes_raw()

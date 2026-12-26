@@ -17,7 +17,7 @@
 * SPKI: :func:`prepare_spki`, :func:`prepare_subject_public_key_info`,
   :func:`subject_public_key_info_from_pubkey`.
 * Algorithm-identifier builders + validator: :func:`validate_sig_alg_id`,
-  :func:`prepare_alg_id`, :func:`prepare_hash_alg_id`,
+  :func:`prepare_alg_id`, :func:`prepare_sig_alg_id`, :func:`prepare_hash_alg_id`,
   :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`,
   :func:`decode_alg_id_parameters`.
 * Negative-test entry point: :func:`manipulate_sig_based_on_key`
@@ -43,10 +43,11 @@ from pyasn1.type import base, univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5958, rfc8017, rfc9480, rfc9481
 
 from keyutils_py.asn1utils import prepare_bit_string
-from keyutils_py.enums import KeySaveType
+from keyutils_py.enums import KeySaveType, SigAlgParametersSpec
 from keyutils_py.exceptions import (
     BadAlg,
     BadAsn1Data,
+    InvalidKeyCombination,
     InvalidKeyData,
     MissingOQSDependencyError,
 )
@@ -68,7 +69,6 @@ from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigP
 from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
 from keyutils_py.keys.key_pyasn1_utils import (
     LEGACY_ENCRYPTED_PEM_HEADER,
-    decode_encrypted_private_key_pem,
     load_encrypted_private_key,
     load_legacy_encrypted_private_key,
 )
@@ -89,11 +89,13 @@ from keyutils_py.oids import (
     KEY_CLASS_MAPPING,
     PQ_NAME_2_OID,
     PQ_OID_2_NAME,
+    PQ_SIG_PRE_HASH_NAME_2_OID,
     PQ_SIG_PRE_HASH_OID_2_NAME,
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     PUBLIC_KEY_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
+    SIG_ALG_OID_2_INFO,
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     TRAD_SIG_NAME_2_OID,
     get_curve_name_by_oid,
@@ -123,10 +125,11 @@ from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
     algorithm_needs_oqs,
+    decode_pem_string,
     encode_to_der,
     is_stateful_hash_algorithm,
-    load_and_decode_pem_file,
     manipulate_first_byte,
+    read_pem_block,
     require_oqs_if_needed,
     try_decode_pyasn1,
 )
@@ -142,7 +145,7 @@ logger = logging.getLogger(__name__)
 def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     """Validate a signature ``AlgorithmIdentifier`` against the catalog.
 
-    Catalog-driven (see :data:`keyutils_py.oids.SIG_ALG_OID_2_PARAMETERS_SPEC`):
+    Catalog-driven (see :func:`keyutils_py.oids.get_sig_alg_info`, used with ``strict=True``):
     covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig.
 
     :raises BadSigAlgIDParams: parameters don't match the expected shape.
@@ -193,18 +196,40 @@ _HASH_PARAMS_NULL = {
 }
 
 
-def prepare_hash_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
-    """Build the ``AlgorithmIdentifier`` for a SHA / SHA-3 / SHAKE hash."""
+def prepare_hash_alg_id(
+    hash_alg: str, fill_random_params: bool = False, *, with_null: Optional[bool] = None
+) -> rfc5280.AlgorithmIdentifier:
+    """Build the ``AlgorithmIdentifier`` for a SHA / SHA-3 / SHAKE hash.
+
+    :param hash_alg: The hash name, e.g. ``sha256``.
+    :param fill_random_params: Fill the parameters with random bytes (a negative test).
+    :param with_null: ``None`` writes NULL parameters for SHA-1 and SHA-2, the form inside RSASSA-PSS, OAEP and MGF1
+        (RFC 4055 Section 2.1), and absent parameters for the other hashes. ``False`` writes absent parameters, which
+        RFC 5754 Section 2 requires for a SHA-2 digest algorithm in CMS. ``True`` writes NULL.
+    :raises ValueError: If the hash is unknown, ``with_null`` is ``True`` for a hash other than SHA-1 and SHA-2
+        (RFC 9688 Section 2 and RFC 8702 Section 3.1: they are absent), or it is combined with ``fill_random_params``.
+    """
     oid = sha_alg_name_to_oid(hash_alg)
     if fill_random_params:
+        if with_null is not None:
+            raise ValueError("Only one of `fill_random_params` or `with_null` can be provided.")
         return prepare_alg_id(oid, fill_random_params=True)
-    if oid in _HASH_PARAMS_NULL:
+    if with_null and oid not in _HASH_PARAMS_NULL:
+        raise ValueError(f"The parameters of {hash_alg} must be absent, `with_null=True` is not possible.")
+    if oid in _HASH_PARAMS_NULL and with_null is not False:
         return prepare_alg_id(oid, value=univ.Null(""))
     return prepare_alg_id(oid)
 
 
+def _refuse_sha3_for_rsa(hash_alg: str) -> None:
+    """Refuse SHA-3 for RSASSA-PSS and MGF1: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and ECDSA only)."""
+    if hash_alg.lower().startswith("sha3_"):
+        raise ValueError(f"Unsupported hash algorithm: {hash_alg}")
+
+
 def prepare_mgf1_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
     """Build the ``AlgorithmIdentifier`` for MGF1 over a given hash."""
+    _refuse_sha3_for_rsa(hash_alg)
     alg_id = rfc5280.AlgorithmIdentifier()
     alg_id["algorithm"] = rfc8017.id_mgf1
     alg_id["parameters"] = prepare_hash_alg_id(hash_alg, fill_random_params=fill_random_params)
@@ -224,6 +249,7 @@ def prepare_rsa_pss_alg_id(
     if fill_random_params:
         return prepare_alg_id(rfc9481.id_RSASSA_PSS, fill_random_params=True)
 
+    _refuse_sha3_for_rsa(hash_alg)
     inner_hash_alg_id = prepare_hash_alg_id(hash_alg)
     mgf_alg_id = prepare_mgf1_alg_id(mgf1_hash_alg or hash_alg)
     hash_inst = hash_name_to_instance(hash_alg)
@@ -241,35 +267,55 @@ def prepare_rsa_pss_alg_id(
 
 def prepare_sig_alg_id(
     key: Union[PrivateKey, PublicKey],
-    hash_alg: str = "sha256",
+    hash_alg: Optional[str] = None,
     use_rsa_pss: bool = False,
 ) -> rfc5280.AlgorithmIdentifier:
-    """Build the signature ``AlgorithmIdentifier`` for a traditional signing/verifying key.
+    """Build the signature ``AlgorithmIdentifier`` for a signing or verifying key of any signature family.
 
-    Maps a key plus a digest to the matching signature OID (e.g. a DSA key with
-    ``sha256`` to ``id-dsa-with-sha256``; an EC key with ``sha384`` to
-    ``ecdsa-with-SHA384``). EdDSA keys ignore ``hash_alg`` (Ed25519 / Ed448 carry
-    no separate digest); RSA keys yield a PKCS#1 v1.5 identifier (NULL parameters)
-    unless ``use_rsa_pss`` selects RSASSA-PSS.
+    What ``hash_alg`` does depends on the family of the key:
+
+    * RSA, ECDSA and DSA: it selects the OID, e.g. ``ecdsa-with-SHA384`` for an EC key with ``sha384``. ``None``
+      means ``sha256``.
+    * ML-DSA and SLH-DSA: the hash that has a pre-hash OID for the key selects that OID (HashML-DSA with ``sha512``,
+      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other name give the pure OID**, without
+      an error.
+    * EdDSA, Falcon, HSS, XMSS, XMSSMT and composite: it is ignored, the key has no OID per hash.
+
+    Warning: do not pass the digest algorithm of a CMS SignerInfo on as ``hash_alg`` for an ML-DSA or SLH-DSA key,
+    unless the pre-hash mode is wanted: ``sha512`` with an ML-DSA key gives HashML-DSA. CMS uses only the pure mode
+    (RFC 9882, RFC 9814), which is ``hash_alg=None``.
 
     :param key: The signature key, private or public.
-    :param hash_alg: The digest name (e.g. ``sha256``); ignored for EdDSA keys.
-    :param use_rsa_pss: For an RSA key, build a RSASSA-PSS identifier instead of
-        PKCS#1 v1.5.
-    :raises BadAlg: If the key type / hash combination has no known signature OID.
+    :param hash_alg: The digest name (e.g. ``sha256``), or ``None`` for the default of the key.
+    :param use_rsa_pss: Select RSASSA-PSS instead of PKCS#1 v1.5: ``id-RSASSA-PSS`` for an RSA key, the ``-pss`` OID
+        for a composite key with an RSA half. Ignored for every other key.
+    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, or if
+        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID).
+    :raises ValueError: If RSASSA-PSS is not defined for the hash, see :func:`prepare_rsa_pss_alg_id`.
     """
-    name = get_key_name(key)
-    if name in ("ed25519", "ed448"):
-        return prepare_alg_id(TRAD_SIG_NAME_2_OID[name])
+    if isinstance(key, (CompositeSigPrivateKey, CompositeSigPublicKey)):
+        try:
+            return prepare_alg_id(key.get_oid(use_pss=use_rsa_pss))
+        except InvalidKeyCombination as err:
+            raise BadAlg(f"No signature AlgorithmIdentifier with use_rsa_pss={use_rsa_pss}: {err}") from err
+    if isinstance(key, (PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)):
+        return prepare_alg_id(key.get_oid())
+    if isinstance(key, (PQSignaturePrivateKey, PQSignaturePublicKey)):
+        return prepare_alg_id(PQ_SIG_PRE_HASH_NAME_2_OID.get(f"{key.name}-{hash_alg}", key.get_oid()))
+
+    try:
+        name = get_key_name(key)
+    except ValueError as err:
+        raise BadAlg(f"Not a signature key: {type(key).__name__}.") from err
+    trad_hash_alg = "sha256" if hash_alg is None else hash_alg
     if name == "rsa" and use_rsa_pss:
-        return prepare_rsa_pss_alg_id(hash_alg)
-    oid = TRAD_SIG_NAME_2_OID.get(f"{name}-{hash_alg}")
+        return prepare_rsa_pss_alg_id(trad_hash_alg)
+    # The name of an EdDSA key is the name of its OID; the other names carry the hash.
+    oid = TRAD_SIG_NAME_2_OID.get(name, TRAD_SIG_NAME_2_OID.get(f"{name}-{trad_hash_alg}"))
     if oid is None:
         raise BadAlg(f"No signature AlgorithmIdentifier for a {name!r} key with hash {hash_alg!r}.")
-    if name == "rsa":
-        # RSA PKCS#1 v1.5 carries NULL parameters (RFC 4055 / RFC 8017).
+    if SIG_ALG_OID_2_INFO[oid].params is SigAlgParametersSpec.MUST_BE_NULL:
         return prepare_alg_id(oid, value=univ.Null(""))
-    # ECDSA / DSA — parameters absent (RFC 5758).
     return prepare_alg_id(oid)
 
 
@@ -451,7 +497,8 @@ def save_key(
         standard defines one, and otherwise the private key itself, as RFC 9909 Section 7 requires for SLH-DSA.
         For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``. Ignored for Chempat and composite FrodoKEM
         keys, which have a single private key form. Composite ML-DSA and ML-KEM keys have only the seed form.
-    :raises ValueError: If ``save_type`` is not ``"seed"`` for a composite ML-DSA or ML-KEM key.
+    :raises ValueError: If ``save_type`` is not ``"seed"`` for a composite ML-DSA or ML-KEM key, or is
+        ``"seed_and_raw"`` for a FrodoKEM key.
     """
     if not isinstance(
         key,
@@ -674,30 +721,41 @@ def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricK
     return _load_private_key_from_one_asym_key(one_asym_key)
 
 
+def _decode_key_block(block: bytes, filepath: str) -> bytes:
+    """Return the DER bytes of a block that ``read_pem_block`` found."""
+    try:
+        return decode_pem_string(block)
+    except ValueError as exc:
+        raise InvalidKeyData(f"The key in {filepath} is not valid base64.") from exc
+
+
 def load_private_key_from_file(filepath: str, password: Optional[str] = "11111"):
-    """Load a private key from a PEM file (PKCS#8 or plain).
+    """Load the first private key of a PEM file (PKCS#8, encrypted or plain).
+
+    The label of the PEM block is ``PRIVATE KEY`` or ends with it. Text, comments and other blocks around the key are
+    ignored. A file with only the base64 text of an unencrypted key is read too.
 
     A ``<NAME> PRIVATE KEY`` block that the cmp-test-suite encrypted (``Proc-Type`` and ``DEK-Info`` headers) is
     also read, if its label is ``AES-256-CBC``.
 
-    :raises InvalidKeyData: If an encrypted key cannot be decrypted or loaded. The message is the same for a wrong
-        password, a damaged file and an unsupported key type, see ``load_encrypted_private_key``.
+    :raises InvalidKeyData: If the file has no private key, if its PEM block is malformed, or if an encrypted key
+        cannot be decrypted or loaded. In the last case the message is the same for a wrong password, a damaged file
+        and an unsupported key type, see ``load_encrypted_private_key``.
     :raises ValueError: If the key is encrypted and the password is ``None`` or the encryption is not supported.
     :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
     """
-    with open(filepath, "rb") as fh:
-        raw = fh.read()
-    if b"-----BEGIN ENCRYPTED PRIVATE KEY-----" in raw:
+    block = read_pem_block(filepath, "PRIVATE KEY")
+    if block.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"):
         if password is None:
             raise ValueError("Password required to decrypt PKCS#8 encrypted private key.")
         return load_encrypted_private_key(
-            decode_encrypted_private_key_pem(raw), password, load_private_key_from_one_asym_key
+            _decode_key_block(block, filepath), password, load_private_key_from_one_asym_key
         )
-    if LEGACY_ENCRYPTED_PEM_HEADER in raw:
+    if block.startswith(b"-----BEGIN ") and LEGACY_ENCRYPTED_PEM_HEADER in block:
         if password is None:
             raise ValueError("Password required to decrypt the encrypted private key.")
-        return load_legacy_encrypted_private_key(raw, password, load_private_key_from_one_asym_key)
-    der = load_and_decode_pem_file(filepath)
+        return load_legacy_encrypted_private_key(block, password, load_private_key_from_one_asym_key)
+    der = _decode_key_block(block, filepath)
     try:
         one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
     except Exception as exc:  # noqa: BLE001
@@ -766,8 +824,16 @@ def is_public_key_oid(oid: Union[str, univ.ObjectIdentifier]) -> bool:
 
 
 def load_public_key_from_file(filepath: str):
-    """Load a public key from a PEM ``SubjectPublicKeyInfo`` file."""
-    der = load_and_decode_pem_file(filepath)
+    """Load the first public key of a PEM file (``SubjectPublicKeyInfo``).
+
+    The label of the PEM block is ``PUBLIC KEY`` or ends with it. Text, comments and other blocks around the key are
+    ignored. A file with only the base64 text of a key is read too.
+
+    :raises InvalidKeyData: If the file has no public key or the key is malformed.
+    :raises BadAsn1Data: If data follows the ``SubjectPublicKeyInfo`` inside the block.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    der = _decode_key_block(read_pem_block(filepath, "PUBLIC KEY"), filepath)
     try:
         spki, rest = try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())
     except Exception as exc:  # noqa: BLE001

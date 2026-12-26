@@ -35,6 +35,7 @@ crypto library:
 | `keyutils_py/algorithms.py` | Algorithms by kind, with names and OIDs, read from the tables of `oids.py` |
 | `keyutils_py/types.py` | Aliases, abstract, DSA and DH key classes: import them from here, with the exception in Rule 2 |
 | `keyutils_py/security.py` | Key security strength (`estimate_key_security_strength`) |
+| `keyutils_py/cms_algs.py` | Digests that a CMS SignerInfo of an EdDSA, ML-DSA or SLH-DSA key may name (`cms_digest_algs`) |
 | `keyutils_py/keys/`, `keyutils_py/factories/` | Key classes and per-family factories that generate and load them (internal) |
 | `keyutils_py/fips/` | Vendored FIPS 203/204/205 and FrodoKEM code: keep as is, ruff, pylint and pyright skip it |
 | `keyutils_py/data/` | Key fixtures, see the note below the table |
@@ -103,7 +104,7 @@ To add a traditional algorithm, do these in order:
    needs it). `save_key` accepts only PQ, stateful hash-based, hybrid, DSA and DH private keys: add the
    class there if the package saves it. `compute.py` and `security.py` dispatch with `isinstance`:
    add the class to `sign_data` and `verify_signature` (and to `sign_with_alg_id` and
-   `verify_signature_with_alg_id` if it has signature OIDs), and to
+   `verify_signature_with_alg_id`, and to `_TRAD_SIG_KEY_TYPES`, if it has signature OIDs), and to
    `estimate_key_security_strength`; DH keys are the exception, not covered by decision (the
    function is for the keys that X.509 certificates carry).
 5. A test and a `CHANGELOG.md` entry (see the sections below).
@@ -128,11 +129,11 @@ To add a traditional algorithm, do these in order:
   is in `types.py`; import it from there.
 - If `types.py` lacks any other class, or `__all__` does not list it, add it to `types.py` first.
   `__all__` lists the aliases, the KEM and hybrid wrapper classes (`KEMPrivateKey`,
-  `HybridSigPrivateKey`, ...), the PQ abstract classes (`PQSignaturePrivateKey`,
-  `PQKEMPrivateKey`, ...) and the DSA and DH classes (`DSAPrivateKey`, `DHPrivateKey`, ...). It does not
-  list `WrapperPrivateKey`, `WrapperPublicKey`, the stateful-hash abstract classes or, except for
-  `RSAPublicKey`, any `cryptography` class: `types.py` imports `RSAPrivateKey`, for example, but `__all__` does not list
-  it. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
+  `HybridSigPrivateKey`, ...), the PQ and stateful-hash abstract classes (`PQSignaturePrivateKey`,
+  `PQHashStatefulSigPrivateKey`, ...), `HSSPublicKey`, the DSA and DH classes (`DSAPrivateKey`,
+  `DHPrivateKey`, ...) and some `cryptography` classes (`RSAPublicKey`, `X25519PrivateKey`, ...). `types.py`
+  also imports `WrapperPrivateKey` and `WrapperPublicKey`, but `__all__` does not list
+  them. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
   that `__all__` leaves out (it only warns about a name in `__all__` that the module lacks), so
   check it by hand.
 - Exception, because of an import cycle: a module that `types.py` itself imports cannot import
@@ -163,15 +164,14 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 
 ## Public API
 
-`__all__` in `keyutils_py/__init__.py` lists it: `generate_key`, `save_key`,
+`__all__` in `keyutils_py/__init__.py` lists all of it, for example `generate_key`, `save_key`,
 `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`,
 `load_public_key_from_spki`, `prepare_spki`, `get_key_name`,
 `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`,
-`validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`,
+`validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`, `kem_alg_id`,
+`encaps_with_alg_id`, `decaps_with_alg_id`,
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
-`MissingOQSDependencyError`. The README's submodule table (`keyutils_py.spki`, `.gen`, `.info`,
-`.keystore`, `.algid_utils`, `.rsa_pss`), its `keyutils_py.rsa_pss` import example and
-`manipulate_bytes_based_on_key` are stale: none of them exists in `keyutils_py/`.
+`MissingOQSDependencyError`. The README lists them by topic, and the public names of the submodules.
 
 ## Setup and gates
 

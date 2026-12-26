@@ -47,8 +47,8 @@ def _perform_ecdh(private_key: ECDHPrivateKey, public_key: ECDHPublicKey) -> byt
     )
 
 
-def _compute_kdf3(shared_secret: bytes, key_length: int) -> bytes:
-    hash_algorithm = hash_name_to_instance("sha256")
+def _compute_kdf3(shared_secret: bytes, key_length: int, hash_alg: str) -> bytes:
+    hash_algorithm = hash_name_to_instance(hash_alg)
     hasher = hashes.Hash(hash_algorithm)
     counter = 1
     keying_material = b""
@@ -236,16 +236,28 @@ class DHKEMRFC9180(_ECDHMechanism):
         return self._extract_and_expand(shared_tmp, kem_context, key_id)
 
 
+def _check_rsa_size(n: int, e: int = 0) -> None:
+    """Refuse an RSA key whose operation in Python would cost too much; ``e`` counts for the public operation only.
+
+    The limits of OpenSSL: ``OPENSSL_RSA_MAX_MODULUS_BITS``, ``OPENSSL_RSA_SMALL_MODULUS_BITS`` and
+    ``OPENSSL_RSA_MAX_PUBEXP_BITS``.
+    """
+    if n.bit_length() > 16384 or (n.bit_length() > 3072 and e.bit_length() > 64):
+        raise ValueError("The RSA modulus or public exponent is too large.")
+
+
 class RSAKem:
     """RSA-based KEM mechanism."""
 
-    def __init__(self, ss_length: Optional[int] = None):
+    def __init__(self, ss_length: Optional[int] = None, hash_alg: str = "sha256"):
         """Initialise the mechanism.
 
         :param ss_length: Optional KDF3 output length. When ``None`` the raw
             shared-secret bytes are returned without KDF post-processing.
+        :param hash_alg: Hash name of KDF3.
         """
         self.length = ss_length
+        self.hash_alg = hash_alg
 
     def encaps(self, public_key: rsa.RSAPublicKey, rand: Optional[int] = None) -> Tuple[bytes, bytes]:
         """Encapsulate against ``public_key`` and return ``(shared_secret, ciphertext)``.
@@ -253,9 +265,11 @@ class RSAKem:
         :param public_key: Recipient's RSA public key.
         :param rand: Optional fixed integer in ``[0, n-1]``; used by tests for
             deterministic output, otherwise drawn from the CSPRNG (RFC 9690 Appendix A.1).
+        :raises ValueError: If the modulus or the exponent is beyond the limits of OpenSSL.
         """
         pub_num = public_key.public_numbers()
         e, n = pub_num.e, pub_num.n
+        _check_rsa_size(n, e)
         n_len = (n.bit_length() + 7) // 8
         shared_secret = secrets.randbelow(n) if rand is None else rand
         ct = pow(shared_secret, e, n)
@@ -263,17 +277,18 @@ class RSAKem:
         z_bytes = _i2osp(shared_secret, n_len)
         if self.length is None:
             return z_bytes, ct
-        return _compute_kdf3(z_bytes, self.length), ct
+        return _compute_kdf3(z_bytes, self.length, self.hash_alg), ct
 
     def decaps(self, private_key: rsa.RSAPrivateKey, ct_or_public_data: bytes) -> bytes:
         """Decapsulate ``ct_or_public_data`` using ``private_key``.
 
         :param private_key: Recipient's RSA private key.
         :param ct_or_public_data: The ciphertext produced by :meth:`encaps`.
-        :raises ValueError: If the ciphertext length or value is invalid.
+        :raises ValueError: If the ciphertext length or value is invalid, or the modulus is too large.
         """
         numbers = private_key.private_numbers()
         d, n = numbers.d, numbers.public_numbers.n
+        _check_rsa_size(n)
         n_len = (n.bit_length() + 7) // 8
         ct = ct_or_public_data
         if len(ct) != n_len:
@@ -285,7 +300,7 @@ class RSAKem:
         z_bytes = _i2osp(z, n_len)
         if self.length is None:
             return z_bytes
-        return _compute_kdf3(z_bytes, self.length)
+        return _compute_kdf3(z_bytes, self.length, self.hash_alg)
 
 
 class RSAOaepKem:

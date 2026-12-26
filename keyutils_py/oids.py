@@ -251,6 +251,10 @@ _HASH_NAME_2_OID = {
     "sha512": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.3"),
     "shake128": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.11"),
     "shake256": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.12"),
+    "sha3_224": rfc9688.id_sha3_224,
+    "sha3_256": rfc9688.id_sha3_256,
+    "sha3_384": rfc9688.id_sha3_384,
+    "sha3_512": rfc9688.id_sha3_512,
 }
 
 _HASH_OID_2_NAME = {oid: name for name, oid in _HASH_NAME_2_OID.items()}
@@ -265,22 +269,12 @@ def sha_alg_name_to_oid(name: str) -> univ.ObjectIdentifier:
 
 
 def compute_hash(alg_name: str, data: bytes) -> bytes:
-    """Compute a digest using ``cryptography`` primitives. Mirrors source helper."""
-    name = alg_name.lower()
-    if name == "sha224":
-        digest = hashes.Hash(hashes.SHA224())
-    elif name == "sha256":
-        digest = hashes.Hash(hashes.SHA256())
-    elif name == "sha384":
-        digest = hashes.Hash(hashes.SHA384())
-    elif name == "sha512":
-        digest = hashes.Hash(hashes.SHA512())
-    elif name == "shake128":
-        digest = hashes.Hash(hashes.SHAKE128(32))
-    elif name == "shake256":
-        digest = hashes.Hash(hashes.SHAKE256(64))
-    else:
-        raise ValueError(f"Unsupported hash algorithm: {alg_name}")
+    """Return the digest of ``data`` for a name that :func:`sha_alg_name_to_oid` knows.
+
+    SHAKE128 gives 32 octets and SHAKE256 64.
+    """
+    sha_alg_name_to_oid(alg_name)  # hash_name_to_instance alone also takes e.g. "rsa-sha256"
+    digest = hashes.Hash(hash_name_to_instance(alg_name.lower()))
     digest.update(data)
     return digest.finalize()
 
@@ -311,7 +305,8 @@ def get_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
     """Return the hash-algorithm name for ``oid``, or ``None``.
 
     Recognises plain SHA / SHA-3 / SHAKE OIDs, as well as the embedded
-    pre-hash hint in ML-DSA / SLH-DSA pre-hash OIDs.
+    pre-hash hint in ML-DSA / SLH-DSA pre-hash OIDs. The pure ML-DSA / SLH-DSA
+    OIDs name no hash.
     """
     if oid in _HASH_OID_2_NAME:
         return _HASH_OID_2_NAME[oid]
@@ -320,8 +315,6 @@ def get_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
     if oid in SLH_DSA_PRE_HASH_OID_2_NAME:
         name = SLH_DSA_PRE_HASH_OID_2_NAME[oid]
         return name.rsplit("-", 1)[-1]
-    if oid in SLH_DSA_OID_2_NAME:
-        return SLH_DSA_HASH_MAPPING.get(SLH_DSA_OID_2_NAME[oid])
     return None
 
 
@@ -884,11 +877,13 @@ def _read_rsassa_pss_parameters(parameters) -> Tuple[str, str, int]:
         mgf_params = mgf["parameters"]
         try:
             if isinstance(mgf_params, rfc5280.AlgorithmIdentifier):
-                mgf_hash_alg_id = mgf_params
+                mgf_hash_alg_id, rest = mgf_params, b""
             else:
-                mgf_hash_alg_id, _ = try_decode_pyasn1(mgf_params, rfc5280.AlgorithmIdentifier())
+                mgf_hash_alg_id, rest = try_decode_pyasn1(mgf_params, rfc5280.AlgorithmIdentifier())
         except Exception as exc:  # pylint: disable=broad-exception-caught
             raise BadSigAlgIDParams(f"The MGF1 parameters are not an AlgorithmIdentifier: {exc}") from exc
+        if rest:
+            raise BadSigAlgIDParams("The MGF1 parameters have trailing data.")
         mgf_hash_oid = mgf_hash_alg_id["algorithm"]
         hash_alg_ids.append(mgf_hash_alg_id)
     # RFC 4055 Section 2.1: the parameters of a hash identifier are NULL or absent.

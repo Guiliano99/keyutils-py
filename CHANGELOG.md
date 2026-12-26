@@ -35,9 +35,37 @@ SPDX-License-Identifier: Apache-2.0 -->
   `RSASSA-PSS-params` with the defaults of RFC 4055, refuses a `saltLength` outside 0 to 65535
   and, with `strict=True`, absent parameters where NULL is required. The table also has a row for
   rsaEncryption; `SIG_ALG_OID_2_PARAMETERS_SPEC`, now a view of the table, keeps its content.
-  Signing, verification and `validate_sig_alg_id` do not use `get_sig_alg_info` yet.
+  `sign_with_alg_id`, `verify_signature_with_alg_id` and `validate_sig_alg_id` use it.
   As hash and MGF1 hash, `RSASSA-PSS-params` may name SHA-1, SHA-2 and SHAKE only, with absent or
   NULL parameters.
+- `sha_alg_name_to_oid`, `get_hash_from_oid`, `compute_hash` and `prepare_hash_alg_id` know `sha3_224`, `sha3_256`,
+  `sha3_384` and `sha3_512` (OIDs and absent parameters of RFC 9688), and `compute_hash` also knows `sha1`.
+  The `AlgorithmIdentifier` functions for RSASSA-PSS, MGF1 and RSAES-OAEP do not take SHA-3, see "Not supported".
+- `check_consistency_sig_alg_id_and_key(alg_id, key)` checks that a signature `AlgorithmIdentifier` fits a private or
+  public key, without signing or verifying. It raises `BadSigAlgID` for a mismatch in every key family, for a key that is
+  no signature key and for an OID that is no signature OID. `sign_with_alg_id` and `verify_signature_with_alg_id` match
+  the key by the same rule; the text of their `BadSigAlgID` errors changed. The parameters are not looked at, that is
+  the task of `validate_sig_alg_id`. An RSA key fits `rsaEncryption` too, which signing refuses because it names no hash.
+- `cms_digest_algs(key_name, signed_attrs=True)` returns the names of the digests that a signer may put in the
+  `digestAlgorithm` of a CMS SignerInfo, the default first: for EdDSA (RFC 8419), ML-DSA (RFC 9882 Section 3.3 and
+  Table 1) and SLH-DSA (RFC 9814 Section 4). It returns `None` for a key without such a rule, e.g. RSA and ECDSA.
+  `PURE_PQ_SIG_NAME_2_OID` maps the names of the ML-DSA and SLH-DSA keys to the identifiers of the pure mode, the only
+  ones that a SignerInfo carries. Both are in the new module `keyutils_py.cms_algs`
+  ([#46](https://github.com/Guiliano99/keyutils-py/issues/46)).
+- `prepare_hash_alg_id` has the keyword `with_null` and is exported from `keyutils_py`. `with_null=False` leaves the
+  parameters of SHA-1 and SHA-2 out, the form for a CMS digest algorithm (RFC 5754 Section 2 requires it for SHA-2,
+  RFC 3370 Section 2.1 recommends it for SHA-1). The default still writes NULL, the form that RSASSA-PSS and MGF1 need.
+- `prepare_sig_alg_id` builds the identifier for a key of every signature family and is exported from `keyutils_py`.
+  Before, it raised `BadAlg` for ML-DSA, SLH-DSA, Falcon, HSS, XMSS, XMSSMT and composite keys. `hash_alg` is now
+  `None` by default, which is still `sha256` for RSA, ECDSA and DSA. With an ML-DSA or SLH-DSA key, the hash of its
+  pre-hash OID (`sha512` for ML-DSA) selects HashML-DSA or HashSLH-DSA; every other hash gives the pure OID.
+  `use_rsa_pss=True` selects the `-pss` OID of a composite key with RSA. An object that is no key raises `BadAlg`
+  instead of `ValueError`.
+- KEM by `AlgorithmIdentifier`: `kem_alg_id`, `encaps_with_alg_id` and `decaps_with_alg_id`, exported from
+  `keyutils_py`. `id-kem-rsa` is the identifier of RSA keys and takes `RsaKemParameters` with KDF3 (RFC 9690);
+  `RSAKem`, `RSAEncapKey` and `RSADecapKey` now honour `hash_alg` as the hash of KDF3 (default SHA-256, as before).
+  SHA-1 needs `allow_sha1=True` on decapsulation, and every failed decapsulation is the same `ValueError`.
+  `encaps_with_alg_id` raises `InvalidKeyData` if the KEM cannot encapsulate to the public key.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
@@ -100,14 +128,27 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `save_key` writes a `DSAPrivateKey` as PKCS#8 PEM, encrypted with the same
   PBES2 scheme and default password as the other key types; `save_type` is
   ignored. The file loads back with `load_private_key_from_file`.
+- `sign_data` signs with an RSA key without `use_rsa_pss=True`, too: PKCS#1 v1.5 with `hash_alg` (default `sha256`).
+  Before, it raised `NotImplementedError`. `verify_signature` takes RSA keys: PKCS#1 v1.5, and RSASSA-PSS with
+  `use_rsa_pss`, `hash_alg` (SHAKE128 and SHAKE256 too) and `salt_length`, with the defaults of `sign_data`. It refuses an
+  RSASSA-PSS signature whose message hash differs from the MGF1 hash (`second_hash_alg`, for negative tests).
+  `keyutils_py.types` exports `RSAPrivateKey`.
 
 ## Changed
 
 - `supported_algorithms` is abstract in the post-quantum and hybrid base classes of `keyutils_py.types`: a subclass
   outside this package must define it before it can be instantiated.
+- **Breaking:** `verify_signature_with_alg_id` raises `BadAlg` for `sha1WithRSAEncryption` and for RSASSA-PSS with
+  SHA-1, unless the caller passes the new keyword `allow_sha1=True`. RSASSA-PSS with SHA-1, also through omitted
+  fields (RFC 4055 Section 3.1), verified before without the keyword. `sha1WithRSAEncryption` was always refused and
+  now verifies with it. An MGF1 hash that differs from the hash still raises `BadSigAlgIDParams`. Signing, `verify_signature` and `verify_rsassa_pss_from_alg_id` do not refuse SHA-1.
 - `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
 - Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
   took 0.8 to 2.2 seconds for each key.
+- FrodoKEM keys work without liboqs in all functions, with the bundled Python code: `generate_key`, `save_key`, the
+  loaders, `compute_encaps` and `compute_decaps` raised `MissingOQSDependencyError`, although the key classes and the
+  composite and Chempat keys with FrodoKEM did not need it. `get_supported_pq_algorithms` lists them without liboqs
+  too. The Python code is slow, about one to three seconds to generate a key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in
@@ -184,8 +225,16 @@ SPDX-License-Identifier: Apache-2.0 -->
   (RFC 8554, Section 6 allows 1 to 8), an HSS public key must have the exact
   length, and an LMS signature whose LM-OTS type differs from the key's is
   rejected. Keys with 9 levels can still be generated for negative tests.
+- **Breaking:** `sign_data` and `verify_signature` have keyword-only options instead of `**kwargs`. An unknown option,
+  such as `hash_algo="sha512"`, raises a `TypeError`. Before, most key types ignored it and signed with the default
+  hash. This includes `use_pre_hash` for `sign_data` and `second_hash_alg` for `verify_signature`, which never had an
+  effect. The names and defaults of the options do not change.
 
 ## Removed
+
+`PQKeyFactory.validate_pq_key_export` and `PQKeyFactory.validate_ml_key_export_single`. Nothing else in the package
+used them. To compare an exported key with the original, load it with `load_private_key_from_one_asym_key` and compare
+`private_bytes_raw()` of both.
 
 The ASN.1 classes `MLDSA<44|65|87>PrivateKeyASN1`, `MLKEM<512|768|1024>PrivateKeyASN1`, `BothMLDSA<44|65|87>` and
 `BothMLKEM<512|768|1024>` of `keyutils_py.data_objects`. Use `rfc9881.ML_DSA_<44|65|87>_PrivateKey` and
@@ -202,6 +251,15 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `save_key` refuses `save_type="seed_and_raw"` for a FrodoKEM key with `ValueError`. It wrote a file that
+  `load_private_key_from_file` refused. Use `"seed"` or `"raw"`.
+- RSASSA-PSS with a salt length of 0 is signed and verified without salt. `sign_with_alg_id`, `sign_data`,
+  `verify_signature_with_alg_id` and `verify_rsassa_pss_from_alg_id` took the length of the digest instead: they refused
+  a valid signature and accepted one with the wrong salt length.
+- RSA-KEM refuses with a `ValueError`, before it computes, a modulus over 16384 bits, and on encapsulation a public
+  exponent over 64 bits for a modulus over 3072 bits: the limits of OpenSSL. A received key could cost minutes.
+- `encaps()` of an X-Wing public key, and so `compute_encaps`, raises `InvalidKeyCombination` for an ephemeral key
+  that is no X25519 private key. It drew a random one instead.
 - `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
   `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
@@ -212,15 +270,50 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - `id_rsa_kem_spki` is `1.2.840.113549.1.9.16.3.14` (RFC 9690). It was `1.2.840.113549.1.9.16.3`, the arc above
   the S/MIME algorithms, so `prepare_spki` with the key name `rsa-kem` and the RSA-KEM key classes wrote an OID that
   names no algorithm. What was written with the old OID has to be written again.
+- A post-quantum or hybrid `OneAsymmetricKey` with a `publicKey` in version 0 is refused with `InvalidKeyData`, and so is
+  a hybrid one with a version other than 0 or 1. RFC 5958 Section 2 defines only these two versions and requires
+  version 1 (`v2`) for a `publicKey`. Such keys were loaded before. A decoded structure without a version and a version
+  too large to print raise `InvalidKeyData` too.
 - `encaps()` of a `DHKEMPublicKey`, such as the traditional half of a composite KEM or Chempat key, works without
   arguments and generates the ephemeral key, as the abstract `KEMPublicKey.encaps` declares. It raised `TypeError`.
 - `HybridSigPublicKey.name` works for an Ed448 public key, and the class declares that its traditional half can be an
   RSA key. `HybridKEMPrivateKey` checked for an EC public key where its traditional half is a private key.
+- `load_private_key_from_file` and `load_public_key_from_file` find the key in a PEM file with other text, such as the
+  `Bag Attributes` of OpenSSL, UTF-8 comments or a certificate, as RFC 7468 Sections 2 and 5.2 permit. They raised
+  `binascii.Error`, `UnicodeDecodeError`, `BadAsn1Data` or `InvalidKeyData`. Of several keys the first is loaded; an
+  encrypted key was preferred to an unencrypted one before it.
+- The same loaders raise `InvalidKeyData` for a file without a private or public key, for a malformed base64 body and
+  for an encrypted block that is not an `EncryptedPrivateKeyInfo`. They now also refuse a PEM block whose BEGIN or END
+  line has other text on it, whose END line is missing or has another label, and a key under the label of another kind,
+  for example a private key under `PUBLIC KEY`. Most such files were loaded before.
 - `generate_key("composite-sig", curve=...)` works with a curve alone and generates the first combination with it. It
   raised `AttributeError`. A curve that no combination has raises `ValueError`.
 - An ML-DSA or ML-KEM private key with both a seed and an expanded key that do not belong together is refused, as
   RFC 9881 Section 8.2 and RFC 9935 Section 8 require: `MismatchingKey` from the loaders, `InvalidKeyData` from
   `MLKEMPrivateKey.from_private_bytes`. Such a key was loaded before.
+- Without liboqs, `decaps` of an ML-KEM key refuses a ciphertext that is too long with `ValueError`, as FIPS 203
+  Section 7.3 requires. It returned a wrong shared secret for ML-KEM-512, and for ML-KEM-768 and ML-KEM-1024 keys that
+  were loaded in the expanded form.
+- `decaps` of an X-Wing key refuses a ciphertext that is longer than 1120 octets with `ValueError`. It ignored the
+  additional octets and returned the shared secret.
+- RSAES-OAEP by `AlgorithmIdentifier` follows RFC 4055 Section 4.1, in `encrypt_data_with_public_key_alg_id`,
+  `decrypt_data_with_public_key_alg_id` and `get_rsa_oaep_padding`. The parameter of `id-mgf1` is the
+  `AlgorithmIdentifier` of a hash, as OpenSSL writes it. An absent field has its default (SHA-1, MGF1 with SHA-1, the
+  empty label), and a label of up to 4096 octets is supported. Before, the output of `openssl cms` with OAEP raised
+  `BadAsn1Data` or `PyAsn1Error`, and a label raised `NotImplementedError`.
+  **Breaking:** the form that was read before, a bare hash OID as the parameter of `id-mgf1`, is no valid
+  `RSAES-OAEP-params` and raises `BadAsn1Data`. So does a mask generation function other than MGF1, and a hash other than
+  SHA-1, SHA-224, SHA-256, SHA-384 and SHA-512, such as SHAKE or the OID of a signature algorithm.
+- The FrodoKEM key classes check the length of raw keys without liboqs too. They accepted any length, so a Chempat
+  public key with a FrodoKEM key that was cut off was loaded. A private key of the wrong length now raises
+  `InvalidKeyData` with liboqs as well, like a public key and an ML-KEM key. It raised `ValueError`.
+- An ML-KEM public key with a coefficient that is not smaller than 3329 is refused with `InvalidKeyData`, as FIPS 203
+  Section 7.2 requires. An ML-KEM-512 key was loaded before: `encaps` then raised `RuntimeError` with liboqs, and used the
+  invalid key without liboqs. An ML-KEM-768 or ML-KEM-1024 key with such a coefficient or of the wrong length raised
+  `ValueError`.
+- An ML-DSA or Falcon public key of the wrong length is refused with `InvalidKeyData`, in a `SubjectPublicKeyInfo` and as
+  the public key of a `OneAsymmetricKey`. ML-DSA raised `ValueError`. Falcon loaded the key, even an empty one, and failed
+  only in `verify`.
 - An ML-KEM expanded private key whose `H(ek)` is not the hash of its encapsulation key is refused with
   `InvalidKeyData`, as FIPS 203 Section 7.3 and RFC 9935 Section 8 require. Such a key was loaded before; without
   liboqs, `decaps` then returned a wrong shared secret.
@@ -241,8 +334,6 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   (4n octets, RFC 9909 Section 7). Before, they wrote the 3n-octet seed, which OpenSSL refuses.
   `save_type="seed"` still writes the seed, and files with the seed still load. A key loaded from the full
   form has its seed too.
-- `PQKeyFactory.validate_pq_key_export` accepts an SLH-DSA key that was saved with `save_type="seed_and_raw"`. It
-  expected the seed in front of the 4n octets, a form that the package never writes.
 - `generate_key_based_on_alg_id` generates an EC key on `secp256k1`. It raised `ValueError` for this curve, because it had
   its own list of curves.
 - `public_bytes()` without arguments returns the DER-encoded `SubjectPublicKeyInfo` for post-quantum, hybrid,
@@ -336,6 +427,18 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   truncated public key) instead of the `ValueError` of `pyhsslms`, as the HSS
   key constructors already did. A truncated HSS private key, which `pyhsslms`
   parses into a different key without an error, is now rejected as well.
+- `validate_sig_alg_id`, `sign_with_alg_id`, `verify_signature_with_alg_id` and `verify_rsassa_pss_from_alg_id` read
+  `RSASSA-PSS-params` as `get_sig_alg_info` does:
+  - Omitted fields have their default values (RFC 4055 Section 3.1): SHA-1, MGF1 with SHA-1, salt length 20. Signing and
+    verifying raised `PyAsn1Error`.
+  - Trailing data (also in the MGF1 parameters), a `trailerField` other than 1, a `saltLength` outside 0 to 65535, a mask
+    generation function other than MGF1, an MGF1 hash that differs from the hash, hash parameters other than NULL, and a
+    hash that is unknown, SHA-3 or the OID of a signature algorithm raise `BadSigAlgIDParams`. `sign_with_alg_id` signed with SHA-256 or with another MGF1 hash than the identifier says. To
+    make a signature that does not match its identifier, sign with
+    `sign_data(data, key, use_rsa_pss=True, hash_alg=...)`.
+  - An `AlgorithmIdentifier` without an OID raises `BadAlg`, no longer `PyAsn1Error`.
+- `get_hash_from_oid` returns `None` for the OIDs of pure SLH-DSA, as it did for pure ML-DSA; `get_rsa_oaep_padding`
+  no longer takes them as a hash.
 - Decrypting an encrypted PKCS#8 key (`load_private_key_from_file`) refuses a
   PBKDF2 iteration count outside 1 to 10,000,000 and a `keyLength` other than
   32 with a `ValueError` before any key derivation, so a crafted file cannot
@@ -343,6 +446,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Not supported
 
+- SHA-3 in an RSASSA-PSS, MGF1 or RSAES-OAEP `AlgorithmIdentifier`: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and
+  ECDSA only). `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `get_rsa_oaep_padding` and the
+  functions that validate, sign or verify with an `AlgorithmIdentifier` refuse it. `sign_data` with
+  `use_rsa_pss=True` and `sign_data_rsa_pss` take the hash by name and still sign with SHA-3, as before.
 - `estimate_key_security_strength` for DH keys: the function is for the keys that X.509 certificates carry, so a DH
   key raises `NotImplementedError`.
 - The eFrodoKEM-976/1344 variants: draft-ietf-lamps-frodokem-certificates-01
