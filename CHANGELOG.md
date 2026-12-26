@@ -5,7 +5,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
-# 0.1.0
+# 0.2.0
+
+There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.
 
 ## Added
 
