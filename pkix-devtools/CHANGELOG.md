@@ -12,6 +12,8 @@ SPDX-License-Identifier: Apache-2.0 -->
   `python-quality.yml`.
 - `check-import-boundaries` ends with 2 for a rule that is mistyped or forbids nothing, such as an empty list. Before,
   such a rule passed or stopped the tool with a traceback.
+- `python-quality.yml` and `mutation-check.yml` take a third deploy key, `CRYPTOUTILS_DEPLOY_KEY`, for the private
+  cryptoutils-py. It is optional: a caller that does not depend on cryptoutils-py needs no change.
 
 # 0.1.0
 
