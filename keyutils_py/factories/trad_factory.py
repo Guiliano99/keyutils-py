@@ -113,7 +113,11 @@ class TradKeyFactory(AbstractKeyFactory):
         oid = spki["algorithm"]["algorithm"]
         TradKeyFactory._require_trad_oid(oid)
         public_key_class = TradKeyFactory._TRAD_ALGORITHMS[oid].public_key_class
-        return public_key_class.load(encode_to_der(spki))
+        # The loaders read DER, so take off the tag that the field of another structure has, such as a CertTemplate.
+        untagged = rfc5280.SubjectPublicKeyInfo()
+        untagged["algorithm"] = spki["algorithm"]
+        untagged["subjectPublicKey"] = spki["subjectPublicKey"]
+        return public_key_class.load(encode_to_der(untagged))
 
     @staticmethod
     def validate_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> None:
