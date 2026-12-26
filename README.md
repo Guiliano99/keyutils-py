@@ -67,6 +67,7 @@ schemes:
 
 ```python
 from cryptography.hazmat.primitives.asymmetric import x25519
+from keyutils_py import generate_key, compute_encaps, compute_decaps
 
 priv = generate_key("xwing")
 ephemeral = x25519.X25519PrivateKey.generate()
@@ -116,7 +117,7 @@ spki = prepare_spki(for_kga=True, key_name="rsa")  # empty-key SPKI
 
 ```python
 from keyutils_py import sign_with_alg_id, verify_signature_with_alg_id, validate_sig_alg_id
-from keyutils_py.rsa_pss import prepare_rsa_pss_alg_id
+from keyutils_py.keyutils import prepare_rsa_pss_alg_id
 
 alg_id = prepare_rsa_pss_alg_id("sha256")
 validate_sig_alg_id(alg_id)  # raises BadSigAlgIDParams if malformed
@@ -135,7 +136,7 @@ estimate_key_security_strength(generate_key("ml-kem-1024"))  # 256
 
 ### 8. Negative-test helpers
 
-`manipulate_bytes_based_on_key` produces a guaranteed-invalid signature
+`manipulate_sig_based_on_key` produces a guaranteed-invalid signature
 shaped like the original (for regression tests):
 
 ```python
@@ -171,23 +172,24 @@ The everyday surface lives at the top level:
 | Lifecycle | `generate_key`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
 | In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id` |
+| Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
 | CMS SignerInfo digest | `cms_digest_algs`, `PURE_PQ_SIG_NAME_2_OID`, `prepare_hash_alg_id` |
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `compute_ecdh` |
 | SPKI | `prepare_spki` |
 | Inspection | `get_key_name`, `estimate_key_security_strength` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |
-| Negative tests | `manipulate_bytes_based_on_key` |
+| Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:
 
 | Submodule | Contents |
 |---|---|
-| `keyutils_py.algid_utils` | `prepare_alg_id`, `prepare_mgf1_alg_id`, `SIG_ALG_OID_2_PARAMETERS_SPEC`, `SigAlgParametersSpec`, `decode_alg_id_parameters`, `try_decode_pyasn1` |
-| `keyutils_py.rsa_pss` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake`, `prepare_rsa_pss_alg_id`, `FixedSHAKE128`, `FixedSHAKE256` |
-| `keyutils_py.spki` | `subject_public_key_info_from_pubkey`, `prepare_subject_public_key_info` |
-| `keyutils_py.info` | `get_supported_pq_algorithms`, `get_supported_pq_stfl_algorithms`, `get_key_name` |
-| `keyutils_py.gen` | `generate_key`, `generate_key_based_on_alg_id` |
-| `keyutils_py.keystore` | `load_pq_stfl_keys_from_dir` and the everyday save/load helpers |
+| `keyutils_py.keyutils` | `prepare_alg_id`, `prepare_sig_alg_id`, `prepare_rsa_pss_alg_id`, `prepare_mgf1_alg_id`, `decode_alg_id_parameters`, `generate_key_based_on_alg_id`, `subject_public_key_info_from_pubkey`, `prepare_subject_public_key_info`, `get_supported_pq_algorithms`, `get_supported_pq_stfl_algorithms`, `load_pq_stfl_keys_from_dir`, `modify_pq_stateful_sig_private_key` |
+| `keyutils_py.compute` | `sign_data_rsa_pss`, `verify_rsassa_pss_from_alg_id`, `verify_rsassa_pss_shake` |
+| `keyutils_py.oids` | `SIG_ALG_OID_2_PARAMETERS_SPEC`, the OID tables |
+| `keyutils_py.enums` | `SigAlgParametersSpec`, `KeySaveType` |
+| `keyutils_py.asn1utils` | `try_decode_pyasn1`, `encode_to_der` |
+| `keyutils_py.data_objects` | `FixedSHAKE128`, `FixedSHAKE256` |
 | `keyutils_py.factories` | `HybridKeyFactory`, `PQKeyFactory`, `PQStatefulSigFactory`, `TradKeyFactory`, `AbstractKeyFactory` |
 
 ### In-memory helpers
