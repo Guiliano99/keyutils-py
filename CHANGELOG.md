@@ -58,7 +58,8 @@ There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that numbe
   `keyutils_py.keyutils` still works.
 - `cms_digest_algs(key_name, signed_attrs=True)` returns the names of the digests that a signer may put in the
   `digestAlgorithm` of a CMS SignerInfo, the default first: for EdDSA (RFC 8419), ML-DSA (RFC 9882 Section 3.3 and
-  Table 1) and SLH-DSA (RFC 9814 Section 4). It returns `None` for a key without such a rule, e.g. RSA and ECDSA.
+  Table 1), SLH-DSA (RFC 9814 Section 4) and composite ML-DSA (RFC 10082 Section 3.4). It returns `None` for a key
+  without such a rule, e.g. RSA and ECDSA.
   `PURE_PQ_SIG_NAME_2_OID` maps the names of the ML-DSA and SLH-DSA keys to the identifiers of the pure mode, the only
   ones that a SignerInfo carries. Both are in the new module `keyutils_py.cms_algs`
   ([#46](https://github.com/Guiliano99/keyutils-py/issues/46)).
