@@ -11,6 +11,14 @@ SPDX-License-Identifier: Apache-2.0 -->
   `encode_to_der`, `try_decode_pyasn1` and `BadAlg`. Until now they had to be imported from the submodules `oids`,
   `asn1utils` and `exceptions`, which still works.
 
+## Fixed
+
+- `try_decode_pyasn1` raises `BadAsn1Data` for an `Any` or `OctetString` without a value, such as absent parameters. It
+  raised an error of `pyasn1`, which `load_private_key_from_file` passed on for an encrypted key without its encryption
+  parameters.
+- `load_private_key_from_file` raises `ValueError` for an encrypted key whose PBKDF2 salt is `otherSource`. That raised an
+  error of `pyasn1` too.
+
 # 0.2.0
 
 There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.
