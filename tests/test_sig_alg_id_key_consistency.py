@@ -7,7 +7,7 @@
 import unittest
 from unittest import mock
 
-from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x25519
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from keyutils_py import (
     SIG_ALG_OID_2_INFO,
     MissingOQSDependencyError,
@@ -19,7 +19,7 @@ from keyutils_py import (
 from keyutils_py.exceptions import BadAlg, BadSigAlgID, BadSigAlgIDParams
 from keyutils_py.keys.composite_sig import CompositeSigPrivateKey
 from keyutils_py.keyutils import prepare_alg_id, prepare_rsa_pss_alg_id
-from keyutils_py.types import DSAPrivateKey
+from keyutils_py.types import DSAPrivateKey, Ed448PrivateKey, Ed25519PrivateKey, X25519PrivateKey
 from keyutils_py.utils import OQS_AVAILABLE
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280, rfc8017, rfc9481
@@ -81,8 +81,8 @@ class TestCheckConsistencySigAlgIdAndKey(unittest.TestCase):
             "rsa": (cls.rsa_key, _RSA_NAMES),
             "ec-p256": (cls.ec_key, _ECDSA_NAMES),
             "ec-p521": (ec.generate_private_key(ec.SECP521R1()), _ECDSA_NAMES),
-            "ed25519": (ed25519.Ed25519PrivateKey.generate(), {"ed25519"}),
-            "ed448": (ed448.Ed448PrivateKey.generate(), {"ed448"}),
+            "ed25519": (Ed25519PrivateKey.generate(), {"ed25519"}),
+            "ed448": (Ed448PrivateKey.generate(), {"ed448"}),
             "dsa": (DSAPrivateKey.generate(2048), {"dsa-sha256"}),
         }
         names = {**_GENERATED_KEY_NAMES, **(_OQS_KEY_NAMES if OQS_AVAILABLE else {})}
@@ -170,7 +170,7 @@ class TestCheckConsistencySigAlgIdAndKey(unittest.TestCase):
         WHEN they are checked against every signature OID
         THEN BadSigAlgID is raised for each of them
         """
-        for key in (x25519.X25519PrivateKey.generate(), generate_key("ml-kem-512").public_key()):
+        for key in (X25519PrivateKey.generate(), generate_key("ml-kem-512").public_key()):
             for oid, info in SIG_ALG_OID_2_INFO.items():
                 with self.subTest(key=type(key).__name__, oid=info.name), self.assertRaises(BadSigAlgID):
                     check_consistency_sig_alg_id_and_key(_alg_id(oid), key)
@@ -181,7 +181,7 @@ class TestCheckConsistencySigAlgIdAndKey(unittest.TestCase):
         WHEN they are checked against every signature OID
         THEN BadSigAlgID is raised for the private and the public key, not InvalidKeyCombination or ValueError
         """
-        for pq_name, trad_key in (("ml-dsa-87", self.rsa_key), ("ml-dsa-44", x25519.X25519PrivateKey.generate())):
+        for pq_name, trad_key in (("ml-dsa-87", self.rsa_key), ("ml-dsa-44", X25519PrivateKey.generate())):
             key = CompositeSigPrivateKey(generate_key(pq_name), trad_key)
             for side in (key, key.public_key()):
                 for oid, info in SIG_ALG_OID_2_INFO.items():
