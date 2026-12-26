@@ -192,6 +192,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 | `codespell . --check-filenames --skip '*.html,*.pem,*.xml,*venv*,./data/**'` | spelling_check |
 | `pylint --fail-under=9.4 keyutils_py` | pylint |
 | `pyright` (the job is `continue-on-error`) | type_check |
+| `check-import-boundaries` (after `pip install ./pkix-devtools`) | devtools_test |
 
 - `CHANGELOG.md` must keep a `# <version>` heading for the version in `pyproject.toml` (job
   `version_check`, which runs on the runner without the image).
