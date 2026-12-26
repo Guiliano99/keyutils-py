@@ -98,7 +98,8 @@ from keyutils_py.compute import (
     verify_signature,
     verify_signature_with_alg_id,
 )
-from keyutils_py.exceptions import AlgorithmUnavailableError, BadAlg, MissingOQSDependencyError
+from keyutils_py.exceptions import AlgorithmUnavailableError, BadAlg, BadSigAlgIDParams, MissingOQSDependencyError
+from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
 from keyutils_py.keyutils import (
     check_if_private_key_in_list,
     check_public_key_is_not_unique,
@@ -160,6 +161,7 @@ __all__ = [
     "load_private_key_from_one_asym_key",
     "load_public_key_from_file",
     "load_public_key_from_spki",
+    "MAX_PBKDF2_ITERATIONS",
     # Signatures
     "sign_data",
     "verify_signature",
@@ -229,6 +231,7 @@ __all__ = [
     "manipulate_sig_based_on_key",
     # Exceptions
     "BadAlg",
+    "BadSigAlgIDParams",
     "AlgorithmUnavailableError",
     "MissingOQSDependencyError",
 ]

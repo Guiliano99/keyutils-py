@@ -190,7 +190,7 @@ The everyday surface lives at the top level:
 
 | Concern | Functions |
 |---|---|
-| Lifecycle | `generate_key`, `generate_key_based_on_alg_id`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki` |
+| Lifecycle | `generate_key`, `generate_key_based_on_alg_id`, `save_key`, `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`, `load_public_key_from_spki`, `MAX_PBKDF2_ITERATIONS` |
 | In-memory key helpers | `prepare_one_asymmetric_key`, `generate_different_public_key`, `private_key_to_private_numbers`, `check_public_key_is_not_unique`, `check_if_private_key_in_list` |
 | Signing | `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`, `verify_composite_signature_with_keys`, `validate_sig_alg_id`, `prepare_sig_alg_id`, `prepare_rsa_pss_alg_id` |
 | Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
@@ -202,7 +202,7 @@ The everyday surface lives at the top level:
 | Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo`, `ML_DSA_PRE_HASH_OID_2_NAME` |
 | Hashes | `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid` |
 | DER | `encode_to_der`, `try_decode_pyasn1` |
-| Errors | `BadAlg`, `AlgorithmUnavailableError`, `MissingOQSDependencyError` |
+| Errors | `BadAlg`, `BadSigAlgIDParams`, `AlgorithmUnavailableError`, `MissingOQSDependencyError` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:

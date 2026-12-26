@@ -29,7 +29,7 @@ from keyutils_py.compute import (
 )
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData
-from keyutils_py.keys.key_pyasn1_utils import MAX_PBKDF2_ITERATIONS
+from keyutils_py import MAX_PBKDF2_ITERATIONS
 from keyutils_py.keys.trad_keys import MAX_DSA_KEY_BITS
 from keyutils_py.keyutils import (
     generate_key_based_on_alg_id,
