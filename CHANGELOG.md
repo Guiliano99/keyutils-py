@@ -281,6 +281,13 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   `ECPrivateKey`, as RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-24 Section 4 require. Key files saved
   before still load. `key_size` of these private keys and `private_bytes_raw()` of a composite ML-KEM one are smaller
   ([#55](https://github.com/Guiliano99/keyutils-py/issues/55)).
+- A composite ML-DSA key with RSA and PKCS #1 v1.5 keeps its OID when it is saved. It was written with the OID for
+  RSASSA-PSS: `composite-sig-ml-dsa-44-rsa2048` as `composite-sig-ml-dsa-44-rsa2048-pss`, and the two with ML-DSA-65
+  likewise. The key now remembers the algorithm it was generated or loaded for, and `get_oid()`, `to_spki()`,
+  `public_key()` and `generate_different_public_key` follow it; `prepare_spki`, signing and verifying still use
+  PKCS #1 v1.5 unless the caller asks for RSASSA-PSS. A key built from two halves is for RSASSA-PSS as
+  before; `CompositeSigPrivateKey` and `CompositeSigPublicKey` take `use_pss=False` for PKCS #1 v1.5. A file that was
+  saved with the wrong OID loads as before, and stays an RSASSA-PSS key.
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and
   draft-ietf-lamps-pq-composite-kem-24 Section 4 require: `RSAPublicKey`, `RSAPrivateKey` or `ECPrivateKey`. A PKCS #8
   private key, an `ECPrivateKey` with explicit curve parameters, and a `SubjectPublicKeyInfo` in a composite KEM public

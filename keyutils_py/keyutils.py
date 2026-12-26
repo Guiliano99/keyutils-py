@@ -417,6 +417,9 @@ def generate_different_public_key(
         name = "dh"
     elif isinstance(source, DHKEMPublicKey):
         name = "dhkem" if source.use_rfc9180 else "ecdh-kem"
+    elif isinstance(source, CompositeSigPublicKey):
+        # `source.name` does not tell the padding of an RSA half.
+        name = COMPOSITE_SIG_OID_TO_NAME[source.get_oid()]
     else:
         name = get_key_name(source)
     for _ in range(100):
@@ -976,6 +979,9 @@ def _same_public_key(first: PublicKey, second: PublicKey) -> bool:
             return False
         if first.use_rfc9180 != second.use_rfc9180:
             return False
+    if isinstance(first, CompositeSigPublicKey) and isinstance(second, CompositeSigPublicKey):
+        # The OID can name another RSA padding for the same key.
+        return first == second
     return _public_key_der(first) == _public_key_der(second)
 
 

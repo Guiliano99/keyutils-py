@@ -41,9 +41,9 @@ def list_algorithms(kind: str) -> Tuple[AlgInfo, ...]:
     ``ed25519``, ``ed448``, ``x25519``, ``x448``, ``dsa`` or ``dh``. A name can have more than one OID (``dh``).
     A key generated under a HashSLH-DSA name carries the OID of that name only in
     ``prepare_spki(key, hash_alg=...)``; without ``hash_alg`` its SPKI has the pure SLH-DSA OID. A key generated under
-    a composite signature name ending in ``-pss`` carries the OID of that name only in
-    ``prepare_spki(key, use_rsa_pss=True)``; without it the SPKI has the OID of the PKCS#1 v1.5 variant, and for the
-    ML-DSA-87 names ``prepare_spki`` raises ``InvalidKeyCombination``.
+    a composite signature name with RSA is saved with the OID of that name, but ``prepare_spki`` does not follow it: a
+    name ending in ``-pss`` needs ``prepare_spki(key, use_rsa_pss=True)``. Without it the SPKI has the OID of the
+    PKCS#1 v1.5 variant, and for the ML-DSA-87 names ``prepare_spki`` raises ``InvalidKeyCombination``.
 
     :param kind: ``"sig"`` (the rows of ``SIG_ALG_OID_2_INFO``), ``"kem"``, ``"public_key"`` (the OIDs for which
         ``is_public_key_oid`` is true) or ``"key_transport"`` (the RSA algorithms of ``KeyTransRecipientInfo``).

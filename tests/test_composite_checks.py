@@ -11,11 +11,15 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
 from keyutils_py import (
+    generate_different_public_key,
     generate_key,
+    generate_key_based_on_alg_id,
+    load_private_key_from_file,
     load_private_key_from_one_asym_key,
     load_public_key_from_spki,
     prepare_one_asymmetric_key,
     prepare_spki,
+    save_key,
     sign_data,
     sign_with_alg_id,
     try_decode_pyasn1,
@@ -23,9 +27,11 @@ from keyutils_py import (
     verify_signature_with_alg_id,
 )
 from keyutils_py.exceptions import BadSigAlgID, BadSigAlgIDParams, InvalidKeyCombination, InvalidKeyData
+from keyutils_py.keys.composite_sig import CompositeSigPrivateKey
 from keyutils_py.oids import COMPOSITE_KEM_NAME_2_OID, COMPOSITE_SIG_NAME_TO_OID, PQ_NAME_2_OID
+from keyutils_py.utils import encode_to_der
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280, rfc5915
+from pyasn1_alt_modules import rfc5280, rfc5915, rfc5958
 
 
 # A test key made with: openssl ec -param_enc explicit -outform DER
@@ -254,6 +260,125 @@ class TestEncodingOfTheTraditionalKey(unittest.TestCase):
             structure["privateKey"] = univ.OctetString(pq_bytes + _P256_EXPLICIT_PARAMETERS)
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
                 load_private_key_from_one_asym_key(structure)
+
+
+class TestOidOfACompositeKeyWithRsa(unittest.TestCase):
+    """The key data is the same for RSASSA-PSS and PKCS #1 v1.5: only the OID tells them apart (RFC 10073 Section 6)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.oids = {name: oid for name, oid in COMPOSITE_SIG_NAME_TO_OID.items() if "-rsa" in name}
+        cls.keys = {name: generate_key(name) for name in cls.oids}
+
+    def _assert_oid(self, key, oid):
+        """Assert that every encoding of the private key and of its public key has the OID."""
+        for version in ("v1", "v2"):
+            exported = prepare_one_asymmetric_key(key, version=version)
+            self.assertEqual(exported["privateKeyAlgorithm"]["algorithm"], oid)
+        der = key.private_bytes(Encoding.DER, PrivateFormat.PKCS8, NoEncryption())
+        self.assertEqual(try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())[0]["privateKeyAlgorithm"]["algorithm"], oid)
+        self.assertEqual(key.public_key().to_spki()["algorithm"]["algorithm"], oid)
+        der = key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        self.assertEqual(try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())[0]["algorithm"]["algorithm"], oid)
+
+    def test_generated_key_has_the_oid_of_its_name(self):
+        """GIVEN the names of the 8 algorithms with RSA.
+        WHEN a key is generated for each of them, by its name and by its OID.
+        THEN the key is encoded with the OID of the name.
+        """
+        self.assertEqual(len(self.keys), 8)
+        for name, key in self.keys.items():
+            with self.subTest(alg=name):
+                self._assert_oid(key, self.oids[name])
+        name = "composite-sig-ml-dsa-44-rsa2048"
+        self._assert_oid(generate_key_based_on_alg_id(_alg_id(self.oids[name])), self.oids[name])
+
+    def test_loaded_key_keeps_its_oid(self):
+        """GIVEN an encoded private and public key of each of the 8 algorithms.
+        WHEN they are loaded and encoded again.
+        THEN they have the same OID, also after they were saved to a file.
+        """
+        for name, key in self.keys.items():
+            with self.subTest(alg=name), tempfile.TemporaryDirectory() as tmp:
+                structure = prepare_one_asymmetric_key(key)
+                structure["privateKeyAlgorithm"]["algorithm"] = self.oids[name]
+                loaded = load_private_key_from_one_asym_key(structure)
+                self._assert_oid(loaded, self.oids[name])
+                path = os.path.join(tmp, "key.pem")
+                save_key(loaded, path)
+                self._assert_oid(load_private_key_from_file(path), self.oids[name])
+                spki = prepare_spki(key.public_key(), use_rsa_pss=name.endswith("-pss"))
+                self.assertEqual(encode_to_der(load_public_key_from_spki(spki).to_spki()), encode_to_der(spki))
+
+    def test_key_from_two_halves_is_for_rsassa_pss_unless_told_otherwise(self):
+        """GIVEN an ML-DSA and an RSA key.
+        WHEN a composite key is built from them, without and with use_pss=False.
+        THEN it is encoded with the OID for RSASSA-PSS, and for PKCS #1 v1.5.
+        """
+        name = "composite-sig-ml-dsa-44-rsa2048"
+        halves = self.keys[name].pq_key, self.keys[name].trad_key
+        self._assert_oid(CompositeSigPrivateKey(*halves), self.oids[name + "-pss"])
+        self._assert_oid(CompositeSigPrivateKey(*halves, use_pss=False), self.oids[name])
+
+    def test_name_without_pss_generates_ml_dsa_87_with_rsa(self):
+        """GIVEN ML-DSA-87 with RSA, which is registered for RSASSA-PSS only.
+        WHEN a key is generated by its key.name, which has no "-pss".
+        THEN it is encoded with the OID for RSASSA-PSS.
+        """
+        key = self.keys["composite-sig-ml-dsa-87-rsa3072-pss"]
+        self.assertEqual(key.name, "composite-sig-ml-dsa-87-rsa3072")
+        self._assert_oid(generate_key(key.name), self.oids["composite-sig-ml-dsa-87-rsa3072-pss"])
+
+    def test_other_spellings_of_a_name_have_its_oid(self):
+        """GIVEN names of ML-DSA-44 with RSA-2048 that generate_key accepts, but that are not the registered name.
+        WHEN a key is generated by them.
+        THEN "-pss" in the name decides the OID.
+        """
+        name = "composite-sig-ml-dsa-44-rsa2048"
+        for spelling, expected in (
+            ("composite-sig-ml-dsa-44-rsa-2048", name),
+            ("composite-sig-ml-dsa-44-rsa", name),
+            ("Composite-Sig-ML-DSA-44-RSA2048", name),
+            ("composite-sig-ml-dsa-44-rsa-2048-pss", name + "-pss"),
+        ):
+            with self.subTest(name=spelling):
+                self._assert_oid(generate_key(spelling), self.oids[expected])
+
+    def test_public_key_with_the_other_oid_matches_the_private_key(self):
+        """GIVEN a private key and its public key, loaded from an SPKI with the OID for the other padding.
+        WHEN the private key is encoded together with the public key.
+        THEN the public key is accepted, as its data is the same, and the OID is that of the private key.
+        """
+        for name in ("composite-sig-ml-dsa-44-rsa2048", "composite-sig-ml-dsa-44-rsa2048-pss"):
+            with self.subTest(alg=name):
+                key = self.keys[name]
+                other = load_public_key_from_spki(prepare_spki(key, use_rsa_pss=not name.endswith("-pss")))
+                exported = prepare_one_asymmetric_key(key, public_key=other)
+                self.assertEqual(exported["privateKeyAlgorithm"]["algorithm"], self.oids[name])
+        with self.assertRaises(InvalidKeyData):
+            prepare_one_asymmetric_key(key, public_key=self.keys["composite-sig-ml-dsa-44-rsa2048"].public_key())
+
+    def test_padding_of_a_signature_does_not_follow_the_key(self):
+        """GIVEN a key for RSASSA-PSS.
+        WHEN it signs without use_pss.
+        THEN the signature is PKCS #1 v1.5, the documented default, and verifies with it only.
+        """
+        key = self.keys["composite-sig-ml-dsa-44-rsa2048-pss"]
+        signature = sign_data(b"data", key)
+        verify_signature(key.public_key(), signature, b"data")
+        verify_signature(key.public_key(), signature, b"data", use_pss=False)
+        with self.assertRaises(InvalidSignature):
+            verify_signature(key.public_key(), signature, b"data", use_pss=True)
+
+    def test_different_public_key_has_the_same_oid(self):
+        """GIVEN a key for RSASSA-PSS and one for PKCS #1 v1.5.
+        WHEN a different public key is generated for them.
+        THEN it has the OID of the given key.
+        """
+        for name in ("composite-sig-ml-dsa-44-rsa2048", "composite-sig-ml-dsa-44-rsa2048-pss"):
+            with self.subTest(alg=name):
+                other = generate_different_public_key(self.keys[name])
+                self.assertEqual(other.to_spki()["algorithm"]["algorithm"], self.oids[name])
 
 
 class TestCompositeSignatureAlgorithmIdentifier(unittest.TestCase):

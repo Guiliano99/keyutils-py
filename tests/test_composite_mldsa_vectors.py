@@ -19,7 +19,7 @@ from keyutils_py import (
 )
 from keyutils_py.oids import COMPOSITE_SIG_NAME_TO_OID
 from keyutils_py.utils import encode_to_der
-from pyasn1_alt_modules import rfc5280, rfc5958
+from pyasn1_alt_modules import rfc5280
 
 _VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "composite_mldsa_vectors.json")
 
@@ -88,16 +88,14 @@ class TestCompositeMLDSAVectors(unittest.TestCase):
     def test_private_key(self):
         """GIVEN the PKCS #8 private key of each vector.
         WHEN it is loaded and exported again.
-        THEN it belongs to the certificate, and the private key octets do not change.
+        THEN it belongs to the certificate, and the exported key equals the vector.
         """
         for vector, _, public_key in self.vectors:
             with self.subTest(alg=vector["tcId"]):
-                one_asym_key, _ = try_decode_pyasn1(bytes.fromhex(vector["sk_pkcs8"]), rfc5958.OneAsymmetricKey())
-                private_key = load_private_key_from_one_asym_key(one_asym_key)
+                sk_pkcs8 = bytes.fromhex(vector["sk_pkcs8"])
+                private_key = load_private_key_from_one_asym_key(sk_pkcs8)
                 self.assertEqual(private_key.public_key(), public_key)
-                # Not the whole PKCS #8: a key with RSA is always exported with the OID of its RSASSA-PSS algorithm.
-                exported = prepare_one_asymmetric_key(private_key, version="v1")
-                self.assertEqual(exported["privateKey"].asOctets(), one_asym_key["privateKey"].asOctets())
+                self.assertEqual(encode_to_der(prepare_one_asymmetric_key(private_key, version="v1")), sk_pkcs8)
 
     def test_new_signature_of_the_private_key(self):
         """GIVEN the private key of each vector.
