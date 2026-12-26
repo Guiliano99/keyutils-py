@@ -21,6 +21,12 @@ SPDX-FileCopyrightText = "Copyright 2026"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = ["tests/golden/*.tsv"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright 2026"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
 path = ["uv.lock"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright 2025 Siemens AG"

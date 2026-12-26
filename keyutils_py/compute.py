@@ -79,6 +79,7 @@ from keyutils_py.oids import (
     RSASSA_PSS_OID_2_NAME,
     SIG_ALG_OID_2_PARAMETERS_SPEC,
     TRAD_SIG_OID_2_NAME,
+    _is_parameters_null,
     get_hash_from_oid,
     hash_name_to_instance,
     may_return_oid_to_name,
@@ -97,17 +98,6 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Signature parameter validation (catalog-driven, exposed via keyutils.validate_sig_alg_id)
 # ---------------------------------------------------------------------------
-
-
-def _is_parameters_null(params_field) -> bool:
-    """Return True if the AlgorithmIdentifier ``parameters`` field carries ASN.1 NULL."""
-    if not params_field.isValue:
-        return False
-    if isinstance(params_field, univ.Null):
-        return True
-    if hasattr(params_field, "asOctets"):
-        return params_field.asOctets() == b"\x05\x00"
-    return False
 
 
 def _validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:

@@ -90,6 +90,7 @@ from keyutils_py.keyutils import (
     save_key,
     validate_sig_alg_id,
 )
+from keyutils_py.oids import SIG_ALG_OID_2_INFO, SigAlgInfo, get_sig_alg_info
 from keyutils_py.security import estimate_key_security_strength, is_nist_approved_xmss, is_nist_approved_xmssmt
 from keyutils_py.types import (
     ensure_is_kem_priv_key,
@@ -123,6 +124,9 @@ __all__ = [
     "verify_signature_with_alg_id",
     "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
+    "get_sig_alg_info",
+    "SigAlgInfo",
+    "SIG_ALG_OID_2_INFO",
     "ensure_is_sign_key",
     "ensure_is_verify_key",
     "ensure_is_pq_sign_key",

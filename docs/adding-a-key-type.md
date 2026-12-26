@@ -25,7 +25,7 @@ SPDX-License-Identifier: Apache-2.0
 | Register | File: symbol | For |
 |---|---|---|
 | Sig OID to name | `oids.py`: `<ALG>_OID_2_NAME`, `TRAD_SIG_OID_2_NAME` | trad |
-| Parameter rule | `oids.py`: loop in `_SIG_ALG_OID_2_PARAMETERS_SPEC`, before its copy | sig OID |
+| Signature row | `oids.py`: loop in `_build_sig_alg_rows` (a new table; a new entry needs nothing) | sig OID |
 | PQ name to OID | `oids.py`: `PQ_SIG_NAME_2_OID`, `PQ_KEM_NAME_2_OID` | PQ |
 | Stateful OID | `oids.py`: `PQ_STATEFUL_HASH_SIG_NAME_2_OID` | stfl |
 | Unions, export | `types.py`: imports, `TradSignKey`, `__all__` | own class |
@@ -87,10 +87,10 @@ files change: split into stacked PRs (classes, tables, factory first).
    `generate`, `__eq__`, `__hash__`. Parse errors become `InvalidKeyData`. The module MUST NOT
    import `keyutils_py.types`.
 2. `oids.py`: add `<ALG>_OID_2_NAME` (value `<key name>-<hash>`), merge it into
-   `TRAD_SIG_OID_2_NAME`, and add a loop with `MUST_BE_ABSENT` or `MUST_BE_NULL` to
-   `_SIG_ALG_OID_2_PARAMETERS_SPEC`, before the line that copies it to
-   `SIG_ALG_OID_2_PARAMETERS_SPEC`. `MUST_BE_NULL` also needs the name in the NULL branch of
-   `prepare_sig_alg_id` (only `rsa` has it). Proof: `validate_sig_alg_id` accepts the right
+   `TRAD_SIG_OID_2_NAME`, and add the table with `MUST_BE_ABSENT` or `MUST_BE_NULL` to
+   `_build_sig_alg_rows`: it makes the rows of `SIG_ALG_OID_2_INFO`, and
+   `SIG_ALG_OID_2_PARAMETERS_SPEC` is a view of them. `MUST_BE_NULL` also needs the name in the
+   NULL branch of `prepare_sig_alg_id` (only `rsa` has it). Proof: `validate_sig_alg_id` accepts the right
    parameters and raises `BadSigAlgIDParams` for the wrong ones.
 3. Give the classes a `name` property, or add them to `KEY_CLASS_MAPPING` (keyed by the class
    `__name__`): it MUST equal the prefix of the OID-table values. Proof: `get_key_name`.
