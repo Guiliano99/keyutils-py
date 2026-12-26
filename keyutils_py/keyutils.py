@@ -417,6 +417,9 @@ def generate_different_public_key(
         name = "dh"
     elif isinstance(source, DHKEMPublicKey):
         name = "dhkem" if source.use_rfc9180 else "ecdh-kem"
+    elif isinstance(source, CompositeSigPublicKey):
+        # `source.name` does not tell the padding of an RSA half.
+        name = COMPOSITE_SIG_OID_TO_NAME[source.get_oid()]
     else:
         name = get_key_name(source)
     for _ in range(100):

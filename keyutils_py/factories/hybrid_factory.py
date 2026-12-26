@@ -45,6 +45,7 @@ from keyutils_py.oids import (
     ALL_COMPOSITE_SIG_COMBINATIONS,
     CHEMPAT_OID_2_NAME,
     COMPOSITE_KEM_OID_2_NAME,
+    COMPOSITE_SIG_NAME_TO_OID,
     COMPOSITE_SIG_OID_TO_NAME,
     CURVE_NAMES_TO_INSTANCES,
     KEY_CLASS_MAPPING,
@@ -379,7 +380,7 @@ class HybridKeyFactory(AbstractKeyFactory):
         pq_bytes, trad_bytes = private_bytes[:seed_size], private_bytes[seed_size:]
         pq_key = MLDSAPrivateKey.from_private_bytes(pq_bytes, name=pq_name)
         trad_key = HybridKeyFactory._load_trad_composite_private_key(trad_name, trad_bytes, prefix="Sig")
-        return CompositeSigPrivateKey(pq_key=pq_key, trad_key=trad_key)  # type: ignore
+        return CompositeSigPrivateKey(pq_key, trad_key, use_pss=algorithm.endswith("-pss"))  # type: ignore
 
     @staticmethod
     def _load_composite_kem_from_private_bytes(algorithm: str, private_bytes: bytes) -> CompositeKEMPrivateKey:
@@ -607,7 +608,7 @@ class HybridKeyFactory(AbstractKeyFactory):
         if not isinstance(pq_key, MLDSAPublicKey):
             raise InvalidKeyData(f"Expected ML-DSA public key for {orig_name}, got: {type(pq_key)}")
 
-        return CompositeSigPublicKey(pq_key=pq_key, trad_key=trad_key)  # type: ignore
+        return CompositeSigPublicKey(pq_key, trad_key, use_pss=orig_name.endswith("-pss"))  # type: ignore
 
     @staticmethod
     def _load_composite_kem_from_spki(oid: univ.ObjectIdentifier, public_key_bytes: bytes) -> CompositeKEMPublicKey:
@@ -729,7 +730,10 @@ class HybridKeyFactory(AbstractKeyFactory):
             pq_key=pq_key,
             trad_key=trad_key,  # type: ignore[arg-type]
         )
-        # Raises InvalidKeyCombination for a combination without OID (RSA is checked in its RSASSA-PSS form).
+        if isinstance(key, CompositeSigPrivateKey) and algorithm in COMPOSITE_SIG_NAME_TO_OID:
+            # A name without "-pss" and without OID, as ML-DSA-87 with RSA has, stays the RSASSA-PSS algorithm.
+            key = CompositeSigPrivateKey(key.pq_key, key.trad_key, use_pss=algorithm.endswith("-pss"))
+        # Raises InvalidKeyCombination for a combination without OID.
         key.public_key().get_oid()  # type: ignore[attr-defined]
         return key
 

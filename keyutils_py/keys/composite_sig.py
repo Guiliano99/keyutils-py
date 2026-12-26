@@ -82,6 +82,7 @@ class _CompositeSigKey[KeyT: Union[MLDSAPublicKey, MLDSAPrivateKey]]:
 
     _name = "composite-sig"
     _pq_key: KeyT
+    _use_pss: bool
     _get_trad_key_name: Callable[..., str]
 
     def _get_name(self, use_pss: bool = False) -> str:
@@ -92,14 +93,14 @@ class _CompositeSigKey[KeyT: Union[MLDSAPublicKey, MLDSAPrivateKey]]:
         """Return the canonical composite signature name (PKCS#1 v1.5 form)."""
         return self._get_name(use_pss=False)
 
-    def get_oid(self, use_pss: bool = True) -> univ.ObjectIdentifier:
+    def get_oid(self, use_pss: Optional[bool] = None) -> univ.ObjectIdentifier:
         """Return the OID for this composite signature combination.
 
-        :param use_pss: When true and the traditional key is RSA, select the
-            RSA-PSS variant; otherwise PKCS#1 v1.5.
+        :param use_pss: When the traditional key is RSA, select the RSA-PSS (true) or the PKCS#1 v1.5 (false)
+            variant. ``None`` is the variant that the key was generated or loaded for.
         :raises InvalidKeyCombination: If the combination has no registered OID.
         """
-        _name = self._get_name(use_pss=use_pss)
+        _name = self._get_name(use_pss=self._use_pss if use_pss is None else use_pss)
         oid = COMPOSITE_SIG_NAME_TO_OID.get(_name)
         if oid is None:
             raise InvalidKeyCombination(f"Unsupported composite signature combination: {_name}")
@@ -132,6 +133,17 @@ class CompositeSigPublicKey(
     HybridSigPublicKey[MLDSAPublicKey],
 ):
     """Composite Signature public key."""
+
+    def __init__(self, pq_key: MLDSAPublicKey, trad_key: HybridSigTradPub, *, use_pss: bool = True) -> None:
+        """Initialise the composite public key.
+
+        :param pq_key: ML-DSA public key half.
+        :param trad_key: Traditional public key half.
+        :param use_pss: Whether the OID of a key with an RSA half is the one for RSA-PSS or for PKCS#1 v1.5. The key
+            data does not tell. Ignored for every other traditional key.
+        """
+        super().__init__(pq_key, trad_key)
+        self._use_pss = use_pss
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
@@ -182,11 +194,10 @@ class CompositeSigPublicKey(
     ) -> rfc5280.SubjectPublicKeyInfo:
         """Serialise this key into a ``SubjectPublicKeyInfo`` structure.
 
-        :param use_pss: Optional override forwarded to :meth:`get_oid`; defaults
-            to RSA-PSS when ``None``.
+        :param use_pss: Optional override forwarded to :meth:`get_oid`.
         """
         alg_id = rfc5280.SubjectPublicKeyInfo()
-        alg_id["algorithm"]["algorithm"] = self.get_oid(use_pss=use_pss if use_pss is not None else True)
+        alg_id["algorithm"]["algorithm"] = self.get_oid(use_pss=use_pss)
         alg_id["subjectPublicKey"] = univ.BitString.fromOctetString(self.public_bytes_raw())
         return alg_id
 
@@ -198,6 +209,16 @@ class CompositeSigPrivateKey(
 ):
     """Composite Signature private key."""
 
+    def __init__(self, pq_key: MLDSAPrivateKey, trad_key: HybridSigTradPriv, *, use_pss: bool = True) -> None:
+        """Initialise the composite private key.
+
+        :param pq_key: ML-DSA private key half.
+        :param trad_key: Traditional private key half.
+        :param use_pss: As for :class:`CompositeSigPublicKey`. It does not change the default of :meth:`sign`.
+        """
+        super().__init__(pq_key, trad_key)
+        self._use_pss = use_pss
+
     @classmethod
     def supported_algorithms(cls) -> List[str]:
         """Return the composite signature algorithm names; an RSA-PSS name ends with ``-pss``."""
@@ -208,6 +229,7 @@ class CompositeSigPrivateKey(
         return CompositeSigPublicKey(
             self._pq_key.public_key(),
             self._trad_key.public_key(),
+            use_pss=self._use_pss,
         )
 
     def _get_trad_key_name(self, use_pss: bool = False) -> str:
