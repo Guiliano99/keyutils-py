@@ -83,7 +83,15 @@ from keyutils_py.oids import (
     may_return_oid_to_name,
     sha_alg_name_to_oid,
 )
-from keyutils_py.types import DSAPrivateKey, DSAPublicKey, ECDHPrivateKey, ECDHPublicKey, SignKey, VerifyKey
+from keyutils_py.types import (
+    DSAPrivateKey,
+    DSAPublicKey,
+    ECDHPrivateKey,
+    ECDHPublicKey,
+    RSAPublicKey,
+    SignKey,
+    VerifyKey,
+)
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     encode_to_der,
@@ -498,7 +506,7 @@ def verify_signature_with_alg_id(
         raise BadAlg("DSA algorithm is not supported.")
     # Every identifier with SHA-1 in the table needs an RSA key; any other key is refused below as the wrong key.
     uses_sha1 = "sha1" in (info.hash_alg, info.mgf1_hash_alg)
-    if uses_sha1 and not allow_sha1 and isinstance(public_key, rsa.RSAPublicKey):
+    if uses_sha1 and not allow_sha1 and isinstance(public_key, RSAPublicKey):
         raise BadAlg("A signature over SHA-1 needs `allow_sha1=True`.")
 
     if oid in RSASSA_PSS_OID_2_NAME:
