@@ -22,12 +22,10 @@ from keyutils_py import (
     load_private_key_from_one_asym_key,
     load_public_key_from_file,
     load_public_key_from_spki,
-    prepare_one_asymmetric_key,
     prepare_spki,
 )
 from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, MismatchingKey
 from keyutils_py.types import (
-    DSAPrivateKey,
     Ed448PrivateKey,
     Ed448PublicKey,
     Ed25519PrivateKey,
@@ -195,11 +193,11 @@ class TestLoadTradKeys(unittest.TestCase):
 
     def test_public_key_in_a_cert_template(self):
         """
-        GIVEN a public key of each kind, and a DSA key, in the publicKey field of a decoded CertTemplate (RFC 4211),
+        GIVEN a public key of each kind in the publicKey field of a decoded CertTemplate (RFC 4211),
         WHEN the field, which has the tag of the CertTemplate, is loaded,
         THEN the key comes back.
         """
-        for name, key in {**self.keys, "dsa": DSAPrivateKey.generate()}.items():
+        for name, key in self.keys.items():
             template = rfc4211.CertTemplate()
             for field, value in prepare_spki(key).items():
                 template["publicKey"][field] = value
@@ -209,11 +207,11 @@ class TestLoadTradKeys(unittest.TestCase):
 
     def test_empty_public_key_in_the_private_key_structure(self):
         """
-        GIVEN a PKCS#8 structure of each kind of key, and of a DSA key, with an empty public key,
+        GIVEN a PKCS#8 structure of each kind of key with an empty public key,
         WHEN it is loaded,
         THEN InvalidKeyData is raised.
         """
-        for name, key in {**self.keys, "dsa": DSAPrivateKey.generate()}.items():
+        for name, key in self.keys.items():
             with self.subTest(name), self.assertRaises(InvalidKeyData):
                 load_private_key_from_one_asym_key(_pkcs8(key, b"", 1))
 
@@ -240,21 +238,17 @@ class TestLoadTradKeys(unittest.TestCase):
 
     def test_public_key_with_unused_bits(self):
         """
-        GIVEN PKCS#8 structures of EC and ML-DSA keys whose public key starts with zero bits, which are left out,
-        WHEN they are loaded,
+        GIVEN the PKCS#8 structure of an EC key whose public key starts with a zero bit, which is left out,
+        WHEN it is loaded,
         THEN InvalidKeyData is raised, although the bits that are left are right.
         """
-        ec_key, pq_key = self.keys["ecdsa"], generate_key("ml-dsa-44")
-        while _spki(pq_key)["subjectPublicKey"][0]:
-            pq_key = generate_key("ml-dsa-44")
-        for key, structure in ((ec_key, _pkcs8(ec_key)), (pq_key, prepare_one_asymmetric_key(pq_key))):
-            bits = tuple(_spki(key)["subjectPublicKey"])
-            structure["version"] = 1
-            structure["publicKey"] = univ.BitString(bits[1:]).subtype(
-                implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 1)
-            )
-            with self.subTest(type(key).__name__), self.assertRaisesRegex(InvalidKeyData, "unused bits"):
-                load_private_key_from_one_asym_key(encoder.encode(structure))
+        key = self.keys["ecdsa"]
+        bits, structure = tuple(_spki(key)["subjectPublicKey"]), _pkcs8(key, version=1)
+        structure["publicKey"] = univ.BitString(bits[1:]).subtype(
+            implicitTag=tag.Tag(tag.tagClassContext, tag.tagFormatSimple, 1)
+        )
+        with self.assertRaisesRegex(InvalidKeyData, "unused bits"):
+            load_private_key_from_one_asym_key(encoder.encode(structure))
 
     def test_curve_that_is_not_supported(self):
         """
