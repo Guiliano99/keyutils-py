@@ -13,6 +13,10 @@ SPDX-License-Identifier: Apache-2.0 -->
   errors of liboqs-python came through. Loading an encrypted private key still raises `InvalidKeyData` for every failure;
   its message now names the algorithms that liboqs lacks. `MissingOQSDependencyError` still means that liboqs is not
   installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
+- `keyutils_py` exports `BadSigAlgIDParams`, the error for wrong parameters of a signature `AlgorithmIdentifier`, and
+  `MAX_PBKDF2_ITERATIONS`, the highest iteration count with which an encrypted private key is decrypted.
+  `keyutils_py.compute.__all__` lists `check_consistency_sig_alg_id_and_key`, `verify_composite_signature_with_keys`,
+  `kem_alg_id`, `encaps_with_alg_id` and `decaps_with_alg_id`, which were missing.
 
 ## Changed
 
