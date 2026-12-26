@@ -10,7 +10,7 @@ import os
 import unittest
 from unittest import mock
 
-from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x448, x25519
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from keyutils_py import (
     generate_key,
     load_private_key_from_file,
@@ -22,7 +22,7 @@ from keyutils_py import (
 from keyutils_py.data import KEYS_DIR
 from keyutils_py.exceptions import BadAlg
 from keyutils_py.keys.trad_kem_keys import RSADecapKey
-from keyutils_py.types import DHPrivateKey
+from keyutils_py.types import DHPrivateKey, Ed448PrivateKey, Ed25519PrivateKey, X448PrivateKey, X25519PrivateKey
 from keyutils_py.utils import OQS_AVAILABLE
 from pyasn1.codec.der import encoder
 from pyasn1.type import univ
@@ -57,8 +57,8 @@ class TestPrepareSigAlgIdTraditional(unittest.TestCase):
         cls.rsa = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         cls.ec = ec.generate_private_key(ec.SECP256R1())
         cls.dsa = load_private_key_from_file(os.path.join(KEYS_DIR, "trad_keys", "private-key-dsa-2048.pem"))
-        cls.ed25519 = ed25519.Ed25519PrivateKey.generate()
-        cls.ed448 = ed448.Ed448PrivateKey.generate()
+        cls.ed25519 = Ed25519PrivateKey.generate()
+        cls.ed448 = Ed448PrivateKey.generate()
 
     def test_default_hash_is_sha256(self):
         """GIVEN a traditional signature key, private and public.
@@ -284,8 +284,8 @@ class TestPrepareSigAlgIdNoSignatureKey(unittest.TestCase):
             generate_key("ml-kem-768"),
             generate_key("composite-kem-ml-kem-768-x25519"),
             RSADecapKey(rsa_key),
-            x25519.X25519PrivateKey.generate(),
-            x448.X448PrivateKey.generate(),
+            X25519PrivateKey.generate(),
+            X448PrivateKey.generate(),
             DHPrivateKey.generate(),
         ]
         for given in [half for key in keys for half in _both(key)] + [None, object()]:
