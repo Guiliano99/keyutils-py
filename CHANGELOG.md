@@ -242,6 +242,14 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   were loaded in the expanded form.
 - `decaps` of an X-Wing key refuses a ciphertext that is longer than 1120 octets with `ValueError`. It ignored the
   additional octets and returned the shared secret.
+- RSAES-OAEP by `AlgorithmIdentifier` follows RFC 4055 Section 4.1, in `encrypt_data_with_public_key_alg_id`,
+  `decrypt_data_with_public_key_alg_id` and `get_rsa_oaep_padding`. The parameter of `id-mgf1` is the
+  `AlgorithmIdentifier` of a hash, as OpenSSL writes it. An absent field has its default (SHA-1, MGF1 with SHA-1, the
+  empty label), and a label of up to 4096 octets is supported. Before, the output of `openssl cms` with OAEP raised
+  `BadAsn1Data` or `PyAsn1Error`, and a label raised `NotImplementedError`.
+  **Breaking:** the form that was read before, a bare hash OID as the parameter of `id-mgf1`, is no valid
+  `RSAES-OAEP-params` and raises `BadAsn1Data`. So does a mask generation function other than MGF1, and a hash other than
+  SHA-1, SHA-224, SHA-256, SHA-384 and SHA-512, such as SHAKE or the OID of a signature algorithm.
 - The FrodoKEM key classes check the length of raw keys without liboqs too. They accepted any length, so a Chempat
   public key with a FrodoKEM key that was cut off was loaded. A private key of the wrong length now raises
   `InvalidKeyData` with liboqs as well, like a public key and an ML-KEM key. It raised `ValueError`.
