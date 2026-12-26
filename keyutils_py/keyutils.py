@@ -337,10 +337,29 @@ def decode_alg_id_parameters(alg_id: rfc5280.AlgorithmIdentifier) -> rfc5280.Alg
 # ---------------------------------------------------------------------------
 
 
+def _check_trad_key_options(name: str, params: Dict[str, Any]) -> None:
+    """Refuse an option that a traditional key does not have, instead of generating a key with the defaults."""
+    options = {
+        "rsa": ("length", "public_exponent"),
+        **dict.fromkeys(("ed25519", "ed448", "x25519", "x448"), ()),
+    }.get(name, ("curve",))
+    unknown = [option for option, value in params.items() if value is not None and option not in options]
+    if unknown:
+        raise TypeError(f"generate_key({name!r}) has no option {', '.join(unknown)}.")
+
+
 def generate_key(algorithm: str = "hss", **params):
     """Generate a private key.
 
     See the package README for the algorithm name reference.
+
+    :param algorithm: The algorithm name, in any case.
+    :param params: Options of the algorithm: ``length`` (2048) and ``public_exponent`` (65537) for ``rsa``, ``curve``
+        (``secp256r1``) for ``ecdsa``, ``ecdh``, ``ec`` and ``ecc``, which all give the same kind of key.
+        ``None`` stands for the default.
+    :raises NotImplementedError: For an unknown name, and for ``dsa`` and ``dh``.
+    :raises TypeError: For an option that the algorithm does not have; the names of HSS, XMSS and XMSSMT ignore it.
+    :raises ValueError: For a length, an exponent or a curve that is not supported.
     """
     from keyutils_py.utils import is_hybrid_algorithm, is_supported_pq_algorithm  # avoid load-order issues
 
@@ -349,6 +368,9 @@ def generate_key(algorithm: str = "hss", **params):
         if name in HybridKeyFactory.supported_algorithms():
             return HybridKeyFactory.generate_hybrid_key(name, **params)
         return HybridKeyFactory.generate_hybrid_key_by_name(name)
+    if name in TradKeyFactory.supported_algorithms() and name not in ("dsa", "dh"):
+        _check_trad_key_options(name, params)
+        return TradKeyFactory.generate_trad_key(name, **params)
     if not is_supported_pq_algorithm(name):
         raise NotImplementedError(f"{algorithm!r}: {NOT_IMPLEMENTED_HINT}")
     require_oqs_if_needed(name)

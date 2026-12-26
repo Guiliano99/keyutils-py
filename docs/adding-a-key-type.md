@@ -298,7 +298,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 
 | Function (scope) | What a new key must do; proving assertion | Model test |
 |---|---|---|
-| `generate_key` (P) | PQ/stateful name: `isinstance`, `.name` | `test_pq_keys` |
+| `generate_key` (P) | PQ/stateful name: `isinstance`, `.name`; RSA, EC, EdDSA, X25519, X448: `isinstance` | `test_pq_keys`, `test_generate_trad_keys` |
 | `generate_key_based_on_alg_id` (P) | `isinstance` per OID; bad OID `BadAlg` | `test_trad_keys` |
 | `save_key` (P) | round trip, with and without password | `test_trad_keys` |
 | `load_*_key_from_file` (P) | `isinstance`; cut file `InvalidKeyData` | `test_trad_keys` |

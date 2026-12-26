@@ -84,7 +84,7 @@ class TradKeyFactory(AbstractKeyFactory):
     @staticmethod
     def supported_algorithms() -> List[str]:
         """Return the list of traditional algorithm names this factory can generate."""
-        return ["rsa", "dsa", "ecdsa", "ecdh", "ec", "ed25519", "ed448", "x25519", "x448", "dh"]
+        return ["rsa", "dsa", "ecdsa", "ecdh", "ec", "ecc", "ed25519", "ed448", "x25519", "x448", "dh"]
 
     @staticmethod
     def get_supported_keys() -> List[str]:
@@ -192,7 +192,7 @@ class TradKeyFactory(AbstractKeyFactory):
     def generate_trad_key(algorithm: str = "rsa", **params) -> TradPrivateKey:
         """Generate a traditional private key.
 
-        Supported: ``rsa``, ``dsa``, ``ecdsa``, ``ecdh``, ``ec``, ``ed25519``,
+        Supported: ``rsa``, ``dsa``, ``ecdsa``, ``ecdh``, ``ec``, ``ecc``, ``ed25519``,
         ``ed448``, ``x25519``, ``x448``, ``dh``.
         """
         algorithm = algorithm.lower()
@@ -205,8 +205,10 @@ class TradKeyFactory(AbstractKeyFactory):
             return rust_openssl.rsa.generate_private_key(65537, 512)  # type: ignore[return-value]
 
         if algorithm == "rsa":
-            length = int(params.get("length") or 2048)
-            return TradKeyFactory.generate_rsa_key(length=length, public_exponent=params.get("public_exponent", 65537))
+            length, exponent = params.get("length"), params.get("public_exponent")
+            return TradKeyFactory.generate_rsa_key(
+                length=2048 if length is None else int(length), public_exponent=65537 if exponent is None else exponent
+            )
 
         if algorithm == "dsa":
             return DSAPrivateKey.generate(key_size=int(params.get("length", 2048)), domain=params.get("domain"))

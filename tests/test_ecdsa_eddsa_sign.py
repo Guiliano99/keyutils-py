@@ -246,7 +246,7 @@ class TestGenericDispatch(unittest.TestCase):
 class TestDsaSign(unittest.TestCase):
     """DSA signs via sign_data or sign_with_alg_id and verifies via the wrapper.
 
-    The public ``generate_key`` does not cover traditional-only keys, so the DSA
+    The public ``generate_key`` does not generate DSA keys, so the DSA
     key is generated through ``TradKeyFactory`` (the trad key-generation entry).
     """
 

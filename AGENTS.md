@@ -15,7 +15,7 @@ and hybrid (composite, Chempat, X-Wing) keys, and signs, verifies, encapsulates 
 with them. `compute.py` also accepts some traditional keys made by `cryptography`; which types
 differs per function, so read the function before you rely on it. DSA and DH keys are the
 classes of `keys/trad_keys.py`: a `cryptography` DSA key is refused.
-`generate_key` raises `NotImplementedError` for a traditional algorithm name. Among the traditional
+`generate_key` creates RSA, EC, EdDSA, X25519 and X448 keys, but no DSA or DH keys. Among the traditional
 keys the file loaders load only DSA and DH and `save_key` writes only their private keys (Rule 1).
 It is the key layer that test suites use to check real implementations. It is not a production
 crypto library:
