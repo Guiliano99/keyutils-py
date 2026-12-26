@@ -201,8 +201,15 @@ def prepare_hash_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5
     return prepare_alg_id(oid)
 
 
+def _refuse_sha3_for_rsa(hash_alg: str) -> None:
+    """Refuse SHA-3 for RSASSA-PSS and MGF1: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and ECDSA only)."""
+    if hash_alg.lower().startswith("sha3_"):
+        raise ValueError(f"Unsupported hash algorithm: {hash_alg}")
+
+
 def prepare_mgf1_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
     """Build the ``AlgorithmIdentifier`` for MGF1 over a given hash."""
+    _refuse_sha3_for_rsa(hash_alg)
     alg_id = rfc5280.AlgorithmIdentifier()
     alg_id["algorithm"] = rfc8017.id_mgf1
     alg_id["parameters"] = prepare_hash_alg_id(hash_alg, fill_random_params=fill_random_params)
@@ -222,6 +229,7 @@ def prepare_rsa_pss_alg_id(
     if fill_random_params:
         return prepare_alg_id(rfc9481.id_RSASSA_PSS, fill_random_params=True)
 
+    _refuse_sha3_for_rsa(hash_alg)
     inner_hash_alg_id = prepare_hash_alg_id(hash_alg)
     mgf_alg_id = prepare_mgf1_alg_id(mgf1_hash_alg or hash_alg)
     hash_inst = hash_name_to_instance(hash_alg)
