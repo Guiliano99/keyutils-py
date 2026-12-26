@@ -16,7 +16,6 @@ draft-song-lamps-pq-composite-frodokem-02, which uses the same combiner.
 import logging
 from typing import List, Optional, Tuple, Union
 
-from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives._serialization import NoEncryption
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PrivateFormat
@@ -35,7 +34,7 @@ from keyutils_py.keys.abstract_wrapper_keys import (
 )
 from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
-from keyutils_py.oids import COMPOSITE_KEM_NAME_2_OID
+from keyutils_py.oids import COMPOSITE_KEM_NAME_2_OID, compute_hash
 from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
 
 COMPOSITE_KEM_LABELS = {
@@ -116,9 +115,7 @@ class CompositeKEMPublicKey(
         label = COMPOSITE_KEM_LABELS[self.name]
         concatenated_inputs = mlkem_ss + trad_ss + trad_ct + trad_pk + label
         logging.info("CompositeKEM concatenated inputs: %s", concatenated_inputs.hex())
-        h = hashes.Hash(hashes.SHA3_256())
-        h.update(concatenated_inputs)
-        ss = h.finalize()
+        ss = compute_hash("sha3_256", concatenated_inputs)
         logging.debug("COMPOSITE KEM SHA3-256 output: %s", ss.hex())
         return ss
 

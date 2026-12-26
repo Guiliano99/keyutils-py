@@ -12,7 +12,6 @@
 import logging
 from typing import ClassVar, List, Optional, Tuple, Type, Union
 
-from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import x25519
 from pyasn1.type import univ
 
@@ -34,7 +33,7 @@ from keyutils_py.keys.kem_keys import (
     Sntrup761PublicKey,
 )
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey
-from keyutils_py.oids import CHEMPAT_NAME_2_OID, get_curve_instance
+from keyutils_py.oids import CHEMPAT_NAME_2_OID, compute_hash, get_curve_instance
 from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
 
 CURVE_NAME_2_CONTEXT_NAME = {
@@ -144,12 +143,6 @@ class ChempatPublicKey(AbstractHybridRawPublicKey[PQKEMPublicKey, DHKEMPublicKey
         return len(self.public_bytes_raw())
 
     @staticmethod
-    def _hash_sha3_256(data: bytes) -> bytes:
-        digest = hashes.Hash(hashes.SHA3_256())
-        digest.update(data)
-        return digest.finalize()
-
-    @staticmethod
     def get_context(
         pq_key: Union[PQKEMPrivateKey, PQKEMPublicKey], trad_key: Union[DHKEMPublicKey, DHKEMPrivateKey]
     ) -> bytes:
@@ -191,11 +184,11 @@ class ChempatPublicKey(AbstractHybridRawPublicKey[PQKEMPublicKey, DHKEMPublicKey
         hybrid_pk = trad_pub_key + pq_pub_key
         hybrid_ct = trad_ct + pq_ct
 
-        h_hybrid_ct = ChempatPublicKey._hash_sha3_256(hybrid_ct)
-        h_hybrid_pk = ChempatPublicKey._hash_sha3_256(hybrid_pk)
+        h_hybrid_ct = compute_hash("sha3_256", hybrid_ct)
+        h_hybrid_pk = compute_hash("sha3_256", hybrid_pk)
 
         concatenated_data = trad_ss + pq_ss + h_hybrid_ct + h_hybrid_pk + context
-        hybrid_ss = ChempatPublicKey._hash_sha3_256(concatenated_data)
+        hybrid_ss = compute_hash("sha3_256", concatenated_data)
         logging.debug("Chempat shared secret: %s", hybrid_ss.hex())
         return hybrid_ss
 

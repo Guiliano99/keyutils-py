@@ -23,7 +23,7 @@ from pyasn1.type import univ
 from keyutils_py.exceptions import InvalidKeyCombination, InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import AbstractHybridRawPrivateKey, AbstractHybridRawPublicKey
 from keyutils_py.keys.kem_keys import MLKEMPrivateKey, MLKEMPublicKey
-from keyutils_py.oids import XWING_OID_STR
+from keyutils_py.oids import XWING_OID_STR, compute_hash
 from keyutils_py.types import ECDHPrivateKey
 
 _XWING_LABEL = rb"""
@@ -214,9 +214,7 @@ class XWingPrivateKey(AbstractHybridRawPrivateKey[MLKEMPrivateKey, x25519.X25519
         :param trad_ct: X25519 ciphertext (sender's ephemeral public key).
         :param trad_pk: Recipient's X25519 public key.
         """
-        hash_function = hashes.Hash(hashes.SHA3_256())
-        hash_function.update(mlkem_ss + trad_ss + trad_ct + trad_pk + _XWING_LABEL)
-        ss = hash_function.finalize()
+        ss = compute_hash("sha3_256", mlkem_ss + trad_ss + trad_ct + trad_pk + _XWING_LABEL)
         logging.info("XWing ss: %s", ss)
         return ss
 

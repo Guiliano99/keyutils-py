@@ -28,6 +28,7 @@ from keyutils_py.oids import (
     COMPOSITE_SIG_LABELS,
     COMPOSITE_SIG_NAME_TO_OID,
     COMPOSITE_SIG_PREHASH_OID_2_HASH,
+    compute_hash,
     hash_name_to_instance,
 )
 from keyutils_py.types import HybridSigPrivateKey, HybridSigPublicKey, HybridSigTradPriv, HybridSigTradPub
@@ -40,15 +41,8 @@ __all__ = [
 ]
 
 
-def _compute_hash(alg_name: str, data: bytes) -> bytes:
-    digest = hashes.Hash(hash_name_to_instance(alg_name))
-    digest.update(data)
-    return digest.finalize()
-
-
 def _compute_prehash(oid: univ.ObjectIdentifier, data: bytes) -> bytes:
-    hash_alg = COMPOSITE_SIG_PREHASH_OID_2_HASH[oid]
-    return _compute_hash(alg_name=hash_alg, data=data)
+    return compute_hash(COMPOSITE_SIG_PREHASH_OID_2_HASH[oid], data)
 
 
 def _get_label(oid: univ.ObjectIdentifier) -> bytes:
