@@ -636,6 +636,7 @@ class PQKeyFactory(AbstractKeyFactory):
             - "seed_and_raw": Save the seed and the private key.
         :param invalid_key: If True, the key will be saved in an invalid format.
         :return: The private key in ASN.1 format.
+        :raises ValueError: If `key_type` is "seed_and_raw" for a FrodoKEM key.
         """
         if isinstance(private_key, (MLDSAPrivateKey, MLKEMPrivateKey)):
             return PQKeyFactory._prepare_ml_private_key(private_key, key_type, invalid_key)
@@ -644,7 +645,8 @@ class PQKeyFactory(AbstractKeyFactory):
             if key_type == KeySaveType.SEED:
                 return private_key.private_numbers()
             if key_type == KeySaveType.SEED_AND_RAW:
-                return private_key.private_numbers() + private_key.private_bytes_raw()
+                # draft-ietf-lamps-frodokem-certificates-01 Section 6 defines no such form, and no loader reads it.
+                raise ValueError("FrodoKEMPrivateKey supports only 'seed' and 'raw', not 'seed_and_raw'.")
 
         elif isinstance(private_key, SLHDSAPrivateKey):
             if key_type == KeySaveType.SEED:

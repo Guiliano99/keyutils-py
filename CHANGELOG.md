@@ -243,6 +243,8 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `save_key` refuses `save_type="seed_and_raw"` for a FrodoKEM key with `ValueError`. It wrote a file that
+  `load_private_key_from_file` refused. Use `"seed"` or `"raw"`.
 - RSASSA-PSS with a salt length of 0 is signed and verified without salt. `sign_with_alg_id`, `sign_data`,
   `verify_signature_with_alg_id` and `verify_rsassa_pss_from_alg_id` took the length of the digest instead: they refused
   a valid signature and accepted one with the wrong salt length.

@@ -128,6 +128,19 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         ss_b = loaded.decaps(ct)
         self.assertEqual(ss_a, ss_b)
 
+    def test_frodokem_seed_and_raw_is_refused(self):
+        """
+        GIVEN a FrodoKEM key, which knows its seed.
+        WHEN saving it with save_type "seed_and_raw",
+        THEN a ValueError is raised and no file is written, because no loader can read that form.
+        """
+        key = generate_key("frodokem-976-shake")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "k.pem")
+            with self.assertRaisesRegex(ValueError, "seed_and_raw"):
+                save_key(key, path, save_type="seed_and_raw")
+            self.assertFalse(os.path.exists(path))
+
     def test_frodokem_640_is_unsupported(self):
         """GIVEN FrodoKEM-640 (no OID in the ISO 18033-2 arc) / WHEN a key is created / THEN it is rejected."""
         with self.assertRaises(ValueError):
