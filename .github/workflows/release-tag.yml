@@ -40,6 +40,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"  # pkix-devtools needs it; the runner has 3.12
       - name: Install pkix-devtools
         run: |
           python -m pip install --quiet \

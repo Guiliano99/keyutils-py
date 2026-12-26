@@ -135,13 +135,13 @@ class TestCheckPins(unittest.TestCase):
         """
         GIVEN version specifiers of a shared package, and one of a package that is not shared.
         WHEN they are checked for a suite and for a library.
-        THEN a suite needs ==, a library a lower and an upper bound, and the other package is not looked at.
+        THEN a suite needs == without a wildcard, a library a lower and an upper bound, and the other package is not looked at.
         """
         for specifier, suite_ok, library_ok in (
             ("==0.2.0", True, True), (">=0.2,<0.3", False, True), ("~=0.2.0", False, True), (">=0.1.0", False, False),
-            ("", False, False),
+            ("", False, False), ("==0.2.*", False, True), ("===0.2.0", True, True), ("==0.2.0; python_version>'3'", True, True),
         ):  # fmt: skip
-            toml = f"[project]\ndependencies = ['pkixutils{specifier}', 'requests']\n"
+            toml = f"[project]\ndependencies = [{f'pkixutils{specifier}'!r}, 'requests']\n"
             with self.subTest(specifier=specifier):
                 self.assertEqual(not self._problems(toml, "suite"), suite_ok)
                 self.assertEqual(not self._problems(toml, "library"), library_ok)
@@ -165,6 +165,19 @@ class TestCheckPins(unittest.TestCase):
         self.assertTrue(self._problems(toml))
         toml = "[tool.uv.sources]\nkeyutils-py = { git = 'file:///home/me/keyutils-py', rev = '2f44e29' }\n"
         self.assertTrue(self._problems(toml, allow=True))
+
+    def test_a_uv_source_with_only_an_index_does_not_pin(self):
+        """
+        GIVEN a shared package whose uv source names an index, alone or beside a git tag for another platform.
+        WHEN the pins of a suite are checked.
+        THEN the dependency needs a version of its own.
+        """
+        git = "{ git = 'https://github.com/o/pkixutils-py.git', tag = 'v0.2.0', marker = \"sys_platform == 'linux'\" }"
+        for source in ("{ index = 'internal' }", f"[{git}, {{ index = 'internal' }}]"):
+            for specifier, ok in (("", False), ("==0.2.0", True)):
+                toml = f"[project]\ndependencies = ['pkixutils{specifier}']\n[tool.uv.sources]\npkixutils = {source}\n"
+                with self.subTest(source=source, specifier=specifier):
+                    self.assertEqual(not self._problems(toml), ok)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,8 @@ x509verbose-testing), in the dependencies, the optional dependencies, the depend
 - no `git+file:`, `file:` or path source: it resolves on one machine only;
 - a git URL or source names a tag (`v1.2.3` or `1.2.3`): not nothing and not a branch. A commit passes with
   `--allow-commit-pins`, for as long as the packages have no tags;
-- a version specifier: a suite pins one version (`==`), a library asks for a range with a lower and an upper bound.
+- a version specifier: a suite pins one version (`==1.2.3`, not `==1.2.*`), a library asks for a range with a lower
+  and an upper bound. A uv source that only names an index does not replace it.
 """
 
 import argparse
@@ -24,6 +25,7 @@ from typing import Iterator, List, Optional, Tuple
 SHARED = ("keyutils-py", "pkixutils", "pkix-devtools", "x509verbose-testing")
 _REQUIREMENT = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$")
 _COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+_ONE_VERSION = re.compile(r"^===?[^,*=]+$")
 _TAG = re.compile(r"^v?\d+(\.\d+)*([.-]?(a|b|rc|post|dev)\d*)?$")
 
 
@@ -63,7 +65,7 @@ def specifier_problem(specifier: str, kind: str) -> Optional[str]:
     if not specifier:
         return "has no version; pin one" if kind == "suite" else "has no version range"
     if kind == "suite":
-        return None if specifier.startswith("==") and "," not in specifier else "a suite pins one version (==)"
+        return None if _ONE_VERSION.match(specifier) else "a suite pins one version (==, without a wildcard)"
     lower = re.search(r"(>=|>|~=|==)", specifier)
     upper = re.search(r"(<=|<(?!=)|~=|==)", specifier)
     return None if lower and upper else "a library asks for a range with a lower and an upper bound"
@@ -82,10 +84,17 @@ def _requirements(config: dict) -> Iterator[Tuple[str, str]]:
                 yield f"[dependency-groups] {group}", requirement
 
 
+def _names_revision(source) -> bool:
+    """Tell if every entry of a uv source says what to install; an entry with only an index leaves the version open."""
+    entries = source if isinstance(source, list) else [source]
+    return all({"git", "path", "url", "workspace"} & set(entry) for entry in entries)
+
+
 def problems(config: dict, kind: str, allow_commits: bool, packages=SHARED) -> List[str]:
     """Return one line per pin of a shared package that breaks a rule."""
     shared = {normalize(name) for name in packages}
-    sources = {normalize(name) for name in config.get("tool", {}).get("uv", {}).get("sources", {})}
+    uv_sources = config.get("tool", {}).get("uv", {}).get("sources", {})
+    sources = {normalize(name) for name, source in uv_sources.items() if _names_revision(source)}
     found: List[str] = []
     for where, requirement in _requirements(config):
         match = _REQUIREMENT.match(requirement)
@@ -97,10 +106,10 @@ def problems(config: dict, kind: str, allow_commits: bool, packages=SHARED) -> L
         problem = url_problem(rest[1:], allow_commits) if rest.startswith("@") else specifier_problem(rest, kind)
         if problem:
             found.append(f"{where}: {requirement.strip()}: {problem}")
-    for name, sources in config.get("tool", {}).get("uv", {}).get("sources", {}).items():
+    for name, entries in uv_sources.items():
         if normalize(name) not in shared:
             continue
-        for source in sources if isinstance(sources, list) else [sources]:
+        for source in entries if isinstance(entries, list) else [entries]:
             if "path" in source:
                 problem: Optional[str] = "is a path source; it resolves on this machine only"
             elif "git" in source:
