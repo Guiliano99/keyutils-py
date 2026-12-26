@@ -64,6 +64,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 IETF Trust and the persons identified as the document authors"
 SPDX-License-Identifier = "BSD-3-Clause"
 
+# Taken from the test vectors of draft-connolly-cfrg-xwing-kem-11, see "source" in the file.
+[[annotations]]
+path = ["tests/data/xwing_vectors.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright (c) 2026 IETF Trust and the persons identified as the document authors"
+SPDX-License-Identifier = "BSD-3-Clause"
+
 # Test vectors: the RSA key and the OpenSSL EnvelopedData files of tests/test_rsa_oaep.py, and the private key of
 # RFC 9690 Appendix D.3.
 [[annotations]]
