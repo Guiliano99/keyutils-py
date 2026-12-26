@@ -44,6 +44,7 @@ def list_algorithms(kind: str) -> Tuple[AlgInfo, ...]:
     a composite signature name with RSA is saved with the OID of that name, but ``prepare_spki`` does not follow it: a
     name ending in ``-pss`` needs ``prepare_spki(key, use_rsa_pss=True)``. Without it the SPKI has the OID of the
     PKCS#1 v1.5 variant, and for the ML-DSA-87 names ``prepare_spki`` raises ``InvalidKeyCombination``.
+    The list does not depend on liboqs: ``get_supported_pq_algorithms`` tells which algorithms can be used.
 
     :param kind: ``"sig"`` (the rows of ``SIG_ALG_OID_2_INFO``), ``"kem"``, ``"public_key"`` (the OIDs for which
         ``is_public_key_oid`` is true) or ``"key_transport"`` (the RSA algorithms of ``KeyTransRecipientInfo``).

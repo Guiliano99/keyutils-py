@@ -34,6 +34,11 @@ Without the `pq` extra, OQS-backed entry points raise
 `MissingOQSDependencyError` at the dispatch boundary. FrodoKEM works without it,
 but takes seconds per key.
 
+If liboqs is installed, but the loaded build does not have the algorithm, the same
+entry points raise `AlgorithmUnavailableError`, a `BadAlg`. Loading an encrypted private
+key raises `InvalidKeyData` as for a wrong password, and the message names the missing
+algorithms. `get_supported_pq_algorithms` lists only what the loaded liboqs has.
+
 Match the native liboqs release to the Python binding (for example, liboqs
 0.16.0 for liboqs-python 0.16.0.2). For Classic McEliece with liboqs 0.17,
 build liboqs with `-DOQS_ENABLE_KEM_CLASSIC_MCELIECE=ON` and point
@@ -197,7 +202,7 @@ The everyday surface lives at the top level:
 | Algorithm lists | `list_algorithms`, `oids_for_names`, `is_public_key_oid`, `AlgInfo`, `ML_DSA_PRE_HASH_OID_2_NAME` |
 | Hashes | `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid` |
 | DER | `encode_to_der`, `try_decode_pyasn1` |
-| Errors | `BadAlg`, `MissingOQSDependencyError` |
+| Errors | `BadAlg`, `AlgorithmUnavailableError`, `MissingOQSDependencyError` |
 | Negative tests | `manipulate_sig_based_on_key` |
 
 Power-user helpers live in topic submodules:

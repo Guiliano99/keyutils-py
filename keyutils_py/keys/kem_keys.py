@@ -42,7 +42,7 @@ from keyutils_py.keys._crypto_backend import (
 from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
 from keyutils_py.oids import FRODOKEM_NAME_2_OID, MCELIECE_NAME_2_OID, ML_KEM_NAME_2_OID
 from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
-from keyutils_py.utils import oqs
+from keyutils_py.utils import oqs, require_oqs_if_needed
 
 # Name of each McEliece algorithm in liboqs.
 VALID_MCELIECE_OPTIONS = {name: name.replace("mceliece", "Classic-McEliece") for name in MCELIECE_NAME_2_OID}
@@ -419,12 +419,10 @@ class McEliecePublicKey(PQKEMPublicKey):
 
     def _initialize_key(self):
         """Initialize the KEM method, defaults to liboqs."""
+        require_oqs_if_needed(self.name)
+
         # chooses to use the fast version of McEliece,
         # if available, otherwise uses the default one.
-
-        if oqs is None:
-            raise ImportError("oqs module is not installed. Cannot initialize McEliece.")
-
         try:
             self._kem_method = oqs.KeyEncapsulation(self._other_name + "f")
         except Exception:  # pylint: disable=broad-except

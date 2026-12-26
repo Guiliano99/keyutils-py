@@ -129,6 +129,7 @@ from keyutils_py.utils import (
     decode_pem_string,
     encode_to_der,
     is_stateful_hash_algorithm,
+    liboqs_has,
     manipulate_first_byte,
     read_pem_block,
     require_oqs_if_needed,
@@ -147,7 +148,9 @@ def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     """Validate a signature ``AlgorithmIdentifier`` against the catalog.
 
     Catalog-driven (see :func:`keyutils_py.oids.get_sig_alg_info`, used with ``strict=True``):
-    covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig.
+    covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig. This is the rule for
+    a sender: absent parameters of a PKCS#1 v1.5 identifier are refused, although
+    :func:`keyutils_py.verify_signature_with_alg_id` accepts them with SHA-2.
 
     :raises BadSigAlgIDParams: parameters don't match the expected shape.
     :raises BadAlg: OID is not a recognised signature algorithm.
@@ -947,9 +950,12 @@ def get_supported_pq_stfl_algorithms(
 def get_supported_pq_algorithms(
     family: Optional[str] = None,
 ) -> Union[Dict[str, List[str]], List[str]]:
-    """Return supported PQ signature + KEM algorithms (excluding stateful-hash)."""
+    """Return supported PQ signature + KEM algorithms (excluding stateful-hash).
+
+    An algorithm that needs liboqs is listed only if the loaded liboqs has it.
+    """
     families = {
-        name: sorted(alg for alg in algorithms if OQS_AVAILABLE or not algorithm_needs_oqs(alg))
+        name: sorted(alg for alg in algorithms if not algorithm_needs_oqs(alg) or (OQS_AVAILABLE and liboqs_has(alg)))
         for name, algorithms in PQKeyFactory.get_algorithms_by_family().items()
     }
     if family is None:
