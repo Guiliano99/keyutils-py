@@ -224,6 +224,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Removed
 
+`PQKeyFactory.validate_pq_key_export` and `PQKeyFactory.validate_ml_key_export_single`. Nothing else in the package
+used them. To compare an exported key with the original, load it with `load_private_key_from_one_asym_key` and compare
+`private_bytes_raw()` of both.
+
 The ASN.1 classes `MLDSA<44|65|87>PrivateKeyASN1`, `MLKEM<512|768|1024>PrivateKeyASN1`, `BothMLDSA<44|65|87>` and
 `BothMLKEM<512|768|1024>` of `keyutils_py.data_objects`. Use `rfc9881.ML_DSA_<44|65|87>_PrivateKey` and
 `rfc9935.ML_KEM_<512|768|1024>_PrivateKey` of `pyasn1-alt-modules`, as the package now does. The DER of saved keys does
@@ -317,8 +321,6 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   (4n octets, RFC 9909 Section 7). Before, they wrote the 3n-octet seed, which OpenSSL refuses.
   `save_type="seed"` still writes the seed, and files with the seed still load. A key loaded from the full
   form has its seed too.
-- `PQKeyFactory.validate_pq_key_export` accepts an SLH-DSA key that was saved with `save_type="seed_and_raw"`. It
-  expected the seed in front of the 4n octets, a form that the package never writes.
 - `generate_key_based_on_alg_id` generates an EC key on `secp256k1`. It raised `ValueError` for this curve, because it had
   its own list of curves.
 - `public_bytes()` without arguments returns the DER-encoded `SubjectPublicKeyInfo` for post-quantum, hybrid,
