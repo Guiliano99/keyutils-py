@@ -22,6 +22,8 @@ from typing import ClassVar, Optional, Self
 
 from Crypto.Hash import SHAKE128, SHAKE256
 
+from keyutils_py.oids import hash_name_to_instance
+
 # ---------------------------------------------------------------------------
 # Hash wrappers — give SHAKE a fixed digest_size for use with RSA-PSS
 # ---------------------------------------------------------------------------
@@ -68,14 +70,14 @@ class _FixedSHAKE:
 class FixedSHAKE128(_FixedSHAKE):
     """SHAKE128 wrapper exposing a fixed 32-byte ``digest_size`` (RFC 9481 §3.2.3)."""
 
-    digest_length = 32
+    digest_length = hash_name_to_instance("shake128").digest_size
     _shake_module = SHAKE128
 
 
 class FixedSHAKE256(_FixedSHAKE):
     """SHAKE256 wrapper exposing a fixed 64-byte ``digest_size`` (RFC 9481 §3.2.3)."""
 
-    digest_length = 64
+    digest_length = hash_name_to_instance("shake256").digest_size
     _shake_module = SHAKE256
 
 

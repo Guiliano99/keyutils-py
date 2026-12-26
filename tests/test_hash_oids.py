@@ -24,10 +24,16 @@ from keyutils_py import (
 from keyutils_py.exceptions import BadAsn1Data, BadSigAlgIDParams
 from keyutils_py.keyutils import prepare_mgf1_alg_id, prepare_rsa_pss_alg_id
 from keyutils_py.oids import SLH_DSA_NAME_2_OID
+from keyutils_py.security import HASH_ALG_TO_STRENGTH
 
 # Digests of b"abc" from the NIST example values for FIPS 180 and FIPS 202.
 _ABC_DIGESTS = {
     "sha1": "a9993e364706816aba3e25717850c26c9cd0d89d",
+    "sha224": "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7",
+    "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    "sha384": "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
+    "sha512": "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+    "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
     "sha3_224": "e642824c3f8cf24ad09234ee7d3c766fc9a3a5168d0c94ad73b46fdf",
     "sha3_256": "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532",
     "sha3_384": "ec01498288516fc926459f58e2c6ad8df9b473cb0fc08c2596da7cf0e49be4b298d88cea927ac7f539f1edf228376d25",
@@ -36,6 +42,21 @@ _ABC_DIGESTS = {
     "shake128": "5881092dd818bf5cf8a3ddb793fbcba74097d5c526a6d35f97b83351940f2cc8",
     "shake256": "483366601360a8771c6863080cc4114d8db44530f8f1e1ee4f94ea37e78b5739"
     "d5a15bef186a5386c75744c0527e1faa9f8726e462a12a4feb06bd8801e751e4",
+}
+
+# The OIDs as RFC 8017 Appendix B.1, RFC 9688 Section 2 and RFC 8702 Section 2 write them.
+_OIDS = {
+    "sha1": "1.3.14.3.2.26",
+    "sha224": "2.16.840.1.101.3.4.2.4",
+    "sha256": "2.16.840.1.101.3.4.2.1",
+    "sha384": "2.16.840.1.101.3.4.2.2",
+    "sha512": "2.16.840.1.101.3.4.2.3",
+    "sha3_224": "2.16.840.1.101.3.4.2.7",
+    "sha3_256": "2.16.840.1.101.3.4.2.8",
+    "sha3_384": "2.16.840.1.101.3.4.2.9",
+    "sha3_512": "2.16.840.1.101.3.4.2.10",
+    "shake128": "2.16.840.1.101.3.4.2.11",
+    "shake256": "2.16.840.1.101.3.4.2.12",
 }
 
 _SHA3_OIDS = {
@@ -76,9 +97,10 @@ class TestHashRegistry(unittest.TestCase):
     def test_compute_hash_known_answers(self):
         """
         GIVEN the message "abc"
-        WHEN it is hashed with SHA-1, SHA-3 or SHAKE
+        WHEN it is hashed with every hash of the table
         THEN the digest is the published one, 32 octets for SHAKE128 and 64 for SHAKE256
         """
+        self.assertEqual(set(_ABC_DIGESTS), set(HASH_ALG_TO_STRENGTH))
         for name, digest in _ABC_DIGESTS.items():
             with self.subTest(name=name):
                 self.assertEqual(compute_hash(name, b"abc").hex(), digest)
@@ -94,16 +116,17 @@ class TestHashRegistry(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 compute_hash(name, b"abc")
 
-    def test_sha3_name_and_oid(self):
+    def test_name_and_oid(self):
         """
-        GIVEN the four SHA-3 names
-        WHEN they are mapped to an OID and back
-        THEN the OIDs are those of RFC 9688 and the names come back
+        GIVEN the name of every hash of the table
+        WHEN it is mapped to an OID and back
+        THEN the OID is the published one and the name comes back
         """
-        for name, oid in _SHA3_OIDS.items():
+        self.assertEqual(set(_OIDS), set(HASH_ALG_TO_STRENGTH))
+        for name, oid in _OIDS.items():
             with self.subTest(name=name):
-                self.assertEqual(sha_alg_name_to_oid(name), oid)
-                self.assertEqual(get_hash_from_oid(oid), name)
+                self.assertEqual(str(sha_alg_name_to_oid(name)), oid)
+                self.assertEqual(get_hash_from_oid(univ.ObjectIdentifier(oid)), name)
 
     def test_slh_dsa_oid_names_a_hash_only_in_pre_hash_mode(self):
         """
