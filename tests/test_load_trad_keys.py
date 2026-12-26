@@ -13,7 +13,7 @@ from Crypto.PublicKey import ECC, RSA
 from cryptography.hazmat.primitives.serialization import BestAvailableEncryption, Encoding, NoEncryption, PrivateFormat
 from pyasn1.codec.der import decoder, encoder
 from pyasn1.type import tag, univ
-from pyasn1_alt_modules import rfc4055, rfc4211, rfc5280, rfc5480, rfc5958, rfc9480, rfc9481
+from pyasn1_alt_modules import rfc4055, rfc4211, rfc5280, rfc5480, rfc5958, rfc5990, rfc9480, rfc9481
 
 from keyutils_py import (
     compute_ecdh,
@@ -25,6 +25,7 @@ from keyutils_py import (
     prepare_spki,
 )
 from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, MismatchingKey
+from keyutils_py.keys.trad_kem_keys import RSADecapKey, RSAEncapKey
 from keyutils_py.types import (
     Ed448PrivateKey,
     Ed448PublicKey,
@@ -306,6 +307,82 @@ class TestLoadTradKeys(unittest.TestCase):
                 self.assertEqual(load_public_key_from_spki(spki), key.public_key())
                 private = load_private_key_from_one_asym_key(pkcs8)
                 self.assertEqual(private.private_numbers(), key.private_numbers())
+
+
+class TestLoadRsaKemKeys(unittest.TestCase):
+    """RSA keys with ``id-rsa-kem-spki`` as the key algorithm."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Generate an RSA key."""
+        cls.key = generate_key("rsa")
+
+    def _load_both(self, oid, parameters=None):
+        """Load the public and the private key with ``oid`` as the key algorithm."""
+        return (
+            load_public_key_from_spki(_set_alg_id(_spki(self.key), "algorithm", oid, parameters)),
+            load_private_key_from_one_asym_key(_set_alg_id(_pkcs8(self.key), "privateKeyAlgorithm", oid, parameters)),
+        )
+
+    def test_rsa_kem_key(self):
+        """
+        GIVEN an RSA key with id-rsa-kem-spki, without parameters and with GenericHybridParameters (RFC 9690, 2.3),
+        WHEN it is loaded,
+        THEN it is an RSA-KEM key: what the public key encapsulates, the private key decapsulates.
+        """
+        hybrid = rfc5990.GenericHybridParameters()
+        hybrid["kem"]["algorithm"] = rfc5990.id_kem_rsa
+        hybrid["dem"]["algorithm"] = rfc9481.id_aes128_wrap
+        for parameters in (None, hybrid):
+            with self.subTest(parameters=parameters is not None):
+                public, private = self._load_both(rfc5990.id_rsa_kem, parameters)
+                self.assertIsInstance(public, RSAEncapKey)
+                self.assertIsInstance(private, RSADecapKey)
+                shared_secret, ciphertext = public.encaps(use_oaep=False)
+                self.assertEqual(private.decaps(ciphertext, use_oaep=False), shared_secret)
+
+    def test_other_parameters_of_an_rsa_kem_key(self):
+        """
+        GIVEN decoded structures of an RSA-KEM key whose parameters are NULL, no DER, or followed by an octet,
+        WHEN they are loaded,
+        THEN InvalidKeyData is raised.
+        """
+        for parameters in (univ.Null(""), univ.Any(b"\xff\xff"), univ.Any(b"\x05\x00\x00")):
+            with self.subTest(parameters=bytes(encoder.encode(parameters)).hex()):
+                with self.assertRaises(InvalidKeyData):
+                    load_public_key_from_spki(_set_alg_id(_spki(self.key), "algorithm", rfc5990.id_rsa_kem, parameters))
+                structure = _set_alg_id(_pkcs8(self.key), "privateKeyAlgorithm", rfc5990.id_rsa_kem, parameters)
+                with self.assertRaises(InvalidKeyData):
+                    load_private_key_from_one_asym_key(structure)
+
+    def test_mismatching_public_key(self):
+        """
+        GIVEN an RSA-KEM private key with the public key of another RSA key,
+        WHEN it is loaded,
+        THEN MismatchingKey is raised, and with its own public key it is loaded.
+        """
+        for key, matches in ((self.key, True), (generate_key("rsa"), False)):
+            public = _spki(key)["subjectPublicKey"].asOctets()
+            structure = _set_alg_id(_pkcs8(self.key, public, 1), "privateKeyAlgorithm", rfc5990.id_rsa_kem)
+            with self.subTest(matches=matches):
+                if matches:
+                    self.assertIsInstance(load_private_key_from_one_asym_key(structure), RSADecapKey)
+                else:
+                    with self.assertRaises(MismatchingKey):
+                        load_private_key_from_one_asym_key(structure)
+
+    def test_structure_of_the_caller_is_not_changed(self):
+        """
+        GIVEN the decoded SPKI of an RSA-KEM key,
+        WHEN it is loaded,
+        THEN it still has id-rsa-kem-spki as its algorithm.
+        """
+        spki = _set_alg_id(_spki(self.key), "algorithm", rfc5990.id_rsa_kem)
+        der = encoder.encode(spki)
+        for load in (load_public_key_from_spki, RSAEncapKey.from_spki):
+            with self.subTest(load.__qualname__):
+                load(spki)
+                self.assertEqual(encoder.encode(spki), der)
 
 
 if __name__ == "__main__":

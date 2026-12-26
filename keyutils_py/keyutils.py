@@ -840,8 +840,7 @@ def is_public_key_oid(oid: Union[str, univ.ObjectIdentifier]) -> bool:
     for every other OID too, also for ``id-ecDH`` and ``id-ecMQV`` (RFC 5480 Section 2.1.2), for which this package
     has no key.
 
-    ``True`` does not mean that the loader reads the key: it raises ``NotImplementedError`` for an RSA-KEM key. The
-    parameters are not looked at and ``liboqs`` is not needed.
+    The parameters are not looked at and ``liboqs`` is not needed.
 
     :param oid: The OID or its dotted string. An OID field without a value gives ``False``.
     :raises ValueError: If ``oid`` is a string that cannot be read as a dotted OID.
