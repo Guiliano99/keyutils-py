@@ -181,7 +181,8 @@ def _check_key(key: DSA.DsaKey) -> None:
     """Refuse a key that is too large or whose public value is outside the order-q subgroup."""
     p, q, g, y = (int(n) for n in (key.p, key.q, key.g, key.y))
     _check_size(p, q, g, y)
-    # DSA.construct only checks 0 < y < p; y = 1, y = p - 1 or y outside the order-q subgroup allows forged signatures.
+    # y = 1, y = p - 1 or y outside the order-q subgroup allows forged signatures. DSA.construct refuses them
+    # too, but a caller can pass a DsaKey that was built with consistency_check=False.
     if not 1 < y < p - 1 or pow(y, q, p) != 1:
         raise InvalidKeyData("The DSA public value is not in the subgroup of order q.")
 

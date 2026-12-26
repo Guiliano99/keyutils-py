@@ -12,7 +12,8 @@
 import unittest
 
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc9481
 
@@ -81,6 +82,63 @@ class TestRsaPssRoundTrip(unittest.TestCase):
         bad = bytes([sig[0] ^ 0xFF]) + sig[1:]
         with self.assertRaises(InvalidSignature):
             verify_rsassa_pss_from_alg_id(self.pub, self.msg, bad, prepare_rsa_pss_alg_id("sha256"))
+
+
+class TestRsaPssSaltLengthZero(unittest.TestCase):
+    """A salt length of 0 is a value like any other. ``cryptography`` makes and checks the signatures here."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.pub = cls.priv.public_key()
+        cls.msg = b"keyutils-py RSA-PSS without salt"
+        cls.alg_id = prepare_rsa_pss_alg_id("sha256", salt_length=0)
+
+    @staticmethod
+    def _pss(salt_length):
+        return padding.PSS(padding.MGF1(hashes.SHA256()), salt_length)
+
+    def test_signing_uses_no_salt(self):
+        """
+        GIVEN a salt length of 0, in an identifier or as the option of sign_data
+        WHEN data is signed
+        THEN the signature verifies with a salt length of 0
+        """
+        signatures = {
+            "sign_with_alg_id": sign_with_alg_id(self.priv, self.alg_id, self.msg),
+            "sign_data": sign_data(self.msg, self.priv, use_rsa_pss=True, hash_alg="sha256", salt_length=0),
+        }
+        for name, signature in signatures.items():
+            with self.subTest(name):
+                self.pub.verify(signature, self.msg, self._pss(0), hashes.SHA256())
+
+    def test_verifying_accepts_a_signature_without_salt(self):
+        """
+        GIVEN a signature without salt
+        WHEN it is verified under an identifier with saltLength 0
+        THEN it is accepted
+        """
+        signature = self.priv.sign(self.msg, self._pss(0), hashes.SHA256())
+        verify_signature_with_alg_id(self.pub, self.alg_id, self.msg, signature)
+
+    def test_verifying_refuses_another_salt_length(self):
+        """
+        GIVEN a signature with a salt of 32 octets
+        WHEN it is verified under an identifier with saltLength 0
+        THEN InvalidSignature is raised
+        """
+        signature = self.priv.sign(self.msg, self._pss(32), hashes.SHA256())
+        with self.assertRaises(InvalidSignature):
+            verify_signature_with_alg_id(self.pub, self.alg_id, self.msg, signature)
+
+    def test_without_a_salt_length_it_is_the_digest_length(self):
+        """
+        GIVEN no salt length
+        WHEN sign_data signs with RSASSA-PSS
+        THEN the salt is as long as the digest, as before
+        """
+        signature = sign_data(self.msg, self.priv, use_rsa_pss=True, hash_alg="sha256")
+        self.pub.verify(signature, self.msg, self._pss(32), hashes.SHA256())
 
 
 class TestSignDataDispatch(unittest.TestCase):

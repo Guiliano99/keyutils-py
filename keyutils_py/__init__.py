@@ -18,6 +18,8 @@ Public top-level surface (most callers stop here)::
         sign_with_alg_id,  # compute
         verify_signature_with_alg_id,  # compute
         validate_sig_alg_id,  # keyutils
+        prepare_sig_alg_id,  # keyutils
+        check_consistency_sig_alg_id_and_key,  # compute
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
         load_private_key_from_one_asym_key,  # keyutils
@@ -55,13 +57,15 @@ Submodules (when you need more):
 * ``keyutils_py.exceptions`` — package-specific error hierarchy.
 * ``keyutils_py.factories``, ``.keys``, ``.fips``, ``.data`` — internals.
 
-XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 / FrodoKEM use liboqs; install
-the ``pq`` extra. Without it, those entry points raise
-:class:`MissingOQSDependencyError`. HSS / LMS work without liboqs via
-``pyhsslms``.
+XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 need liboqs; install the ``pq``
+extra. Without it, those entry points raise :class:`MissingOQSDependencyError`.
+HSS / LMS work without liboqs via ``pyhsslms``, and ML-DSA / ML-KEM / SLH-DSA /
+FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 """
 
+from keyutils_py.cms_algs import PURE_PQ_SIG_NAME_2_OID, cms_digest_algs
 from keyutils_py.compute import (
+    check_consistency_sig_alg_id_and_key,
     compute_decaps,
     compute_ecdh,
     compute_encaps,
@@ -90,12 +94,15 @@ from keyutils_py.keyutils import (
     load_public_key_from_file,
     load_public_key_from_spki,
     manipulate_sig_based_on_key,
+    prepare_hash_alg_id,
     prepare_one_asymmetric_key,
+    prepare_sig_alg_id,
     prepare_spki,
     private_key_to_private_numbers,
     save_key,
     validate_sig_alg_id,
 )
+from keyutils_py.oids import SIG_ALG_OID_2_INFO, SigAlgInfo, get_sig_alg_info
 from keyutils_py.security import estimate_key_security_strength, is_nist_approved_xmss, is_nist_approved_xmssmt
 from keyutils_py.types import (
     ensure_is_kem_priv_key,
@@ -129,6 +136,11 @@ __all__ = [
     "verify_signature_with_alg_id",
     "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
+    "prepare_sig_alg_id",
+    "check_consistency_sig_alg_id_and_key",
+    "get_sig_alg_info",
+    "SigAlgInfo",
+    "SIG_ALG_OID_2_INFO",
     "ensure_is_sign_key",
     "ensure_is_verify_key",
     "ensure_is_pq_sign_key",
@@ -136,6 +148,10 @@ __all__ = [
     "ensure_is_single_sign_key",
     "ensure_is_single_verify_key",
     "ensure_is_trad_sign_key",
+    # Digest algorithm of a CMS SignerInfo
+    "cms_digest_algs",
+    "PURE_PQ_SIG_NAME_2_OID",
+    "prepare_hash_alg_id",
     # KEMs and ECDH
     "compute_encaps",
     "compute_decaps",

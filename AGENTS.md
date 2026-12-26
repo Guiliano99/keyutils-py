@@ -34,6 +34,7 @@ crypto library:
 | `keyutils_py/compute.py` | Sign, verify, encaps, decaps, ECDH, RSA key transport |
 | `keyutils_py/types.py` | Aliases, abstract, DSA and DH key classes: import them from here, with the exception in Rule 2 |
 | `keyutils_py/security.py` | Key security strength (`estimate_key_security_strength`) |
+| `keyutils_py/cms_algs.py` | Digests that a CMS SignerInfo of an EdDSA, ML-DSA or SLH-DSA key may name (`cms_digest_algs`) |
 | `keyutils_py/keys/`, `keyutils_py/factories/` | Key classes and per-family factories that generate and load them (internal) |
 | `keyutils_py/fips/` | Vendored FIPS 203/204/205 and FrodoKEM code: keep as is, ruff, pylint and pyright skip it |
 | `keyutils_py/data/` | Key fixtures, see the note below the table |
@@ -102,7 +103,7 @@ To add a traditional algorithm, do these in order:
    needs it). `save_key` accepts only PQ, stateful hash-based, hybrid, DSA and DH private keys: add the
    class there if the package saves it. `compute.py` and `security.py` dispatch with `isinstance`:
    add the class to `sign_data` and `verify_signature` (and to `sign_with_alg_id` and
-   `verify_signature_with_alg_id` if it has signature OIDs), and to
+   `verify_signature_with_alg_id`, and to `_TRAD_SIG_KEY_TYPES`, if it has signature OIDs), and to
    `estimate_key_security_strength`; DH keys are the exception, not covered by decision (the
    function is for the keys that X.509 certificates carry).
 5. A test and a `CHANGELOG.md` entry (see the sections below).
@@ -169,9 +170,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 `validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`, `kem_alg_id`,
 `encaps_with_alg_id`, `decaps_with_alg_id`,
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
-`MissingOQSDependencyError`. The README's submodule table (`keyutils_py.spki`, `.gen`, `.info`,
-`.keystore`, `.algid_utils`, `.rsa_pss`), its `keyutils_py.rsa_pss` import example and
-`manipulate_bytes_based_on_key` are stale: none of them exists in `keyutils_py/`.
+`MissingOQSDependencyError`. The README lists them by topic, and the public names of the submodules.
 
 ## Setup and gates
 

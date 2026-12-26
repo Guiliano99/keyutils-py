@@ -21,6 +21,12 @@ SPDX-FileCopyrightText = "Copyright 2026"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
+path = ["tests/golden/*.tsv"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Copyright 2026"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
 path = ["uv.lock"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright 2025 Siemens AG"
@@ -45,7 +51,8 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "Copyright (c) 2026 IETF Trust and the persons identified as the document authors"
 SPDX-License-Identifier = "BSD-3-Clause"
 
-# Test vectors: the private key of RFC 9690 Appendix D.3.
+# Test vectors: the RSA key and the OpenSSL EnvelopedData files of tests/test_rsa_oaep.py, and the private key of
+# RFC 9690 Appendix D.3.
 [[annotations]]
 path = ["tests/vectors/**"]
 SPDX-FileCopyrightText = "Copyright 2026"

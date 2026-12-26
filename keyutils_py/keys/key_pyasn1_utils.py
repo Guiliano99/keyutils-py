@@ -18,7 +18,6 @@ construction.
 
 import base64
 import os
-import re
 import textwrap
 from typing import Callable, Tuple, TypeVar
 
@@ -29,7 +28,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3565, rfc5208, rfc8018, rfc9480
 
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
 from keyutils_py.utils import OQS_AVAILABLE, encode_to_der, try_decode_pyasn1
 
 _KeyT = TypeVar("_KeyT")
@@ -149,7 +148,10 @@ def _derive_decryption_key(encrypted_der: bytes, password: str | bytes) -> Tuple
     if isinstance(password, str):
         password = password.encode("utf-8")
 
-    enc_pki, rest = try_decode_pyasn1(encrypted_der, rfc5208.EncryptedPrivateKeyInfo())
+    try:
+        enc_pki, rest = try_decode_pyasn1(encrypted_der, rfc5208.EncryptedPrivateKeyInfo())
+    except BadAsn1Data as exc:
+        raise InvalidKeyData("Failed to decode EncryptedPrivateKeyInfo.") from exc
     if rest:
         raise ValueError("Trailing data after EncryptedPrivateKeyInfo.")
 
@@ -219,9 +221,6 @@ def _decrypt_and_parse(key: bytes, iv: bytes, ciphertext: bytes, parse: Callable
 
 #: The first line of the headers of a legacy encrypted PEM block, see :func:`load_legacy_encrypted_private_key`.
 LEGACY_ENCRYPTED_PEM_HEADER = b"Proc-Type: 4,ENCRYPTED"
-_LEGACY_PEM_BLOCK = re.compile(
-    rb"-----BEGIN ((?:[A-Za-z0-9-]+ )?)PRIVATE KEY-----(.*?)-----END \1PRIVATE KEY-----", re.DOTALL
-)
 
 
 def _derive_legacy_decryption_key(pem_data: bytes, password: str | bytes) -> Tuple[bytes, bytes, bytes]:
@@ -229,10 +228,7 @@ def _derive_legacy_decryption_key(pem_data: bytes, password: str | bytes) -> Tup
     if isinstance(password, str):
         password = password.encode("utf-8")
 
-    block = _LEGACY_PEM_BLOCK.search(pem_data)
-    if block is None:
-        raise InvalidKeyData("The encrypted PEM file has no complete private key block.")
-    lines = [line.strip() for line in block.group(2).splitlines()]
+    lines = [line.strip() for line in pem_data.splitlines()[1:-1]]
     # Base64 has no colon, so a line with one is a header.
     headers = dict(line.split(b":", 1) for line in lines if b":" in line)
     if b"DEK-Info" not in headers:
@@ -262,6 +258,7 @@ def load_legacy_encrypted_private_key(pem_data: bytes, password: str | bytes, pa
     100,000 iterations). OpenSSL writes the same headers but derives the key in another way, so its files fail like
     a wrong password. A failure after the key derivation is reported as in :func:`load_encrypted_private_key`.
 
+    :param pem_data: One complete PEM block, from its BEGIN line to its END line.
     :raises InvalidKeyData: If the PEM block is malformed, or for every failure after the key derivation.
     :raises ValueError: If ``DEK-Info`` names another algorithm than ``AES-256-CBC``.
     """

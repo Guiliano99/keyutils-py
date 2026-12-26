@@ -104,7 +104,6 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         ss_b = loaded.decaps(ct)
         self.assertEqual(ss_a, ss_b)
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_976_shake_save_load_roundtrip(self):
         """GIVEN FrodoKEM-976-SHAKE / WHEN save (PKCS8) + load by OID / THEN name+decaps match."""
         key = generate_key("frodokem-976-shake")
@@ -117,7 +116,6 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         ss_b = loaded.decaps(ct)
         self.assertEqual(ss_a, ss_b)
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_1344_aes_save_load_roundtrip(self):
         """GIVEN FrodoKEM-1344-AES / WHEN save (PKCS8) + load by OID / THEN name+decaps match."""
         key = generate_key("frodokem-1344-aes")
@@ -131,15 +129,10 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         self.assertEqual(ss_a, ss_b)
 
     def test_frodokem_640_is_unsupported(self):
-        """GIVEN FrodoKEM-640 (no OID in the ISO 18033-2 arc) / WHEN a key is created / THEN it is rejected.
-
-        The key class is used directly, because ``generate_key`` refuses every FrodoKEM name without liboqs
-        before it looks at the name.
-        """
+        """GIVEN FrodoKEM-640 (no OID in the ISO 18033-2 arc) / WHEN a key is created / THEN it is rejected."""
         with self.assertRaises(ValueError):
             FrodoKEMPrivateKey(alg_name="frodokem-640-aes")
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_key_is_rebuilt_from_its_seed(self):
         """GIVEN a FrodoKEM key structure that holds the seed.
         WHEN it is loaded.
@@ -152,7 +145,6 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         self.assertEqual(loaded, key)
         self.assertEqual(private_key_to_private_numbers(loaded), private_key_to_private_numbers(key))
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_private_key_of_the_wrong_length_is_refused(self):
         """GIVEN a FrodoKEM key structure, whose private key is empty, one octet too short or one too long.
         WHEN it is loaded, with liboqs and with the Python implementation.
@@ -167,6 +159,33 @@ class TestPQKEMRoundTrip(unittest.TestCase):
                     structure["privateKey"] = univ.OctetString(changed)
                     with self.subTest(backend=backend, length=len(changed)), self.assertRaises(InvalidKeyData):
                         load_private_key_from_one_asym_key(structure)
+
+
+class TestPQPublicKeyLength(unittest.TestCase):
+    """A public key of the wrong length is refused on load, and not only when it is used."""
+
+    def test_public_key_of_the_wrong_length_is_refused(self):
+        """GIVEN ML-DSA and Falcon public keys that are empty, one octet too short or one too long.
+        WHEN they are loaded from a SubjectPublicKeyInfo, and as the public key of a OneAsymmetricKey.
+        THEN InvalidKeyData.
+        """
+        algorithms = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
+        if OQS_AVAILABLE:
+            algorithms += ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
+        for alg in algorithms:
+            key = generate_key(alg)
+            spki = prepare_spki(key.public_key())
+            one_asym_key = prepare_one_asymmetric_key(key, version="v2", key_save_type="raw")
+            public_key = spki["subjectPublicKey"].asOctets()
+            self.assertEqual(load_public_key_from_spki(spki), key.public_key())
+            self.assertEqual(load_private_key_from_one_asym_key(one_asym_key), key)
+            for changed in (b"", public_key[:-1], public_key + b"\x00"):
+                spki["subjectPublicKey"] = univ.BitString.fromOctetString(changed)
+                one_asym_key["publicKey"] = one_asym_key["publicKey"].clone(univ.BitString.fromOctetString(changed))
+                with self.subTest(alg=alg, length=len(changed), form="spki"), self.assertRaises(InvalidKeyData):
+                    load_public_key_from_spki(spki)
+                with self.subTest(alg=alg, length=len(changed), form="v2"), self.assertRaises(InvalidKeyData):
+                    load_private_key_from_one_asym_key(one_asym_key)
 
 
 class TestMLKEMPublicKeyCheck(unittest.TestCase):
@@ -322,7 +341,7 @@ class TestPQFixtureLoading(unittest.TestCase):
 class TestCryptographyInteroperability(unittest.TestCase):
     """Keys generated and serialised by our library must load and work in the cryptography package.
 
-    Our ``PQKeyFactory.save_private_key_one_asym_key(version=0)`` produces a
+    Our ``prepare_one_asymmetric_key`` with ``version="v1"`` produces a
     standard PKCS#8 OneAsymmetricKey with the seed encoded as ``[0] IMPLICIT``
     — the exact format that OpenSSL / cryptography expects.  These tests verify:
 
@@ -336,17 +355,10 @@ class TestCryptographyInteroperability(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric import mlkem as crypto_mlkem
         from cryptography.hazmat.primitives.serialization import load_der_private_key
 
-        from keyutils_py.factories.pq_factory import PQKeyFactory
-
         key = generate_key("ml-kem-768")
 
         # Serialise with our own ASN.1 encoding (version-0 = seed-only, no trailing public key blob)
-        der = PQKeyFactory.save_private_key_one_asym_key(
-            private_key=key,
-            save_type="seed",
-            version=0,
-            include_public_key=None,
-        )
+        der = der_encode(prepare_one_asymmetric_key(key, version="v1", key_save_type="seed"))
 
         crypto_key = load_der_private_key(der, password=None)
         self.assertIsInstance(crypto_key, crypto_mlkem.MLKEM768PrivateKey)
@@ -372,16 +384,9 @@ class TestCryptographyInteroperability(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric import mldsa as crypto_mldsa
         from cryptography.hazmat.primitives.serialization import load_der_private_key
 
-        from keyutils_py.factories.pq_factory import PQKeyFactory
-
         key = generate_key("ml-dsa-44")
 
-        der = PQKeyFactory.save_private_key_one_asym_key(
-            private_key=key,
-            save_type="seed",
-            version=0,
-            include_public_key=None,
-        )
+        der = der_encode(prepare_one_asymmetric_key(key, version="v1", key_save_type="seed"))
 
         crypto_key = load_der_private_key(der, password=None)
         self.assertIsInstance(crypto_key, crypto_mldsa.MLDSA44PrivateKey)
