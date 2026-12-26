@@ -170,7 +170,8 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
    `NotImplementedError`). List the prefix in `_OQS_REQUIRED_PREFIXES` only when liboqs
    is the sole backend (a name without `-<params>` needs a test of its own in
    `algorithm_needs_oqs`). Proof: `generate_key(name)` returns the class; without liboqs a
-   liboqs-only name raises `MissingOQSDependencyError`.
+   liboqs-only name raises `MissingOQSDependencyError`, and `AlgorithmUnavailableError` with a
+   liboqs that was built without it. `utils.liboqs_has` compares the name with those of liboqs.
 5. Do not add the classes to `types.py`: it has their abstract bases, and `sig_keys.py` imports it
    (`AGENTS.md`, Rule 2). Import them from `keys/sig_keys.py`. A composite component also needs
    a row in `_COMPOSITE_SIG_TABLE` AND in `ALL_COMPOSITE_SIG_COMBINATIONS`.
@@ -317,6 +318,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 | `load_pq_stfl_keys_from_dir` (K) | values are `isinstance` | `test_smoke` |
 | `modify_pq_stateful_sig_private_key` (K) | `sigs_remaining` set | `test_exhaust_stfl_keys` |
 | `MissingOQSDependencyError` (P) | raised for liboqs-only names | `test_pq_keys` |
+| `AlgorithmUnavailableError` (P) | raised if the loaded liboqs lacks the algorithm | `test_algorithm_unavailable` |
 
 Find names with `grep -n "^class\|def test" tests/<file>.py` (`test_exhaust_stfl_keys` is in
 `tests/tests_pqc_stateful_sigs/`). Many model tests call a factory, an underscore helper or

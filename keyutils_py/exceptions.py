@@ -67,6 +67,25 @@ class BadAlg(KeyUtilsError):
     bit_num = 0
 
 
+class AlgorithmUnavailableError(BadAlg):
+    """Raised when liboqs is installed, but the loaded build does not have the algorithm.
+
+    A missing liboqs is a :class:`MissingOQSDependencyError`.
+    """
+
+    def __init__(self, algorithm: str, liboqs_version: str) -> None:
+        """Initialise the error.
+
+        :param algorithm: Name of the algorithm that the loaded liboqs does not have.
+        :param liboqs_version: Version of the loaded liboqs.
+        """
+        self.algorithm = algorithm
+        super().__init__(
+            f"The loaded liboqs {liboqs_version} has no {algorithm}: it was built without the algorithm, or this "
+            "version no longer contains it."
+        )
+
+
 class BadSigAlgID(KeyUtilsError):
     """Raised when the algorithm identifier and signing key do not match."""
 

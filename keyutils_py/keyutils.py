@@ -128,6 +128,7 @@ from keyutils_py.utils import (
     decode_pem_string,
     encode_to_der,
     is_stateful_hash_algorithm,
+    liboqs_has,
     manipulate_first_byte,
     read_pem_block,
     require_oqs_if_needed,
@@ -946,9 +947,12 @@ def get_supported_pq_stfl_algorithms(
 def get_supported_pq_algorithms(
     family: Optional[str] = None,
 ) -> Union[Dict[str, List[str]], List[str]]:
-    """Return supported PQ signature + KEM algorithms (excluding stateful-hash)."""
+    """Return supported PQ signature + KEM algorithms (excluding stateful-hash).
+
+    An algorithm that needs liboqs is listed only if the loaded liboqs has it.
+    """
     families = {
-        name: sorted(alg for alg in algorithms if OQS_AVAILABLE or not algorithm_needs_oqs(alg))
+        name: sorted(alg for alg in algorithms if not algorithm_needs_oqs(alg) or (OQS_AVAILABLE and liboqs_has(alg)))
         for name, algorithms in PQKeyFactory.get_algorithms_by_family().items()
     }
     if family is None:

@@ -18,7 +18,7 @@ Contents:
 * Generic byte mutation (:func:`manipulate_first_byte`) — kept private; the
   public negative-test entry point is :func:`keyutils_py.manipulate_sig_based_on_key`.
 * OQS gating (:data:`OQS_AVAILABLE`, :func:`require_oqs`,
-  :func:`is_xmss_or_xmssmt`).
+  :func:`liboqs_has`, :func:`is_xmss_or_xmssmt`).
 * Algorithm-name predicates used by the dispatchers
   (:func:`algorithm_needs_oqs`, :func:`require_oqs_if_needed`,
   :func:`is_*_algorithm`).
@@ -32,7 +32,8 @@ from base64 import b64decode
 from typing import Any, Union
 
 from keyutils_py.asn1utils import encode_to_der, try_decode_pyasn1
-from keyutils_py.exceptions import InvalidKeyData, MissingOQSDependencyError
+from keyutils_py.exceptions import AlgorithmUnavailableError, InvalidKeyData, MissingOQSDependencyError
+from keyutils_py.oids import PQ_NAME_2_OID
 
 # ---------------------------------------------------------------------------
 # PEM helpers
@@ -128,6 +129,16 @@ def require_oqs(algorithm: str) -> None:
         raise MissingOQSDependencyError(algorithm)
 
 
+def liboqs_has(algorithm: str) -> bool:
+    """Return ``True`` if the loaded liboqs has the PQ signature or KEM ``algorithm``.
+
+    Which algorithms it has depends on its version and on how it was built. The stateful signatures are not looked at.
+    """
+    name = algorithm.lower().replace("mceliece-", "classic-mceliece-")
+    enabled = (*oqs.get_enabled_kem_mechanisms(), *oqs.get_enabled_sig_mechanisms())
+    return name in (mechanism.lower() for mechanism in enabled)
+
+
 def is_xmss_or_xmssmt(algorithm: str) -> bool:
     """Return ``True`` if ``algorithm`` is an XMSS or XMSSMT family name."""
     name = algorithm.lower()
@@ -166,9 +177,20 @@ def algorithm_needs_oqs(algorithm: str) -> bool:
 
 
 def require_oqs_if_needed(algorithm: str) -> None:
-    """Raise :class:`MissingOQSDependencyError` if needed; otherwise return."""
-    if algorithm_needs_oqs(algorithm):
-        require_oqs(algorithm)
+    """Return if ``algorithm`` does not need liboqs, or if the loaded liboqs has it.
+
+    An unknown name such as ``falcon-1`` passes: the key classes refuse it with an error that names the valid ones.
+
+    :raises MissingOQSDependencyError: If ``algorithm`` needs liboqs and liboqs is not installed.
+    :raises AlgorithmUnavailableError: If the loaded liboqs does not have ``algorithm`` (not checked for XMSS and
+        XMSSMT).
+    """
+    if not algorithm_needs_oqs(algorithm):
+        return
+    require_oqs(algorithm)
+    name = algorithm.lower()
+    if name in PQ_NAME_2_OID and not is_xmss_or_xmssmt(name) and not liboqs_has(name):
+        raise AlgorithmUnavailableError(name, oqs.oqs_version())
 
 
 def is_stateful_hash_algorithm(algorithm: str) -> bool:
@@ -226,6 +248,7 @@ __all__ = [
     "OQS_AVAILABLE",
     "oqs",
     "require_oqs",
+    "liboqs_has",
     "is_xmss_or_xmssmt",
     "NOT_IMPLEMENTED_HINT",
     "algorithm_needs_oqs",
