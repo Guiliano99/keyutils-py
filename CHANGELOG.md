@@ -385,7 +385,7 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   `private_bytes_raw()`; it used to add the public size of the traditional
   key.
 - `DHKEMPrivateKey.decaps` rejects a ciphertext that is not an uncompressed
-  EC point (RFC 9180, Section 7.1.1, and draft-ietf-lamps-pq-composite-kem-14,
+  EC point (RFC 9180, Section 7.1.1, and draft-ietf-lamps-pq-composite-kem-24,
   Section 4). A compressed point was accepted and gave a different shared
   secret in RFC 9180 mode and in Composite KEM.
 - `DHKEMPublicKey.name` of an RFC 9180 key is `dhkem-` followed by the
@@ -410,9 +410,9 @@ no OID, so they cannot be used in X.509 / PKIX structures:
   decode the `CHOICE`. ML-KEM Chempat keys are not changed by this.
 - `load_public_key_from_spki` refuses a hybrid SPKI (composite signature, composite KEM, Chempat, X-Wing) with
   parameters, as it already did for a post-quantum key: a composite PUBLIC-KEY has "PARAMS ARE absent" (RFC 10073
-  Section 5.3, draft-ietf-lamps-pq-composite-kem-14 Section 5.3). `InvalidKeyData`. Such an SPKI was loaded before.
+  Section 5.3, draft-ietf-lamps-pq-composite-kem-24 Section 5.3). `InvalidKeyData`. Such an SPKI was loaded before.
 - The composite signature (ECDSA) and composite KEM (ECDH) public-key loaders refuse a compressed EC point, in an SPKI
-  and in the `publicKey` of a `OneAsymmetricKey`: RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-14
+  and in the `publicKey` of a `OneAsymmetricKey`: RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-24
   Section 4 ask for the uncompressed point with the leading octet 0x04. `InvalidKeyData`.
 - Loading a hybrid private key refuses parameters in the algorithm identifier (`InvalidKeyData`), as the SPKI
   loader does.

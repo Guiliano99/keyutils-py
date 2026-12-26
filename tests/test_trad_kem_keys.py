@@ -57,7 +57,7 @@ class TestDHKEMDecapsPointFormat(unittest.TestCase):
 
         RFC 9180, Section 7.1.1: DeserializePublicKey() "performs the uncompressed
         Octet-String-to-Elliptic-Curve-Point conversion". ECDH-KEM mode serves Composite KEM;
-        draft-ietf-lamps-pq-composite-kem-14, Section 4: "The ciphertext MUST be encoded in the
+        draft-ietf-lamps-pq-composite-kem-24, Section 4: "The ciphertext MUST be encoded in the
         same manner as the public key", an uncompressed elliptic curve point.
         """
         for use_rfc9180 in (True, False):
