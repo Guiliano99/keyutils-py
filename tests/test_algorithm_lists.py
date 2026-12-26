@@ -228,12 +228,10 @@ class TestIsPublicKeyOid(unittest.TestCase):
     def test_listed_oids_and_the_loader(self):
         """GIVEN an SPKI with each listed OID and an empty key.
         WHEN it is loaded.
-        THEN the loader reads every one but those of the RSA, EC, EdDSA, X25519 and X448 keys. An algorithm that the
-            loaded liboqs does not have is known too, the error says so.
+        THEN the loader reads every one but that of the RSA-KEM keys. An algorithm that the loaded liboqs does not
+            have is known too, the error says so.
         """
-        not_loaded = oids_for_names(
-            "public_key", ["rsa", "rsa-pss", "rsa-kem", "ecdsa", "ed25519", "ed448", "x25519", "x448"]
-        )
+        not_loaded = oids_for_names("public_key", ["rsa-kem"])
         for row in list_algorithms("public_key"):
             with self.subTest(name=row.name):
                 spki = rfc5280.SubjectPublicKeyInfo()

@@ -20,7 +20,7 @@ optionally `liboqs`.
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
-| Traditional keys        | RSA, EC, Ed25519, Ed448, X25519, X448 with `generate_key`                      | `cryptography`                  |
+| Traditional keys        | RSA, EC, Ed25519, Ed448, X25519, X448: generate and load, but not save         | `cryptography`                  |
 | RSA signature           | PKCS#1 v1.5 (SHA-1/2/3), RSASSA-PSS (SHA-1/2/3 + SHAKE128/256)                 | `cryptography` + `pycryptodome` |
 
 ## Install

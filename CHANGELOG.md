@@ -10,6 +10,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `generate_key` creates RSA, EC, Ed25519, Ed448, X25519 and X448 keys: `rsa` (`length`, `public_exponent`), `ecdsa`,
   `ecdh`, `ec` and `ecc` (`curve`), `ed25519`, `ed448`, `x25519` and `x448`. Before, it raised `NotImplementedError` for
   these names, as it still does for `dsa` and `dh`. An option that the algorithm does not have raises `TypeError`.
+- `load_public_key_from_spki`, `load_public_key_from_file`, `load_private_key_from_one_asym_key` and
+  `load_private_key_from_file` load RSA, EC, Ed25519, Ed448, X25519 and X448 keys. Before, they raised
+  `NotImplementedError`. An RSA key may have the identifier `rsaEncryption` or `id-RSASSA-PSS`, whose parameters are not
+  kept. A malformed key raises `InvalidKeyData`, an unsupported curve `BadAlg`, and a `publicKey` field that does not match
+  the private key `MismatchingKey`. `save_key` still does not write these keys, and PKCS #1 and SEC 1 files
+  (`RSA PRIVATE KEY`, `EC PRIVATE KEY`) are not read.
 - `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
   SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
   no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the
@@ -23,6 +29,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- `compute_ecdh` with a certificate raises `InvalidKeyData` for a malformed EC, X25519 or X448 key, and `BadAlg` for an
+  unsupported curve. Before, it raised the `ValueError` and the `UnsupportedAlgorithm` of `cryptography`, which are now the
+  cause of the error.
 - `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
   them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 

@@ -725,7 +725,11 @@ def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
 def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricKey]):
     """Load a private key from a ``OneAsymmetricKey`` (DER bytes or a decoded structure).
 
-    :raises InvalidKeyData: If DER bytes do not decode to a ``OneAsymmetricKey``.
+    :raises InvalidKeyData: If DER bytes do not decode to a ``OneAsymmetricKey``, or the key in it is malformed.
+    :raises MismatchingKey: If the structure has a public key that does not match. It is an ``InvalidKeyData``. DSA and
+        DH keys raise a plain ``InvalidKeyData``, and so does an EC key for the public key inside its ``ECPrivateKey``.
+        Falcon and McEliece keys are not checked.
+    :raises BadAlg: If the key needs something that is not supported, e.g. an EC curve.
     :raises BadAsn1Data: If DER bytes have a remainder.
     :raises NotImplementedError: For key types the loaders do not support.
     """
@@ -755,16 +759,20 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
     The label of the PEM block is ``PRIVATE KEY`` or ends with it. Text, comments and other blocks around the key are
     ignored. A file with only the base64 text of an unencrypted key is read too.
 
+    The PKCS #1 and SEC 1 files of OpenSSL (``RSA PRIVATE KEY``, ``EC PRIVATE KEY``) are not read.
+
     A ``<NAME> PRIVATE KEY`` block that the cmp-test-suite encrypted (``Proc-Type`` and ``DEK-Info`` headers) is
     also read, if its label is ``AES-256-CBC``.
 
-    :raises InvalidKeyData: If the file has no private key, if its PEM block is malformed, or if an encrypted key
-        cannot be decrypted or loaded. In the last case the message is the same for a wrong password, a damaged file
-        and an unsupported key type, see ``load_encrypted_private_key``.
+    :raises InvalidKeyData: If the file has no private key, if its PEM block or the key in it is malformed, if the
+        public key in it does not match, or if an encrypted key cannot be decrypted or loaded. In the last case the
+        message is the same for a wrong password, a damaged file and an unsupported key type, see
+        ``load_encrypted_private_key``.
     :raises BadAsn1Data: If data follows an unencrypted key inside the block, or if the encryption parameters of an
         encrypted key are absent or cannot be decoded.
     :raises ValueError: If the key is encrypted and the password is ``None``, the encryption is not supported, or data
         follows the key inside the block.
+    :raises BadAlg: If an unencrypted key needs something that is not supported, e.g. an EC curve.
     :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
     """
     block = read_pem_block(filepath, "PRIVATE KEY")
@@ -791,7 +799,8 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
 def load_public_key_from_spki(data: Union[bytes, rfc5280.SubjectPublicKeyInfo]):
     """Load a public key from a ``SubjectPublicKeyInfo`` (DER bytes or a decoded structure).
 
-    :raises InvalidKeyData: If DER bytes do not decode to a ``SubjectPublicKeyInfo``.
+    :raises InvalidKeyData: If DER bytes do not decode to a ``SubjectPublicKeyInfo``, or the key in it is malformed.
+    :raises BadAlg: If the key needs something that is not supported, e.g. an EC curve.
     :raises BadAsn1Data: If DER bytes have a remainder.
     :raises NotImplementedError: For key types the loaders do not support.
     """
@@ -831,8 +840,8 @@ def is_public_key_oid(oid: Union[str, univ.ObjectIdentifier]) -> bool:
     for every other OID too, also for ``id-ecDH`` and ``id-ecMQV`` (RFC 5480 Section 2.1.2), for which this package
     has no key.
 
-    ``True`` does not mean that the loader reads the key: it raises ``NotImplementedError`` for RSA, EC, EdDSA,
-    X25519 and X448 keys. The parameters are not looked at and ``liboqs`` is not needed.
+    ``True`` does not mean that the loader reads the key: it raises ``NotImplementedError`` for an RSA-KEM key. The
+    parameters are not looked at and ``liboqs`` is not needed.
 
     :param oid: The OID or its dotted string. An OID field without a value gives ``False``.
     :raises ValueError: If ``oid`` is a string that cannot be read as a dotted OID.
@@ -853,6 +862,7 @@ def load_public_key_from_file(filepath: str):
     ignored. A file with only the base64 text of a key is read too.
 
     :raises InvalidKeyData: If the file has no public key or the key is malformed.
+    :raises BadAlg: If the key needs something that is not supported, e.g. an EC curve.
     :raises BadAsn1Data: If data follows the ``SubjectPublicKeyInfo`` inside the block.
     :raises NotImplementedError: For key types the loaders do not support.
     """

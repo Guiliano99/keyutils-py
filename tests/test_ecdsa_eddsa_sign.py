@@ -262,11 +262,11 @@ class TestDsaSign(unittest.TestCase):
         """
         GIVEN key and signature OIDs.
         WHEN checking loader support,
-        THEN only id-dsa is recognized.
+        THEN the key OIDs are recognized and the signature OID is not.
         """
         self.assertTrue(TradKeyFactory.is_trad_oid(rfc5480.id_dsa))
         self.assertFalse(TradKeyFactory.is_trad_oid(rfc5480.id_dsa_with_sha256))
-        self.assertFalse(TradKeyFactory.is_trad_oid(rfc8017.rsaEncryption))
+        self.assertTrue(TradKeyFactory.is_trad_oid(rfc8017.rsaEncryption))
 
     def test_sign_data_native_verify(self):
         """GIVEN a generated DSA key / WHEN sign_data / THEN the wrapper's cryptography-shaped verify accepts it."""
