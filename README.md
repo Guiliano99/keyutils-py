@@ -20,7 +20,7 @@ optionally `liboqs`.
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
-| RSA-PSS                 | SHA-1/2/3 + SHAKE128/256                                                       | `cryptography` + `pycryptodome` |
+| RSA signature           | PKCS#1 v1.5 (SHA-1/2/3), RSASSA-PSS (SHA-1/2/3 + SHAKE128/256)                 | `cryptography` + `pycryptodome` |
 
 ## Install
 
@@ -49,6 +49,17 @@ from keyutils_py import generate_key, sign_data, verify_signature
 key = generate_key("ml-dsa-44")
 sig = sign_data(b"hello", key)
 verify_signature(key.public_key(), sig, b"hello")
+```
+
+RSA keys of `cryptography` sign PKCS#1 v1.5 with SHA-256 by default. `verify_signature` takes the same options:
+
+```python
+sig = sign_data(b"hello", rsa_key, hash_alg="sha512")
+verify_signature(rsa_key.public_key(), sig, b"hello", hash_alg="sha512")
+
+# RSASSA-PSS. The default salt is as long as the digest, salt_length=0 is no salt.
+sig = sign_data(b"hello", rsa_key, use_rsa_pss=True, hash_alg="shake256", salt_length=0)
+verify_signature(rsa_key.public_key(), sig, b"hello", use_rsa_pss=True, hash_alg="shake256", salt_length=0)
 ```
 
 ### 2. Encapsulate, decapsulate

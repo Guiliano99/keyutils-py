@@ -114,8 +114,9 @@ files change: split into stacked PRs (classes, tables, factory first).
 7. `keyutils.py`: add the private class to `_is_private_key`, to the `save_key` guard and to
    its PKCS#8 branch. Proof: `save_key` then `load_private_key_from_file` gives an equal key,
    with and without a password; `prepare_spki(private)` reloads to `key.public_key()`.
-8. `compute.py`: add a branch to `sign_data` and `verify_signature` (default hash); without it
-   both raise `NotImplementedError` (loading needs no `compute.py` change, signing does). In
+8. `compute.py`: add a branch to `sign_data` and `verify_signature` (default hash; a new option is
+   a keyword-only parameter, there is no `**kwargs`); without it both raise `NotImplementedError`
+   (loading needs no `compute.py` change, signing does). In
    `sign_with_alg_id` accept only the family OIDs (`BadSigAlgID` otherwise) and refuse them for
    foreign keys; mirror it in `verify_signature_with_alg_id` or refuse with `BadAlg`. Proof:
    round trips, and one `assertRaises` per refusal.
@@ -268,9 +269,9 @@ do not change.
    library called directly; both directions. Models: `TestFixtureLoad` and
    `TestSignVerify.test_verify_accepts_other_hashes` in `tests/test_trad_keys.py`. Copy only the
    assertion of `TestCrossBackendInterop` (`tests/test_cryptography_backend.py`): it is one
-   direction and sets private attributes. RSA keys are not loaded from files and
-   `verify_signature` has no RSA branch: use `generate_key_based_on_alg_id` and
-   `verify_signature_with_alg_id`.
+   direction and sets private attributes. RSA keys are not loaded from files: use
+   `generate_key_based_on_alg_id`. `sign_data` and `verify_signature` take them, see
+   `tests/test_sign_verify_by_name.py`.
 6. Add `docs/adr/NNNN-<alg>-backed-by-<library>.md`, numbered after the highest ADR on the
    target branch and on open changes: the decision, `## Policy` (what generate, sign and verify
    accept), `## Differences to <old library>`. `CHANGELOG.md`: `Changed`, `Not supported`.

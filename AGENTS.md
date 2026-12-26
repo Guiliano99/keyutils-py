@@ -131,7 +131,7 @@ To add a traditional algorithm, do these in order:
   `HybridSigPrivateKey`, ...), the PQ and stateful-hash abstract classes (`PQSignaturePrivateKey`,
   `PQHashStatefulSigPrivateKey`, ...), `HSSPublicKey`, the DSA and DH classes (`DSAPrivateKey`,
   `DHPrivateKey`, ...) and some `cryptography` classes (`RSAPublicKey`, `X25519PrivateKey`, ...). `types.py`
-  also imports `WrapperPrivateKey`, `WrapperPublicKey` and `RSAPrivateKey`, but `__all__` does not list
+  also imports `WrapperPrivateKey` and `WrapperPublicKey`, but `__all__` does not list
   them. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
   that `__all__` leaves out (it only warns about a name in `__all__` that the module lacks), so
   check it by hand.
