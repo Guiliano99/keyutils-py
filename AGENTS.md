@@ -103,7 +103,7 @@ To add a traditional algorithm, do these in order:
    needs it). `save_key` accepts only PQ, stateful hash-based, hybrid, DSA and DH private keys: add the
    class there if the package saves it. `compute.py` and `security.py` dispatch with `isinstance`:
    add the class to `sign_data` and `verify_signature` (and to `sign_with_alg_id` and
-   `verify_signature_with_alg_id` if it has signature OIDs), and to
+   `verify_signature_with_alg_id`, and to `_TRAD_SIG_KEY_TYPES`, if it has signature OIDs), and to
    `estimate_key_security_strength`; DH keys are the exception, not covered by decision (the
    function is for the keys that X.509 certificates carry).
 5. A test and a `CHANGELOG.md` entry (see the sections below).
@@ -131,7 +131,7 @@ To add a traditional algorithm, do these in order:
   `HybridSigPrivateKey`, ...), the PQ and stateful-hash abstract classes (`PQSignaturePrivateKey`,
   `PQHashStatefulSigPrivateKey`, ...), `HSSPublicKey`, the DSA and DH classes (`DSAPrivateKey`,
   `DHPrivateKey`, ...) and some `cryptography` classes (`RSAPublicKey`, `X25519PrivateKey`, ...). `types.py`
-  also imports `WrapperPrivateKey`, `WrapperPublicKey` and `RSAPrivateKey`, but `__all__` does not list
+  also imports `WrapperPrivateKey` and `WrapperPublicKey`, but `__all__` does not list
   them. Add the name to `__all__` when you first use it. `pyright` does not report an import of a name
   that `__all__` leaves out (it only warns about a name in `__all__` that the module lacks), so
   check it by hand.
@@ -169,9 +169,7 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`,
 `validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`,
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
-`MissingOQSDependencyError`. The README's submodule table (`keyutils_py.spki`, `.gen`, `.info`,
-`.keystore`, `.algid_utils`, `.rsa_pss`), its `keyutils_py.rsa_pss` import example and
-`manipulate_bytes_based_on_key` are stale: none of them exists in `keyutils_py/`.
+`MissingOQSDependencyError`. The README lists them by topic, and the public names of the submodules.
 
 ## Setup and gates
 

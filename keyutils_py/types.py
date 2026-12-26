@@ -177,6 +177,7 @@ __all__ = [
     "ECPrivateKey",
     "EllipticCurvePrivateKey",
     "EllipticCurvePublicKey",
+    "RSAPrivateKey",
     "RSAPublicKey",
     "TradPrivateKey",
     "TradPublicKey",
