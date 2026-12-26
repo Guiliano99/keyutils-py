@@ -5,8 +5,8 @@
 
 import unittest
 
-from keyutils_py import generate_key
-from keyutils_py.keyutils import get_supported_pq_algorithms, get_supported_pq_stfl_algorithms
+from keyutils_py import generate_key, get_supported_pq_algorithms
+from keyutils_py.keyutils import get_supported_pq_stfl_algorithms
 from keyutils_py.types import (
     HybridKEMPrivateKey,
     HybridKEMPublicKey,

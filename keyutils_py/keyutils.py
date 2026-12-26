@@ -1055,7 +1055,18 @@ def subject_public_key_info_from_pubkey(
     use_rsa_pss: bool = False,
     hash_alg: Optional[str] = None,
 ) -> rfc5280.SubjectPublicKeyInfo:
-    """Convert ``public_key`` to an :class:`rfc5280.SubjectPublicKeyInfo`."""
+    """Convert ``public_key`` to an :class:`rfc5280.SubjectPublicKeyInfo`.
+
+    :param public_key: The public key.
+    :param use_rsa_pss: Whether to write the RSASSA-PSS OID for an RSA key or a composite signature key with an RSA
+        half. Ignored for every other key.
+    :param hash_alg: The hash of the RSASSA-PSS parameters (default ``"sha256"``) of an RSA key with ``use_rsa_pss``, or
+        of the pre-hash OID of an ML-DSA or SLH-DSA key. Ignored for every other key but Falcon, which has none.
+    :raises BadAlg: If an ML-DSA, SLH-DSA or Falcon key has no pre-hash OID for ``hash_alg``.
+    :raises InvalidKeyCombination: If a composite signature key has no OID for the RSA padding, as ML-DSA-87 with RSA
+        and PKCS #1 v1.5.
+    :raises ValueError: If RSASSA-PSS is not defined for ``hash_alg``.
+    """
     if isinstance(public_key, CompositeSigPublicKey):
         return public_key.to_spki(use_pss=use_rsa_pss)
     if isinstance(public_key, RSAPublicKey) and use_rsa_pss:

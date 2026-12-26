@@ -286,7 +286,7 @@ do not change.
 ## 4. The exposed functions matrix
 
 P = in `keyutils_py/__init__.py` `__all__`. K = public in `keyutils_py.keyutils` only (import it
-from there): `generate_key_based_on_alg_id`, `prepare_alg_id`, `modify_pq_stateful_sig_private_key`
+from there): `prepare_alg_id`, `get_supported_pq_stfl_algorithms`, `modify_pq_stateful_sig_private_key`
 are K, not P. Scope: signature functions take traditional, PQ and stateful keys; `compute_encaps`,
 `compute_decaps` and the `kem_alg_id` functions KEMs; `compute_ecdh` key agreement. `prepare_sig_alg_id` takes a key of every
 signature family and raises `BadAlg` for any other key. For PQ, stateful and composite keys the OID
@@ -297,7 +297,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 | Function (scope) | What a new key must do; proving assertion | Model test |
 |---|---|---|
 | `generate_key` (P) | PQ/stateful name: `isinstance`, `.name` | `test_pq_keys` |
-| `generate_key_based_on_alg_id` (K) | `isinstance` per OID; bad OID `BadAlg` | `test_trad_keys` |
+| `generate_key_based_on_alg_id` (P) | `isinstance` per OID; bad OID `BadAlg` | `test_trad_keys` |
 | `save_key` (P) | round trip, with and without password | `test_trad_keys` |
 | `load_*_key_from_file` (P) | `isinstance`; cut file `InvalidKeyData` | `test_trad_keys` |
 | `load_public_key_from_spki`, `load_private_key_from_one_asym_key` (P) | `isinstance` (private: DER of a `save_key` file); cut DER `InvalidKeyData`; traditional: `_TRAD_ALGORITHMS` only | `test_keyutils_loaders` |
@@ -313,7 +313,7 @@ family listings: `test_pq_keys`, `test_smoke` and `test_algorithm_lists`.
 | `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id` (P) | equal secrets; foreign OID `InvalidKeyCombination` | `test_kem_alg_id` |
 | `compute_ecdh` (P) | agreement keys: equal secrets | `test_dispatch` |
 | `manipulate_sig_based_on_key` (P) | verify raises `InvalidSignature` | skeleton, section 5 |
-| `get_supported_pq_*algorithms` (K) | new names under their family | `test_pq_keys`, `test_smoke` |
+| `get_supported_pq_algorithms` (P), `get_supported_pq_stfl_algorithms` (K) | new names under their family | `test_pq_keys`, `test_smoke` |
 | `load_pq_stfl_keys_from_dir` (K) | values are `isinstance` | `test_smoke` |
 | `modify_pq_stateful_sig_private_key` (K) | `sigs_remaining` set | `test_exhaust_stfl_keys` |
 | `MissingOQSDependencyError` (P) | raised for liboqs-only names | `test_pq_keys` |
@@ -351,6 +351,7 @@ from pyasn1_alt_modules import rfc5480, rfc9481
 
 from keyutils_py import (
     estimate_key_security_strength,
+    generate_key_based_on_alg_id,
     get_key_name,
     load_private_key_from_file,
     load_public_key_from_file,
@@ -364,7 +365,7 @@ from keyutils_py import (
     verify_signature,
 )
 from keyutils_py.exceptions import BadAlg, BadSigAlgID, BadSigAlgIDParams
-from keyutils_py.keyutils import generate_key_based_on_alg_id, prepare_alg_id
+from keyutils_py.keyutils import prepare_alg_id
 from keyutils_py.types import DSAPrivateKey, DSAPublicKey  # NEW
 from tests.conftest import DATA_KEYS_DIR
 

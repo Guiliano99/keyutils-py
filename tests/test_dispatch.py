@@ -12,6 +12,7 @@
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa, x448, x25519
+from pyasn1.codec.der.encoder import encode as der_encode
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc5280, rfc5480, rfc9480, rfc9481
 
@@ -20,15 +21,17 @@ from keyutils_py import (
     compute_ecdh,
     compute_encaps,
     generate_key,
+    generate_key_based_on_alg_id,
     get_key_name,
+    prepare_rsa_pss_alg_id,
+    subject_public_key_info_from_pubkey,
     validate_sig_alg_id,
 )
-from keyutils_py.keyutils import generate_key_based_on_alg_id
 from keyutils_py.utils import OQS_AVAILABLE
 from keyutils_py.exceptions import BadAlg, BadSigAlgIDParams, InvalidKeyCombination
 from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.trad_kem_keys import RSADecapKey, RSAEncapKey
-from keyutils_py.oids import CURVE_NAME_2_OID, PQ_STATEFUL_HASH_SIG_NAME_2_OID
+from keyutils_py.oids import CURVE_NAME_2_OID, PQ_NAME_2_OID, PQ_STATEFUL_HASH_SIG_NAME_2_OID
 
 
 def _alg_id(oid, parameters=None) -> rfc9480.AlgorithmIdentifier:
@@ -265,6 +268,38 @@ def _build_cert_with_ec_pubkey(public_key: ec.EllipticCurvePublicKey) -> rfc9480
 
 # Suppress unused-import warnings: TradKeyFactory reserved for future tests.
 _ = TradKeyFactory
+
+
+class TestSubjectPublicKeyInfoFromPubkey(unittest.TestCase):
+    """subject_public_key_info_from_pubkey writes the key and the algorithm that is asked for."""
+
+    def test_rsa_key(self):
+        """
+        GIVEN an RSA public key.
+        WHEN it is converted without options, and for RSASSA-PSS with SHA-384.
+        THEN the first has rsaEncryption, the second the RSASSA-PSS parameters of that hash, and both hold the key.
+        """
+        public_key = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
+        plain = subject_public_key_info_from_pubkey(public_key)
+        pss = subject_public_key_info_from_pubkey(public_key, use_rsa_pss=True, hash_alg="sha384")
+        self.assertEqual(plain["algorithm"]["algorithm"], rfc9481.rsaEncryption)
+        self.assertEqual(der_encode(pss["algorithm"]), der_encode(prepare_rsa_pss_alg_id("sha384")))
+        self.assertEqual(plain["subjectPublicKey"], pss["subjectPublicKey"])
+
+    def test_ml_dsa_key(self):
+        """
+        GIVEN an ML-DSA public key.
+        WHEN it is converted without a hash, with SHA-512 and with a hash that HashML-DSA does not have here.
+        THEN the OIDs are those of ML-DSA and HashML-DSA with the raw key, and the last raises BadAlg.
+        """
+        public_key = generate_key("ml-dsa-44").public_key()
+        for hash_alg, name in ((None, "ml-dsa-44"), ("sha512", "ml-dsa-44-sha512")):
+            with self.subTest(hash_alg=hash_alg):
+                spki = subject_public_key_info_from_pubkey(public_key, hash_alg=hash_alg)
+                self.assertEqual(spki["algorithm"]["algorithm"], PQ_NAME_2_OID[name])
+                self.assertEqual(spki["subjectPublicKey"].asOctets(), public_key.public_bytes_raw())
+        with self.assertRaises(BadAlg):
+            subject_public_key_info_from_pubkey(public_key, hash_alg="sha256")
 
 
 if __name__ == "__main__":

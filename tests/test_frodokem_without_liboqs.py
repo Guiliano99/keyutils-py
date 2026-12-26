@@ -13,12 +13,12 @@ from keyutils_py import (
     compute_decaps,
     compute_encaps,
     generate_key,
+    get_supported_pq_algorithms,
     load_private_key_from_file,
     load_public_key_from_spki,
     prepare_spki,
     save_key,
 )
-from keyutils_py.keyutils import get_supported_pq_algorithms
 from keyutils_py.utils import OQS_AVAILABLE
 
 
