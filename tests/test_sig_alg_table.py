@@ -561,7 +561,7 @@ class TestSignAndVerifyReadThePssParameters(unittest.TestCase):
         return {
             "validate": lambda: validate_sig_alg_id(alg_id),
             "sign": lambda: sign_with_alg_id(self.key, alg_id, b"data"),
-            "verify": lambda: verify_signature_with_alg_id(self.pub, alg_id, b"data", signature),
+            "verify": lambda: verify_signature_with_alg_id(self.pub, alg_id, b"data", signature, allow_sha1=True),
             "verify_pss": lambda: verify_rsassa_pss_from_alg_id(self.pub, b"data", signature, alg_id),
         }
 
