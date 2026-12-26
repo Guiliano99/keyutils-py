@@ -71,6 +71,9 @@ Submodules (when you need more):
 * ``keyutils_py.exceptions`` — package-specific error hierarchy.
 * ``keyutils_py.factories``, ``.keys``, ``.fips``, ``.data`` — internals.
 
+Importing any of them loads all key code, because this file imports the key and
+compute modules eagerly.
+
 XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 need liboqs; install the ``pq``
 extra. Without it, those entry points raise :class:`MissingOQSDependencyError`.
 If the loaded liboqs does not have the Falcon, McEliece or SNTRUP761 algorithm,

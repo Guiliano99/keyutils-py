@@ -222,6 +222,19 @@ Power-user helpers live in topic submodules:
 | `keyutils_py.data_objects` | `FixedSHAKE128`, `FixedSHAKE256` |
 | `keyutils_py.factories` | `HybridKeyFactory`, `PQKeyFactory`, `PQStatefulSigFactory`, `TradKeyFactory`, `AbstractKeyFactory` |
 
+### What an import loads
+
+Importing any submodule loads all key code. Python runs `keyutils_py/__init__.py` first, and that file imports the
+key classes and the operations of every family. So `from keyutils_py.exceptions import BadAlg` costs as much as
+`import keyutils_py`: roughly half a second, with `cryptography`, `pycryptodome`, `pyhsslms` and, if it is installed,
+liboqs.
+
+- If a program needs keys only sometimes, import `keyutils_py` inside the function that uses it.
+- Without `liboqs-python`, the first import logs the warning `oqs module is not installed`.
+- With `liboqs-python` but without the native liboqs, the first import downloads and builds liboqs. If that fails,
+  `liboqs-python` ends the program with `SystemExit`, which `except ImportError` does not catch. Install liboqs before, or
+  set `OQS_INSTALL_PATH` to its install prefix.
+
 ### In-memory helpers
 
 - `prepare_one_asymmetric_key` returns an unencrypted RFC 5958 object: `"v1"` (0) omits `publicKey`, and `"v2"`
