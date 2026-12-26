@@ -58,6 +58,7 @@ the ``pq`` extra. Without it, those entry points raise
 ``pyhsslms``.
 """
 
+from keyutils_py.cms_algs import PURE_PQ_SIG_NAME_2_OID, cms_digest_algs
 from keyutils_py.compute import (
     compute_decaps,
     compute_ecdh,
@@ -84,6 +85,7 @@ from keyutils_py.keyutils import (
     load_public_key_from_file,
     load_public_key_from_spki,
     manipulate_sig_based_on_key,
+    prepare_hash_alg_id,
     prepare_one_asymmetric_key,
     prepare_spki,
     private_key_to_private_numbers,
@@ -134,6 +136,10 @@ __all__ = [
     "ensure_is_single_sign_key",
     "ensure_is_single_verify_key",
     "ensure_is_trad_sign_key",
+    # Digest algorithm of a CMS SignerInfo
+    "cms_digest_algs",
+    "PURE_PQ_SIG_NAME_2_OID",
+    "prepare_hash_alg_id",
     # KEMs and ECDH
     "compute_encaps",
     "compute_decaps",

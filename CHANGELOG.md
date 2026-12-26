@@ -33,6 +33,15 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `sha_alg_name_to_oid`, `get_hash_from_oid`, `compute_hash` and `prepare_hash_alg_id` know `sha3_224`, `sha3_256`,
   `sha3_384` and `sha3_512` (OIDs and absent parameters of RFC 9688), and `compute_hash` also knows `sha1`.
   The `AlgorithmIdentifier` functions for RSASSA-PSS, MGF1 and RSAES-OAEP do not take SHA-3, see "Not supported".
+- `cms_digest_algs(key_name, signed_attrs=True)` returns the names of the digests that a signer may put in the
+  `digestAlgorithm` of a CMS SignerInfo, the default first: for EdDSA (RFC 8419), ML-DSA (RFC 9882 Section 3.3 and
+  Table 1) and SLH-DSA (RFC 9814 Section 4). It returns `None` for a key without such a rule, e.g. RSA and ECDSA.
+  `PURE_PQ_SIG_NAME_2_OID` maps the names of the ML-DSA and SLH-DSA keys to the identifiers of the pure mode, the only
+  ones that a SignerInfo carries. Both are in the new module `keyutils_py.cms_algs`
+  ([#46](https://github.com/Guiliano99/keyutils-py/issues/46)).
+- `prepare_hash_alg_id` has the keyword `with_null` and is exported from `keyutils_py`. `with_null=False` leaves the
+  parameters of SHA-1 and SHA-2 out, the form for a CMS digest algorithm (RFC 5754 Section 2 requires it for SHA-2,
+  RFC 3370 Section 2.1 recommends it for SHA-1). The default still writes NULL, the form that RSASSA-PSS and MGF1 need.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
