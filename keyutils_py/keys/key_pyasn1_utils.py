@@ -166,6 +166,8 @@ def _derive_decryption_key(encrypted_der: bytes, password: str | bytes) -> Tuple
         raise ValueError(f"Unsupported KDF: {kdf_alg['algorithm']}. Expected PBKDF2.")
 
     pbkdf2_params, _ = try_decode_pyasn1(kdf_alg["parameters"], rfc8018.PBKDF2_params())
+    if pbkdf2_params["salt"].getName() != "specified":
+        raise ValueError("Unsupported PBKDF2 salt: only the `specified` form is supported.")
     salt = bytes(pbkdf2_params["salt"]["specified"])
     iterations = int(pbkdf2_params["iterationCount"])
     key_length = int(pbkdf2_params["keyLength"]) if pbkdf2_params["keyLength"].isValue else 32
@@ -202,7 +204,8 @@ def load_encrypted_private_key(encrypted_der: bytes, password: str | bytes, pars
     of ``cryptography`` for a DSA or DH key inside a composite key.
 
     :raises InvalidKeyData: For every failure after the key derivation, always with the same message and no cause.
-    :raises ValueError: If the encryption parameters are not supported.
+    :raises BadAsn1Data: If the encryption parameters are absent or cannot be decoded.
+    :raises ValueError: If the encryption parameters are not supported, or data follows the EncryptedPrivateKeyInfo.
     """
     return _decrypt_and_parse(*_derive_decryption_key(encrypted_der, password), parse)
 

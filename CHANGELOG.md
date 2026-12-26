@@ -261,6 +261,11 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `try_decode_pyasn1` raises `BadAsn1Data` for an `Any` or `OctetString` without a value, such as absent parameters. It
+  raised an error of `pyasn1`, which `load_private_key_from_file` passed on for an encrypted key without its encryption
+  parameters.
+- `load_private_key_from_file` raises `ValueError` for an encrypted key whose PBKDF2 salt is `otherSource`. That raised an
+  error of `pyasn1` too.
 - `save_key` refuses `save_type="seed_and_raw"` for a FrodoKEM key with `ValueError`. It wrote a file that
   `load_private_key_from_file` refused. Use `"seed"` or `"raw"`.
 - RSASSA-PSS with a salt length of 0 is signed and verified without salt. `sign_with_alg_id`, `sign_data`,

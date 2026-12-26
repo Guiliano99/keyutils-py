@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Tests for the public key loaders exported by ``keyutils_py``."""
 
+import base64
 import os
 import tempfile
 import unittest
@@ -20,7 +21,7 @@ from keyutils_py.asn1utils import encode_to_der, prepare_bit_string
 from keyutils_py.exceptions import BadAsn1Data, InvalidKeyCombination, InvalidKeyData
 from keyutils_py.utils import decode_pem_string, try_decode_pyasn1
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280, rfc5958
+from pyasn1_alt_modules import rfc5280, rfc5958, rfc8018
 
 ALGORITHMS = (
     "ml-kem-768",
@@ -236,6 +237,72 @@ class TestLoadPrivateKeyFromOneAsymKey(unittest.TestCase):
             structure["privateKeyAlgorithm"]["parameters"] = encode_to_der(univ.Null(""))
             with self.subTest(alg=alg), self.assertRaises(InvalidKeyData):
                 load_private_key_from_one_asym_key(structure)
+
+
+def _without_parameters(alg_id):
+    """Return an AlgorithmIdentifier of the same type and OID that has no parameters."""
+    bare = alg_id.clone()
+    bare["algorithm"] = alg_id["algorithm"]
+    return bare
+
+
+def _write_encrypted(path, info):
+    """Write an EncryptedPrivateKeyInfo as a PEM file."""
+    body = base64.encodebytes(encode_to_der(info)).decode("ascii")
+    with open(path, "w", encoding="ascii") as file:
+        file.write(f"-----BEGIN ENCRYPTED PRIVATE KEY-----\n{body}-----END ENCRYPTED PRIVATE KEY-----\n")
+
+
+class TestLoadEncryptedPrivateKeyFromFile(unittest.TestCase):
+    """load_private_key_from_file with a damaged EncryptedPrivateKeyInfo."""
+
+    def test_salt_from_another_source_raises_value_error(self):
+        """
+        GIVEN an encrypted key file whose PBKDF2 salt is otherSource, which is not supported
+        WHEN it is loaded
+        THEN ValueError is raised, as for any encryption that is not supported
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            save_key(generate_key("ml-kem-512"), path, password="pw")
+            with open(path, "rb") as file:
+                info, _ = try_decode_pyasn1(decode_pem_string(file.read()), rfc5958.EncryptedPrivateKeyInfo())
+            pbes2, _ = try_decode_pyasn1(info["encryptionAlgorithm"]["parameters"], rfc8018.PBES2_params())
+            pbkdf2, _ = try_decode_pyasn1(pbes2["keyDerivationFunc"]["parameters"], rfc8018.PBKDF2_params())
+            pbkdf2["salt"]["otherSource"]["algorithm"] = univ.ObjectIdentifier("1.2.3")
+            pbes2["keyDerivationFunc"]["parameters"] = univ.Any(encode_to_der(pbkdf2))
+            info["encryptionAlgorithm"]["parameters"] = univ.Any(encode_to_der(pbes2))
+            _write_encrypted(path, info)
+            with self.assertRaisesRegex(ValueError, "salt"):
+                load_private_key_from_file(path, password="pw")
+
+    def test_absent_encryption_parameters_raise_bad_asn1_data(self):
+        """
+        GIVEN an encrypted key file without the parameters of PBES2, of PBKDF2 or of AES-256-CBC
+        WHEN it is loaded with the right password
+        THEN BadAsn1Data is raised, and the unchanged file loads
+        """
+        key = generate_key("ml-kem-512")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key.pem")
+            save_key(key, path, password="pw")
+            with open(path, "rb") as file:
+                der = decode_pem_string(file.read())
+            for absent in (None, "encryptionAlgorithm", "keyDerivationFunc", "encryptionScheme"):
+                info, _ = try_decode_pyasn1(der, rfc5958.EncryptedPrivateKeyInfo())
+                pbes2, _ = try_decode_pyasn1(info["encryptionAlgorithm"]["parameters"], rfc8018.PBES2_params())
+                if absent == "encryptionAlgorithm":
+                    info[absent] = _without_parameters(info[absent])
+                elif absent:
+                    pbes2[absent] = _without_parameters(pbes2[absent])
+                    info["encryptionAlgorithm"]["parameters"] = univ.Any(encode_to_der(pbes2))
+                _write_encrypted(path, info)
+                with self.subTest(absent=absent):
+                    if absent is None:
+                        self.assertEqual(load_private_key_from_file(path, password="pw"), key)
+                        continue
+                    with self.assertRaises(BadAsn1Data):
+                        load_private_key_from_file(path, password="pw")
 
 
 class TestLoadPublicKeyFromSpki(unittest.TestCase):

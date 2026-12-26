@@ -741,7 +741,10 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
     :raises InvalidKeyData: If the file has no private key, if its PEM block is malformed, or if an encrypted key
         cannot be decrypted or loaded. In the last case the message is the same for a wrong password, a damaged file
         and an unsupported key type, see ``load_encrypted_private_key``.
-    :raises ValueError: If the key is encrypted and the password is ``None`` or the encryption is not supported.
+    :raises BadAsn1Data: If data follows an unencrypted key inside the block, or if the encryption parameters of an
+        encrypted key are absent or cannot be decoded.
+    :raises ValueError: If the key is encrypted and the password is ``None``, the encryption is not supported, or data
+        follows the key inside the block.
     :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
     """
     block = read_pem_block(filepath, "PRIVATE KEY")
