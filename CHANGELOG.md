@@ -112,6 +112,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `get_supported_pq_stfl_algorithms` lists the XMSS names in the order of their IANA numbers, no longer in that of liboqs.
 - Composite and Chempat public keys with FrodoKEM or McEliece load without generating a key first. For FrodoKEM this
   took 0.8 to 2.2 seconds for each key.
+- FrodoKEM keys work without liboqs in all functions, with the bundled Python code: `generate_key`, `save_key`, the
+  loaders, `compute_encaps` and `compute_decaps` raised `MissingOQSDependencyError`, although the key classes and the
+  composite and Chempat keys with FrodoKEM did not need it. `get_supported_pq_algorithms` lists them without liboqs
+  too. The Python code is slow, about one to three seconds to generate a key.
 - The abstract hybrid key classes take the types of their two halves as type parameters, for example
   `HybridPublicKey[MLKEMPublicKey, X25519PublicKey]`, so `pq_key` and `trad_key` of composite, Chempat and X-Wing keys
   keep their exact types without overrides. The parameters have defaults: code that uses the classes without them, also in

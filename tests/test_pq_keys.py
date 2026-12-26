@@ -104,7 +104,6 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         ss_b = loaded.decaps(ct)
         self.assertEqual(ss_a, ss_b)
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_976_shake_save_load_roundtrip(self):
         """GIVEN FrodoKEM-976-SHAKE / WHEN save (PKCS8) + load by OID / THEN name+decaps match."""
         key = generate_key("frodokem-976-shake")
@@ -117,7 +116,6 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         ss_b = loaded.decaps(ct)
         self.assertEqual(ss_a, ss_b)
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_1344_aes_save_load_roundtrip(self):
         """GIVEN FrodoKEM-1344-AES / WHEN save (PKCS8) + load by OID / THEN name+decaps match."""
         key = generate_key("frodokem-1344-aes")
@@ -131,15 +129,10 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         self.assertEqual(ss_a, ss_b)
 
     def test_frodokem_640_is_unsupported(self):
-        """GIVEN FrodoKEM-640 (no OID in the ISO 18033-2 arc) / WHEN a key is created / THEN it is rejected.
-
-        The key class is used directly, because ``generate_key`` refuses every FrodoKEM name without liboqs
-        before it looks at the name.
-        """
+        """GIVEN FrodoKEM-640 (no OID in the ISO 18033-2 arc) / WHEN a key is created / THEN it is rejected."""
         with self.assertRaises(ValueError):
             FrodoKEMPrivateKey(alg_name="frodokem-640-aes")
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_key_is_rebuilt_from_its_seed(self):
         """GIVEN a FrodoKEM key structure that holds the seed.
         WHEN it is loaded.
@@ -152,7 +145,6 @@ class TestPQKEMRoundTrip(unittest.TestCase):
         self.assertEqual(loaded, key)
         self.assertEqual(private_key_to_private_numbers(loaded), private_key_to_private_numbers(key))
 
-    @unittest.skipUnless(OQS_AVAILABLE, "generate_key needs liboqs for FrodoKEM")
     def test_frodokem_private_key_of_the_wrong_length_is_refused(self):
         """GIVEN a FrodoKEM key structure, whose private key is empty, one octet too short or one too long.
         WHEN it is loaded, with liboqs and with the Python implementation.

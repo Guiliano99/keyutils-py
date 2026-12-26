@@ -52,10 +52,10 @@ Submodules (when you need more):
 * ``keyutils_py.exceptions`` — package-specific error hierarchy.
 * ``keyutils_py.factories``, ``.keys``, ``.fips``, ``.data`` — internals.
 
-XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 / FrodoKEM use liboqs; install
-the ``pq`` extra. Without it, those entry points raise
-:class:`MissingOQSDependencyError`. HSS / LMS work without liboqs via
-``pyhsslms``.
+XMSS / XMSSMT / Falcon / McEliece / SNTRUP761 need liboqs; install the ``pq``
+extra. Without it, those entry points raise :class:`MissingOQSDependencyError`.
+HSS / LMS work without liboqs via ``pyhsslms``, and ML-DSA / ML-KEM / SLH-DSA /
+FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 """
 
 from keyutils_py.cms_algs import PURE_PQ_SIG_NAME_2_OID, cms_digest_algs

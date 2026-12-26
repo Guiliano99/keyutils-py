@@ -16,7 +16,7 @@ optionally `liboqs`.
 | Family                  | Algorithms                                                                     | Backed by                       |
 |-------------------------|--------------------------------------------------------------------------------|---------------------------------|
 | PQ signature            | ML-DSA-44/65/87 (± pre-hash), SLH-DSA-* (12 modes), Falcon-512/1024 (± padded) | bundled FIPS 204/205 / liboqs   |
-| PQ KEM                  | ML-KEM-512/768/1024, McEliece-* (5 modes), FrodoKEM-* (6 modes), SNTRUP761     | bundled FIPS 203 / liboqs       |
+| PQ KEM                  | ML-KEM-512/768/1024, McEliece-* (5 modes), FrodoKEM-* (4 modes), SNTRUP761     | bundled Python code / liboqs    |
 | PQ-Stateful-hash        | HSS / LMS, XMSS, XMSSMT                                                        | `pyhsslms` / liboqs             |
 | Hybrid                  | composite-sig, composite-kem, chempat, xwing                                   | local                           |
 | Traditional KEM helpers | RSA-KEM (RFC 9690), DHKEM (RFC 9180), ECDH                                     | `cryptography`                  |
@@ -26,12 +26,13 @@ optionally `liboqs`.
 
 ```bash
 pip install -e .                # HSS / LMS works out of the box
-pip install -e '.[pq]'          # adds liboqs for XMSS / XMSSMT / Falcon / McEliece / FrodoKEM / SNTRUP761
+pip install -e '.[pq]'          # adds liboqs for XMSS / XMSSMT / Falcon / McEliece / SNTRUP761
 pip install -e '.[dev]'         # dev tooling
 ```
 
 Without the `pq` extra, OQS-backed entry points raise
-`MissingOQSDependencyError` at the dispatch boundary.
+`MissingOQSDependencyError` at the dispatch boundary. FrodoKEM works without it,
+but takes seconds per key.
 
 Match the native liboqs release to the Python binding (for example, liboqs
 0.16.0 for liboqs-python 0.16.0.2). For Classic McEliece with liboqs 0.17,
