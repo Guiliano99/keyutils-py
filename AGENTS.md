@@ -79,7 +79,8 @@ rejected in review.
   `generate`. The file loaders return them. `_generate_trad_key_from_alg_id` generates a DSA key
   from an `AlgorithmIdentifier` without parameters, never a DH key (`from_alg_id=False` in the
   table), and `save_key` writes a `DSAPrivateKey` or `DHPrivateKey`. `generate_key` creates neither.
-- RSA, EC, EdDSA, X25519 and X448 keys are the keys of `cryptography`. `TradKeyFactory` loads them and
+- RSA, EC, EdDSA, X25519 and X448 keys are the keys of `cryptography`, RSA-KEM keys are `RSAEncapKey` and
+  `RSADecapKey` (`keys/trad_kem_keys.py`). `TradKeyFactory` loads them and
   turns the errors of `cryptography` into `InvalidKeyData` and `BadAlg`: do not load them with
   `cryptography` directly. `save_key` does not write them, and the PKCS #1 and SEC 1 files of OpenSSL
   (`RSA PRIVATE KEY`, `EC PRIVATE KEY`) are not read.

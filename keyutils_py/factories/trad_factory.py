@@ -19,12 +19,14 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3279, rfc5280, rfc5480, rfc5958, rfc9481
 
-from keyutils_py.exceptions import BadAlg, InvalidKeyData, MismatchingKey
+from keyutils_py.exceptions import BadAlg, BadAsn1Data, InvalidKeyData, MismatchingKey
 from keyutils_py.factories.abstract_factory import AbstractKeyFactory
+from keyutils_py.keys.trad_kem_keys import RSADecapKey, RSAEncapKey
 from keyutils_py.oids import (
     DSA_OID_2_NAME,
     dh_key_agreement,
     get_curve_instance,
+    id_rsa_kem_spki,
     may_return_oid_to_name,
 )
 from keyutils_py.types import (
@@ -49,8 +51,8 @@ class _TradAlgorithm:
     :param signature_oids: Signature algorithm OIDs that identify a key of this algorithm when generating by
         ``AlgorithmIdentifier``.
     :param from_alg_id: Whether :meth:`TradKeyFactory.trad_algorithm_name` gives the name for these OIDs. It is
-        ``False`` for DH, which is not generated from an ``AlgorithmIdentifier``, and for the keys of
-        ``cryptography``, whose identifiers :func:`keyutils_py.keyutils.generate_key_based_on_alg_id` reads itself.
+        ``False`` for DH, which is not generated from an ``AlgorithmIdentifier``, for RSA-KEM, and for the keys
+        of ``cryptography``, whose identifiers :func:`keyutils_py.keyutils.generate_key_based_on_alg_id` reads itself.
     :param compare_public_key: Whether the factory compares the public key in a ``OneAsymmetricKey`` with the private
         key. ``load_private_key`` then gets a structure without it: ``cryptography`` does not tell a public key that
         does not match from a malformed key. The DSA and DH classes compare it themselves.
@@ -78,7 +80,7 @@ def _cryptography_key(name: str) -> _TradAlgorithm:
 class TradKeyFactory(AbstractKeyFactory):
     """Factory for traditional (RSA, DSA, ECDSA, EdDSA, X25519, X448, DH) private keys.
 
-    DSA and DH keys are ``keyutils_py`` classes, the others are the keys of ``cryptography``.
+    DSA, DH and RSA-KEM keys are ``keyutils_py`` classes, the others are the keys of ``cryptography``.
     """
 
     # Public key algorithm OID -> the algorithm it names; DH has two (X9.42 and PKCS #3).
@@ -88,6 +90,9 @@ class TradKeyFactory(AbstractKeyFactory):
         dh_key_agreement: _TradAlgorithm("dh", DHPublicKey.load, DHPrivateKey.load, from_alg_id=False),
         rfc9481.rsaEncryption: _cryptography_key("rsa"),
         rfc9481.id_RSASSA_PSS: _cryptography_key("rsa"),
+        id_rsa_kem_spki: _TradAlgorithm(
+            "rsa-kem", RSAEncapKey.from_spki, RSADecapKey.from_pkcs8, from_alg_id=False, compare_public_key=True
+        ),
         rfc5480.id_ecPublicKey: _cryptography_key("ecdsa"),
         rfc9481.id_Ed25519: _cryptography_key("ed25519"),
         rfc9481.id_Ed448: _cryptography_key("ed448"),
@@ -136,7 +141,7 @@ class TradKeyFactory(AbstractKeyFactory):
     def load_public_key_from_spki(spki: rfc5280.SubjectPublicKeyInfo) -> PublicKey:
         """Load a traditional public key from a ``SubjectPublicKeyInfo``.
 
-        The parameters of ``id-RSASSA-PSS`` are not kept.
+        The parameters of ``id-RSASSA-PSS`` and ``id-rsa-kem-spki`` are not kept.
 
         :param spki: The ``SubjectPublicKeyInfo`` to decode.
         :raises InvalidKeyData: If the key is malformed or inconsistent.
@@ -158,7 +163,7 @@ class TradKeyFactory(AbstractKeyFactory):
             return load(encode_to_der(structure))
         except UnsupportedAlgorithm as err:
             raise BadAlg(f"The {may_return_oid_to_name(oid)} {kind} key is not supported: {err}") from err
-        except ValueError as err:
+        except (ValueError, BadAsn1Data) as err:
             raise InvalidKeyData(f"The {may_return_oid_to_name(oid)} {kind} key is malformed: {err}") from err
 
     @staticmethod

@@ -21,14 +21,36 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc5280, rfc5958, rfc6664, rfc9481
+from pyasn1_alt_modules import rfc5280, rfc5958, rfc5990, rfc6664, rfc9481
 
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import TradKEMPrivateKey, TradKEMPublicKey
 from keyutils_py.keys.kem_mechanism import DHKEMRFC9180, ECDHKEM, RSAKem, RSAOaepKem
 from keyutils_py.oids import get_curve_instance, id_rsa_kem_spki
 from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey, RSAPublicKey
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
+
+
+def _rsa_encryption_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> rfc5280.AlgorithmIdentifier:
+    """Return the ``rsaEncryption`` identifier that ``cryptography`` needs in place of ``alg_id``.
+
+    The parameters of ``id-rsa-kem-spki`` are absent or ``GenericHybridParameters`` (RFC 9690 Section 2.3). They are
+    only checked for their form: the key does not keep them. Other algorithms are not checked, the caller selects the
+    class by the algorithm.
+
+    :raises InvalidKeyData: If the parameters of ``id-rsa-kem-spki`` have another form.
+    """
+    if alg_id["algorithm"] == id_rsa_kem_spki and alg_id["parameters"].isValue:
+        try:
+            _, rest = try_decode_pyasn1(alg_id["parameters"].asOctets(), rfc5990.GenericHybridParameters())
+        except BadAsn1Data as err:
+            raise InvalidKeyData("The parameters of the RSA-KEM key are no GenericHybridParameters.") from err
+        if rest:
+            raise InvalidKeyData("The parameters of the RSA-KEM key have trailing data.")
+    rsa_alg_id = rfc5280.AlgorithmIdentifier()
+    rsa_alg_id["algorithm"] = rfc9481.rsaEncryption
+    rsa_alg_id["parameters"] = univ.Any(encode_to_der(univ.Null("")))
+    return rsa_alg_id
 
 
 class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
@@ -45,11 +67,24 @@ class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
         self._public_key = public_key
 
     @classmethod
-    def from_spki(cls, spki: rfc5280.SubjectPublicKeyInfo) -> "RSAEncapKey":
-        """Create an RSAEncapKey from a SubjectPublicKeyInfo."""
-        spki["algorithm"]["algorithm"] = rfc9481.rsaEncryption
-        der_data = encode_to_der(spki)
-        public_key = serialization.load_der_public_key(der_data)
+    def from_spki(cls, data: Union[bytes, rfc5280.SubjectPublicKeyInfo]) -> "RSAEncapKey":
+        """Create an RSAEncapKey from a SubjectPublicKeyInfo (DER bytes or a decoded structure).
+
+        :raises InvalidKeyData: If the parameters of ``id-rsa-kem-spki`` are wrong, or DER bytes have a remainder.
+        :raises ValueError: If the key is malformed or no RSA key.
+        :raises BadAsn1Data: If bytes do not decode to a ``SubjectPublicKeyInfo``.
+        """
+        if isinstance(data, rfc5280.SubjectPublicKeyInfo):
+            obj = data
+        else:
+            obj, rest = try_decode_pyasn1(data, rfc5280.SubjectPublicKeyInfo())
+            if rest:
+                raise InvalidKeyData("Invalid SubjectPublicKeyInfo structure, got a remainder.")
+
+        spki = rfc5280.SubjectPublicKeyInfo()
+        spki["algorithm"] = _rsa_encryption_alg_id(obj["algorithm"])
+        spki["subjectPublicKey"] = obj["subjectPublicKey"]
+        public_key = serialization.load_der_public_key(encode_to_der(spki))
         if not isinstance(public_key, rsa.RSAPublicKey):
             raise InvalidKeyData("Invalid RSA public key.")
         return cls(public_key)
@@ -127,7 +162,13 @@ class RSADecapKey(TradKEMPrivateKey):
 
     @classmethod
     def from_pkcs8(cls, data: Union[bytes, rfc5958.OneAsymmetricKey]) -> "RSADecapKey":
-        """Create an RSADecapKey from a PKCS8 structure."""
+        """Create an RSADecapKey from a PKCS8 structure (DER bytes or a decoded structure).
+
+        :raises InvalidKeyData: If the parameters of ``id-rsa-kem-spki`` are wrong, the public key does not match, or
+            DER bytes have a remainder.
+        :raises ValueError: If the key is malformed or no RSA key.
+        :raises BadAsn1Data: If bytes do not decode to a ``OneAsymmetricKey``.
+        """
         if isinstance(data, rfc5958.OneAsymmetricKey):
             obj = data
         else:
@@ -135,7 +176,11 @@ class RSADecapKey(TradKEMPrivateKey):
             if rest:
                 raise InvalidKeyData("Invalid PKCS8 structure, got a remainder.")
 
-        private_key = serialization.load_der_private_key(obj["privateKey"].asOctets(), password=None)
+        one_asym_key = rfc5958.OneAsymmetricKey()
+        one_asym_key["version"] = 0
+        one_asym_key["privateKeyAlgorithm"] = _rsa_encryption_alg_id(obj["privateKeyAlgorithm"])
+        one_asym_key["privateKey"] = obj["privateKey"].asOctets()
+        private_key = serialization.load_der_private_key(encode_to_der(one_asym_key), password=None)
         if not isinstance(private_key, rsa.RSAPrivateKey):
             raise InvalidKeyData("Invalid RSA private key.")
 

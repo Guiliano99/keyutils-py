@@ -16,6 +16,8 @@ SPDX-License-Identifier: Apache-2.0 -->
   kept. A malformed key raises `InvalidKeyData`, an unsupported curve `BadAlg`, and a `publicKey` field that does not match
   the private key `MismatchingKey`. `save_key` still does not write these keys, and PKCS #1 and SEC 1 files
   (`RSA PRIVATE KEY`, `EC PRIVATE KEY`) are not read.
+- The same functions load RSA-KEM keys, which have the identifier `id-rsa-kem-spki` (RFC 9690), as `RSAEncapKey` and
+  `RSADecapKey`. The parameters may be absent or `GenericHybridParameters`; they are not kept.
 - `AlgorithmUnavailableError`, a `BadAlg`: liboqs is installed, but the loaded build does not have the McEliece,
   SNTRUP761 or Falcon algorithm. Classic McEliece is switched off in a default build of liboqs 0.17.0, and 0.18.0 will
   no longer contain it. Generating, loading and using such a key raises the error, also for a Chempat key. Before, the
@@ -33,6 +35,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Fixed
 
+- `RSAEncapKey.from_spki` no longer writes `rsaEncryption` into the structure of the caller. It and
+  `RSADecapKey.from_pkcs8` accept `GenericHybridParameters` with `id-rsa-kem-spki`, and refuse NULL and other parameters
+  with `InvalidKeyData` (RFC 9690 Section 2.3).
 - `load_private_key_from_one_asym_key` and `load_private_key_from_file` refuse a private key whose public key is a
   BIT STRING with unused bits with `InvalidKeyData`. Leading zero bits could be missing in the public key, and the key
   was still loaded as a matching one. For a DSA or DH key with an empty public key they raise `InvalidKeyData` too, not
