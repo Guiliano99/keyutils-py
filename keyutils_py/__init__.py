@@ -19,6 +19,7 @@ Public top-level surface (most callers stop here)::
         verify_signature_with_alg_id,  # compute
         validate_sig_alg_id,  # keyutils
         prepare_sig_alg_id,  # keyutils
+        check_consistency_sig_alg_id_and_key,  # compute
         save_key,  # keyutils
         load_private_key_from_file,  # keyutils
         load_private_key_from_one_asym_key,  # keyutils
@@ -61,6 +62,7 @@ FrodoKEM with the bundled Python code. FrodoKEM is slow there: seconds per key.
 
 from keyutils_py.cms_algs import PURE_PQ_SIG_NAME_2_OID, cms_digest_algs
 from keyutils_py.compute import (
+    check_consistency_sig_alg_id_and_key,
     compute_decaps,
     compute_ecdh,
     compute_encaps,
@@ -129,6 +131,7 @@ __all__ = [
     "verify_composite_signature_with_keys",
     "validate_sig_alg_id",
     "prepare_sig_alg_id",
+    "check_consistency_sig_alg_id_and_key",
     "get_sig_alg_info",
     "SigAlgInfo",
     "SIG_ALG_OID_2_INFO",

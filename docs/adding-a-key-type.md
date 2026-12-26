@@ -37,6 +37,7 @@ SPDX-License-Identifier: Apache-2.0
 | liboqs gate `[H]` | `utils.py`: `_OQS_REQUIRED_PREFIXES`, `algorithm_needs_oqs` | liboqs |
 | Private, save `[H]` | `keyutils.py`: `_is_private_key`, `save_key` guard and branch | own class |
 | Sign, verify `[H]` | `compute.py`: `sign_data`, `verify_signature`, `*_with_alg_id` | own class |
+| Key fits OID `[H]` | `compute.py`: `_TRAD_SIG_KEY_TYPES` | trad |
 | Strength `[H]` | `security.py`: public-key branch, stateful class tuple | trad, stfl |
 | CMS digests `[H]` | `cms_algs.py`: `_SECURITY_BITS`, the family tuples of both tables | PQ sig, EdDSA |
 
@@ -116,9 +117,11 @@ files change: split into stacked PRs (classes, tables, factory first).
    with and without a password; `prepare_spki(private)` reloads to `key.public_key()`.
 8. `compute.py`: add a branch to `sign_data` and `verify_signature` (default hash; a new option is
    a keyword-only parameter, there is no `**kwargs`); without it both raise `NotImplementedError`
-   (loading needs no `compute.py` change, signing does). In
-   `sign_with_alg_id` accept only the family OIDs (`BadSigAlgID` otherwise) and refuse them for
-   foreign keys; mirror it in `verify_signature_with_alg_id` or refuse with `BadAlg`. Proof:
+   (loading needs no `compute.py` change, signing does). Add both
+   classes to `_TRAD_SIG_KEY_TYPES` under the key name: `_check_key_matches` then accepts only the
+   family OIDs (`BadSigAlgID` otherwise) and refuses them for foreign keys, for
+   `check_consistency_sig_alg_id_and_key` and both `*_with_alg_id` functions. Add a branch to
+   `sign_with_alg_id`, and to `verify_signature_with_alg_id` or refuse there with `BadAlg`. Proof:
    round trips, and one `assertRaises` per refusal.
 9. `security.py`: add a public-key branch (the `_TRAD_PRIVATE_KEY_TYPES` entry is optional:
    `public_key()` covers it). Proof: `estimate_key_security_strength` is equal for both halves.
@@ -133,7 +136,7 @@ files change: split into stacked PRs (classes, tables, factory first).
 
 No change: `manipulate_sig_based_on_key`, `prepare_spki`, `_AllSigPriv`/`_AllSigPub`. RSA, EC,
 EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raises
-`NotImplementedError`). `_check_eddsa_oid_matches_key` knows only two Edwards keys.
+`NotImplementedError`).
 
 ### 3b. Post-quantum signature key (ML-DSA, SLH-DSA, Falcon style)
 
@@ -173,7 +176,7 @@ EdDSA, X25519 and X448 file loading stays unsupported (`_require_trad_oid` raise
 
 No change: `sign_data`, `verify_signature`, `get_key_name`, `validate_sig_alg_id`, `prepare_sig_alg_id`,
 `estimate_key_security_strength` (when `nist_level` exists). `sign_with_alg_id` and
-`verify_signature_with_alg_id` compare the OID with `key.get_oid()`. Proof: a foreign OID raises
+`verify_signature_with_alg_id` compare the OID with `key.get_oid()` (`_check_key_matches`). Proof: a foreign OID raises
 `BadSigAlgID` in both (model: `tests/test_key_oid_binding.py`).
 
 ### 3c. KEM key (post-quantum, traditional key agreement as KEM, hybrid)
@@ -299,6 +302,7 @@ family listings: `test_pq_keys` and `test_smoke`.
 | `estimate_key_security_strength` (P) | value for both halves | `test_security_utils` |
 | `sign_data`, `verify_signature` (P) | round trip; tampered: error | `test_ml_dsa_sign_verify` |
 | `*_with_alg_id` (P) | round trip (DSA: no verify); foreign OID raises | `test_trad_keys`, `test_key_oid_binding` |
+| `check_consistency_sig_alg_id_and_key` (P) | own OIDs pass for both halves; foreign OID `BadSigAlgID` | `test_sig_alg_id_key_consistency` |
 | `validate_sig_alg_id` (P) | right parameters pass; wrong `BadSigAlgIDParams` | `test_dispatch` |
 | `prepare_sig_alg_id` (P) | OID per hash, default without a hash; passes `validate_sig_alg_id` | `test_prepare_sig_alg_id` |
 | `compute_encaps`, `compute_decaps` (P) | `(ss, ct)`; equal secrets | `test_ml_kem_encaps` |
@@ -450,10 +454,10 @@ their `keys/` module (`AGENTS.md`, Rule 2).
 
 ## 7. The traps
 
-- The alg-id functions treat a key class without its own branch as a PQ or stateful key and call
-  `key.get_oid()`. A new traditional class has no such method, so it fails with `AttributeError`
-  until it gets its branch (3a item 8). Detect:
-  `sign_with_alg_id(new_key, prepare_alg_id(<other family OID>), data)` MUST raise `BadSigAlgID`.
+- A new traditional class that is not in `_TRAD_SIG_KEY_TYPES` fits no OID, and one without its own
+  branch in the alg-id functions is signed with as if it were a PQ key (3a item 8). Detect:
+  `sign_with_alg_id(new_key, prepare_alg_id(<own OID>), data)` MUST return a signature that
+  verifies, and the OID of another family MUST raise `BadSigAlgID`.
 - `get_pq_alg_name` (called by the hybrid paths only) matches by substring over
   `PQ_NAME_2_OID`: a new name containing an old one (`ml-dsa-44-sha512`) can resolve to the old
   one. Detect: `save_key` a Chempat or composite key with the new name, load it, assert the

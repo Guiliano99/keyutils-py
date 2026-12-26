@@ -14,6 +14,8 @@ Top-level entry points:
 * :func:`sign_data` / :func:`verify_signature` — algorithm-by-key dispatch.
 * :func:`sign_with_alg_id` / :func:`verify_signature_with_alg_id` — driven
   by an :class:`AlgorithmIdentifier`.
+* :func:`check_consistency_sig_alg_id_and_key` — whether a signature
+  :class:`AlgorithmIdentifier` fits a key.
 * :func:`sign_data_rsa_pss`, :func:`verify_rsassa_pss_from_alg_id`,
   :func:`verify_rsassa_pss_shake` — RSASSA-PSS variants.
 * :func:`compute_encaps` / :func:`compute_decaps` — KEM operations across
@@ -68,19 +70,15 @@ from keyutils_py.keys.composite_sig import CompositeSigPublicKey
 from keyutils_py.keys.sig_keys import MLDSAPublicKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.oids import (
-    COMPOSITE_SIG_OID_TO_NAME,
     CURVE_2_COFACTORS,
     DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
-    PQ_SIG_PRE_HASH_OID_2_NAME,
     RSA_OID_2_NAME,
-    RSASSA_PSS_OID_2_NAME,
     SigAlgInfo,
     _is_parameters_null,
     _read_rsassa_pss_parameters,
     get_sig_alg_info,
     hash_name_to_instance,
-    may_return_oid_to_name,
     sha_alg_name_to_oid,
 )
 from keyutils_py.types import (
@@ -88,6 +86,14 @@ from keyutils_py.types import (
     DSAPublicKey,
     ECDHPrivateKey,
     ECDHPublicKey,
+    Ed448PrivateKey,
+    Ed448PublicKey,
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+    EllipticCurvePrivateKey,
+    EllipticCurvePublicKey,
+    PrivateKey,
+    PublicKey,
     RSAPrivateKey,
     RSAPublicKey,
     SignKey,
@@ -418,52 +424,66 @@ def verify_signature(
 # ---------------------------------------------------------------------------
 
 
-def _check_composite_sig_oid(oid: univ.ObjectIdentifier, key: Union[HybridSigPrivateKey, HybridSigPublicKey]) -> bool:
-    """Return whether ``oid`` selects RSASSA-PSS for the composite signature key ``key``.
+# The key classes of the traditional signature algorithms, by ``SigAlgInfo.key_name``.
+_TRAD_SIG_KEY_TYPES = {
+    "rsa": (RSAPrivateKey, RSAPublicKey),
+    "dsa": (DSAPrivateKey, DSAPublicKey),
+    "ecdsa": (EllipticCurvePrivateKey, EllipticCurvePublicKey),
+    "ed25519": (Ed25519PrivateKey, Ed25519PublicKey),
+    "ed448": (Ed448PrivateKey, Ed448PublicKey),
+}
 
-    :raises BadSigAlgID: If ``oid`` is not an OID of the key's composite combination.
+
+def _check_key_matches(info: SigAlgInfo, key: object) -> None:
+    """Raise unless the private or public ``key`` may be used with the signature algorithm ``info``.
+
+    :raises BadSigAlgID: If ``key`` does not match, also when it is not a signature key.
     """
-    name = COMPOSITE_SIG_OID_TO_NAME.get(oid)
-    if name is not None:
-        use_pss = name.endswith("-pss")
+    if isinstance(key, (HybridSigPrivateKey, HybridSigPublicKey)):
         try:
-            if key.get_oid(use_pss=use_pss) == oid:  # type: ignore[union-attr]
-                return use_pss
-        except InvalidKeyCombination:
-            pass
-    raise BadSigAlgID(
-        f"The AlgorithmIdentifier {may_return_oid_to_name(oid)} does not belong to the composite signature key."
-    )
+            matches = info.family == "composite" and key.get_oid(use_pss=info.pss) == info.oid  # type: ignore[call-arg]
+        except (InvalidKeyCombination, ValueError):  # the combination of the key has no OID
+            matches = False
+    elif isinstance(
+        key, (PQSignaturePrivateKey, PQSignaturePublicKey, PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)
+    ):
+        matches = key.get_oid() == info.oid or (info.pre_hash and info.key_name == key.name)
+    else:
+        matches = isinstance(key, _TRAD_SIG_KEY_TYPES.get(info.key_name or "", ()))
+    if not matches:
+        raise BadSigAlgID(f"The AlgorithmIdentifier {info.name} does not match the {type(key).__name__}.")
 
 
-def _check_pq_sig_oid(
-    oid: univ.ObjectIdentifier,
-    key: Union[PQSignaturePrivateKey, PQSignaturePublicKey, PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey],
-) -> Optional[str]:
-    """Return the hash algorithm of the pre-hash mode that ``oid`` selects for ``key``, or None for the pure mode.
+def check_consistency_sig_alg_id_and_key(
+    alg_id: rfc9480.AlgorithmIdentifier, key: Union[PrivateKey, PublicKey]
+) -> None:
+    """Check that a signature ``AlgorithmIdentifier`` fits ``key``, without signing or verifying.
 
-    :raises BadSigAlgID: If ``oid`` is not an OID of the key's algorithm and parameter set.
+    :func:`sign_with_alg_id` and :func:`verify_signature_with_alg_id` match the key by the same rule:
+
+    * An RSA key fits the PKCS#1 v1.5 and the RSASSA-PSS identifiers (RFC 4055 Section 1.2).
+    * An EC key on any curve fits every ECDSA identifier, a DSA key every DSA identifier.
+    * An EdDSA, ML-DSA, SLH-DSA or Falcon key fits the OID of its parameter set and the pre-hash OIDs of that set.
+    * A stateful-hash or composite key fits its own OID; a composite key with an RSA half may have two, one with
+      RSASSA-PSS and one with PKCS#1 v1.5.
+
+    The check passes in some cases in which the other two functions refuse the algorithm: ``rsaEncryption`` fits an
+    RSA key, but it names no hash, so neither function takes it. :func:`verify_signature_with_alg_id` refuses
+    DSA and RSA with SHA-1.
+
+    The parameters of ``alg_id`` are not looked at; :func:`keyutils_py.validate_sig_alg_id` checks them.
+    liboqs is not needed.
+
+    :param alg_id: The signature algorithm identifier.
+    :param key: The private or the public key.
+    :raises BadSigAlgID: If ``key`` does not fit ``alg_id`` or is not a signature key, or if ``alg_id`` has no OID or
+        an OID that is not a signature OID.
     """
-    if oid == key.get_oid():
-        return None
-    # For example "ml-dsa-44-sha512": the name of the key, then the hash algorithm.
-    key_name, _, hash_alg = PQ_SIG_PRE_HASH_OID_2_NAME.get(oid, "").rpartition("-")
-    if key_name == key.name:
-        return hash_alg
-    raise BadSigAlgID(f"AlgorithmIdentifier {may_return_oid_to_name(oid)} does not match the {key.name} key.")
-
-
-def _check_eddsa_oid_matches_key(oid: univ.ObjectIdentifier, key: Any) -> None:
-    """Ensure an EdDSA ``alg_id`` OID matches the specific Ed key variant.
-
-    :raises BadSigAlgID: if the OID is not the exact Ed25519/Ed448 OID for ``key``.
-    """
-    is_ed25519 = isinstance(key, (ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey))
-    expected = rfc9481.id_Ed25519 if is_ed25519 else rfc9481.id_Ed448
-    if oid != expected:
-        raise BadSigAlgID(
-            f"AlgorithmIdentifier {may_return_oid_to_name(oid)} does not match the {type(key).__name__} EdDSA key."
-        )
+    try:
+        info = get_sig_alg_info(alg_id["algorithm"])
+    except BadAlg as err:
+        raise BadSigAlgID(f"The AlgorithmIdentifier does not match the {type(key).__name__}: {err}") from err
+    _check_key_matches(info, key)
 
 
 # Runtime ``isinstance`` tuples derived from the SignKey / VerifyKey unions, so the
@@ -493,28 +513,16 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
     info = _validate_sig_alg_id(alg_id)
     if not isinstance(key, _AllSigPriv):
         raise BadAlg(f"Key is not a signature private key (got {type(key).__name__}).")
+    _check_key_matches(info, key)
     oid = alg_id["algorithm"]
     if isinstance(key, DSAPrivateKey):
-        if oid not in DSA_OID_2_NAME:
-            raise BadSigAlgID(f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not a DSA signature OID.")
         hash_alg = DSA_OID_2_NAME[oid].split("-", 1)[1]
         return key.sign(data, hash_alg)
-    if oid in DSA_OID_2_NAME:
-        raise BadSigAlgID(f"DSA alg_id requires a DSA private key (got {type(key).__name__}).")
-
-    if oid in RSASSA_PSS_OID_2_NAME:
-        if not isinstance(key, rsa.RSAPrivateKey):
-            raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA private key (got {type(key).__name__}).")
-        return sign_data_rsa_pss(key, data, hash_alg=info.hash_alg, salt_length=info.salt_length)
-
     if isinstance(key, HybridSigPrivateKey):
-        return key.sign(data, use_pss=_check_composite_sig_oid(oid, key))
+        return key.sign(data, use_pss=info.pss)
     if isinstance(key, rsa.RSAPrivateKey):
-        if oid not in RSA_OID_2_NAME:
-            raise BadSigAlgID(
-                f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not an RSA PKCS#1 v1.5 "
-                "signature OID, but the key is an RSA private key."
-            )
+        if info.pss:
+            return sign_data_rsa_pss(key, data, hash_alg=info.hash_alg, salt_length=info.salt_length)
         hash_alg = RSA_OID_2_NAME[oid].split("-", 1)[1]
         return key.sign(
             data=data,
@@ -522,21 +530,14 @@ def sign_with_alg_id(key: SignKey, alg_id: rfc9480.AlgorithmIdentifier, data: by
             algorithm=hash_name_to_instance(hash_alg),
         )
     if isinstance(key, ec.EllipticCurvePrivateKey):
-        if oid not in ECDSA_OID_2_NAME:
-            raise BadSigAlgID(
-                f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not an ECDSA "
-                "signature OID, but the key is an EC private key."
-            )
         hash_alg = ECDSA_OID_2_NAME[oid].split("-", 1)[1]
         return key.sign(data, ec.ECDSA(hash_name_to_instance(hash_alg)))
     if isinstance(key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey)):
-        _check_eddsa_oid_matches_key(oid, key)
         return key.sign(data)
-    pre_hash_alg = _check_pq_sig_oid(oid, key)
     require_oqs_if_needed(info.name)
     if isinstance(key, PQHashStatefulSigPrivateKey):
         return key.sign(data)
-    return key.sign(data, hash_alg=pre_hash_alg)
+    return key.sign(data, hash_alg=info.hash_alg)
 
 
 def verify_signature_with_alg_id(
@@ -568,23 +569,15 @@ def verify_signature_with_alg_id(
     oid = alg_id["algorithm"]
     if isinstance(public_key, DSAPublicKey) or oid in DSA_OID_2_NAME:
         raise BadAlg("DSA algorithm is not supported.")
-
-    if oid in RSASSA_PSS_OID_2_NAME:
-        if not isinstance(public_key, rsa.RSAPublicKey):
-            raise BadSigAlgID(f"RSASSA-PSS alg_id requires an RSA public key (got {type(public_key).__name__}).")
-        verify_rsassa_pss_from_alg_id(public_key, data, signature, alg_id)
-        return
+    _check_key_matches(info, public_key)
 
     if isinstance(public_key, HybridSigPublicKey):
-        use_pss = _check_composite_sig_oid(oid, public_key)
-        public_key.verify(signature=signature, data=data, use_pss=use_pss)
+        public_key.verify(signature=signature, data=data, use_pss=info.pss)
         return
     if isinstance(public_key, rsa.RSAPublicKey):
-        if oid not in RSA_OID_2_NAME:
-            raise BadSigAlgID(
-                f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not an RSA PKCS#1 v1.5 "
-                "signature OID, but the key is an RSA public key."
-            )
+        if info.pss:
+            verify_rsassa_pss_from_alg_id(public_key, data, signature, alg_id)
+            return
         if oid == rfc8017.sha1WithRSAEncryption:
             raise BadAlg("RSA-SHA1 signatures are not accepted for verification.")
         hash_alg = RSA_OID_2_NAME[oid].split("-", 1)[1]
@@ -596,25 +589,18 @@ def verify_signature_with_alg_id(
         )
         return
     if isinstance(public_key, ec.EllipticCurvePublicKey):
-        if oid not in ECDSA_OID_2_NAME:
-            raise BadSigAlgID(
-                f"AlgorithmIdentifier {may_return_oid_to_name(oid)} is not an ECDSA "
-                "signature OID, but the key is an EC public key."
-            )
         hash_alg = ECDSA_OID_2_NAME[oid].split("-", 1)[1]
         public_key.verify(signature, data, ec.ECDSA(hash_name_to_instance(hash_alg)))
         return
     if isinstance(public_key, (ed25519.Ed25519PublicKey, ed448.Ed448PublicKey)):
-        _check_eddsa_oid_matches_key(oid, public_key)
         public_key.verify(signature, data)
         return
-    pre_hash_alg = _check_pq_sig_oid(oid, public_key)
     require_oqs_if_needed(info.name)
     if isinstance(public_key, PQHashStatefulSigPublicKey):
         public_key.verify(data=data, signature=signature)
         return
     # Only PQSignaturePublicKey remains (DSA rejected above; RSA/EC/Ed/hybrid handled).
-    public_key.verify(signature=signature, data=data, hash_alg=pre_hash_alg)
+    public_key.verify(signature=signature, data=data, hash_alg=info.hash_alg)
 
 
 def verify_composite_signature_with_keys(
