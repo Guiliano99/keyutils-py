@@ -42,6 +42,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `prepare_hash_alg_id` has the keyword `with_null` and is exported from `keyutils_py`. `with_null=False` leaves the
   parameters of SHA-1 and SHA-2 out, the form for a CMS digest algorithm (RFC 5754 Section 2 requires it for SHA-2,
   RFC 3370 Section 2.1 recommends it for SHA-1). The default still writes NULL, the form that RSASSA-PSS and MGF1 need.
+- `prepare_sig_alg_id` builds the identifier for a key of every signature family and is exported from `keyutils_py`.
+  Before, it raised `BadAlg` for ML-DSA, SLH-DSA, Falcon, HSS, XMSS, XMSSMT and composite keys. `hash_alg` is now
+  `None` by default, which is still `sha256` for RSA, ECDSA and DSA. With an ML-DSA or SLH-DSA key, the hash of its
+  pre-hash OID (`sha512` for ML-DSA) selects HashML-DSA or HashSLH-DSA; every other hash gives the pure OID.
+  `use_rsa_pss=True` selects the `-pss` OID of a composite key with RSA. An object that is no key raises `BadAlg`
+  instead of `ValueError`.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
