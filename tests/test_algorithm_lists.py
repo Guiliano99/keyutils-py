@@ -12,7 +12,9 @@ from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3279, rfc4055, rfc5280, rfc5480, rfc8017, rfc9481, rfc9690
 
 from keyutils_py import (
+    ML_DSA_PRE_HASH_OID_2_NAME,
     AlgInfo,
+    BadAlg,
     encrypt_data_with_public_key_alg_id,
     generate_key,
     is_public_key_oid,
@@ -22,7 +24,7 @@ from keyutils_py import (
     oids_for_names,
     prepare_spki,
 )
-from keyutils_py.exceptions import BadAlg, BadAsn1Data
+from keyutils_py.exceptions import BadAsn1Data
 from keyutils_py.oids import (
     CHEMPAT_NAME_2_OID,
     COMPOSITE_KEM_NAME_2_OID,
@@ -31,7 +33,6 @@ from keyutils_py.oids import (
     FRODOKEM_NAME_2_OID,
     MCELIECE_NAME_2_OID,
     ML_DSA_NAME_2_OID,
-    ML_DSA_PRE_HASH_OID_2_NAME,
     ML_KEM_NAME_2_OID,
     PQ_KEM_NAME_2_OID,
     PQ_STATEFUL_HASH_SIG_NAME_2_OID,

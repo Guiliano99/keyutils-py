@@ -5,6 +5,12 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+## Added
+
+- `keyutils_py` exports `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid`, `ML_DSA_PRE_HASH_OID_2_NAME`,
+  `encode_to_der`, `try_decode_pyasn1` and `BadAlg`. Until now they had to be imported from the submodules `oids`,
+  `asn1utils` and `exceptions`, which still works.
+
 # 0.2.0
 
 There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.
