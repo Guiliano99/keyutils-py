@@ -109,6 +109,7 @@ from keyutils_py.types import (
     DHPublicKey,
     DSAPrivateKey,
     DSAPublicKey,
+    EllipticCurvePublicKey,
     HSSPublicKey,
     HybridKEMPublicKey,
     HybridSigPublicKey,
@@ -1100,7 +1101,7 @@ def subject_public_key_info_from_pubkey(
 _KGA_KEY_NAMES_2_OID = {
     "rsa": univ.ObjectIdentifier("1.2.840.113549.1.1.1"),
     "dsa": univ.ObjectIdentifier("1.2.840.10040.4.1"),
-    "ecc": univ.ObjectIdentifier("1.2.840.10045.3.1.7"),
+    "ecc": rfc5480.id_ecPublicKey,
     "rsa-kem": id_rsa_kem_spki,
     "rsa_kem": id_rsa_kem_spki,
 }
@@ -1113,22 +1114,31 @@ def _prepare_spki_for_kga(
     add_null: bool,
     add_params_rand_bytes: bool,
 ) -> rfc5280.SubjectPublicKeyInfo:
-    """Produce an empty-key SPKI (KGA mode)."""
+    """Produce an empty-key SPKI (KGA mode).
+
+    An EC algorithm keeps the curve of ``key``; without an EC key, ``key_name="ecc"`` stands for P-256.
+    """
     if add_null and add_params_rand_bytes:
         raise ValueError("Either `add_null` or `add_params_rand_bytes` can be set, not both.")
     spki = rfc5280.SubjectPublicKeyInfo()
     spki["subjectPublicKey"] = univ.BitString("")
     if key is not None:
         key = _to_public_key(key)
+        is_ec = isinstance(key, DHKEMPublicKey) and key.get_oid() == rfc5480.id_ecPublicKey
+        if key_name == "ecc" and (is_ec or isinstance(key, EllipticCurvePublicKey)):
+            key_name = None  # the key says the same and names its curve
     if key_name and key_name in _KGA_KEY_NAMES_2_OID:
         spki["algorithm"]["algorithm"] = _KGA_KEY_NAMES_2_OID[key_name]
         if key_name == "ecc":
             ec_params = rfc5480.ECParameters()
             ec_params["namedCurve"] = rfc5480.secp256r1
             spki["algorithm"]["parameters"] = univ.Any(encode_to_der(ec_params))
-    if key is not None and key_name not in _KGA_KEY_NAMES_2_OID:
-        spki_tmp = subject_public_key_info_from_pubkey(public_key=key, use_rsa_pss=use_pss)
-        spki["algorithm"]["algorithm"] = spki_tmp["algorithm"]["algorithm"]
+    elif key is not None:
+        key_alg_id = subject_public_key_info_from_pubkey(public_key=key, use_rsa_pss=use_pss)["algorithm"]
+        spki["algorithm"]["algorithm"] = key_alg_id["algorithm"]
+        if key_alg_id["algorithm"] == rfc5480.id_ecPublicKey:
+            # RFC 5480 Section 2.1.1: the parameters MUST always be present.
+            spki["algorithm"]["parameters"] = key_alg_id["parameters"]
     if add_null:
         spki["algorithm"]["parameters"] = univ.Null("")
     if add_params_rand_bytes:
@@ -1153,7 +1163,7 @@ def prepare_subject_public_key_info(
     if add_null and add_params_rand_bytes:
         raise ValueError("Either `add_null` or `add_params_rand_bytes` can be set, not both.")
 
-    if isinstance(key, AbstractCompositePrivateKey):
+    if isinstance(key, AbstractCompositePrivateKey) and not for_kga:
         public_key_obj = key.public_key()
         pub_bytes = public_key_obj.public_bytes_raw()
         spki = rfc5280.SubjectPublicKeyInfo()
