@@ -18,7 +18,7 @@ of a repository call; none of them is imported by the code of a repository.
 | `add-licenses [DIR ...] [--no-markdown]` | adds the SPDX header where it is missing | `scripts/add_licenses.py` |
 | `check-config [FILE ...]` | fails if `LICENSE` or `.github/dependabot.yml` differs from the shared copy in `pkix_devtools/canonical/` | (new) |
 | `check-pins --kind suite\|library [--allow-commit-pins]` | fails if a shared package is pinned to a local path, a branch or nothing; a suite pins one version, a library a range | (new) |
-| `check-import-boundaries` | fails if a file imports what `[tool.pkix-devtools.import-boundaries]` in `pyproject.toml` forbids for its directory | `unit_tests/test_import_boundaries.py` |
+| `check-import-boundaries` | fails if a file imports what `[tool.pkix-devtools.import-boundaries]` in `pyproject.toml` forbids for its directory, or what is not in its allow-list | `unit_tests/test_import_boundaries.py` |
 
 Install it into the dev environment of a repository, pinned like the other shared packages:
 
