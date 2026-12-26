@@ -474,7 +474,8 @@ def verify_signature_with_alg_id(
     ``alg_id`` is validated and must belong to the same family as ``public_key``.
     DSA signature OIDs and DSA keys are rejected. SHA-1 as the hash or the MGF1 hash is refused
     unless the caller passes ``allow_sha1=True``: ``sha1WithRSAEncryption``, and RSASSA-PSS that
-    names SHA-1 or omits a hash field, whose DEFAULT is SHA-1 (RFC 4055 Section 3.1). The refusal
+    names SHA-1 or omits a hash field, whose DEFAULT is SHA-1 (RFC 4055 Section 3.1). RSASSA-PSS with
+    SHA-1 for only one of the two hashes stays refused with ``BadSigAlgIDParams``. The refusal
     comes before ``signature`` is checked. :func:`sign_with_alg_id` does not refuse SHA-1.
 
     :param public_key: The signature public key. Must match the ``alg_id`` family.

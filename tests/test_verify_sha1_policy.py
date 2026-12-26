@@ -71,6 +71,15 @@ class TestVerifySha1Policy(unittest.TestCase):
                         with self.assertRaisesRegex(BadAlg, "allow_sha1=True"):
                             verify_signature_with_alg_id(self.pub, alg_id, DATA, sig, **options)
 
+    def test_allow_sha1_is_keyword_only(self):
+        """
+        GIVEN a valid signature with SHA-1.
+        WHEN True is passed as a fifth positional argument.
+        THEN TypeError is raised, so SHA-1 is not allowed by accident.
+        """
+        with self.assertRaises(TypeError):
+            verify_signature_with_alg_id(self.pub, self.pkcs1_alg_id, DATA, self.pkcs1_sig, True)
+
     def test_sha1_is_verified_with_allow_sha1(self):
         """
         GIVEN SHA-1 signatures made by cryptography, under each identifier that uses SHA-1.
