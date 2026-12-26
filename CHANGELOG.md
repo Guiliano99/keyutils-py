@@ -5,26 +5,15 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
-## Added
-
-- `keyutils_py` exports `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid`, `ML_DSA_PRE_HASH_OID_2_NAME`,
-  `encode_to_der`, `try_decode_pyasn1` and `BadAlg`. Until now they had to be imported from the submodules `oids`,
-  `asn1utils` and `exceptions`, which still works.
-
-## Fixed
-
-- `try_decode_pyasn1` raises `BadAsn1Data` for an `Any` or `OctetString` without a value, such as absent parameters. It
-  raised an error of `pyasn1`, which `load_private_key_from_file` passed on for an encrypted key without its encryption
-  parameters.
-- `load_private_key_from_file` raises `ValueError` for an encrypted key whose PBKDF2 salt is `otherSource`. That raised an
-  error of `pyasn1` too.
-
 # 0.2.0
 
 There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.
 
 ## Added
 
+- `keyutils_py` exports `compute_hash`, `sha_alg_name_to_oid`, `get_hash_from_oid`, `ML_DSA_PRE_HASH_OID_2_NAME`,
+  `encode_to_der`, `try_decode_pyasn1` and `BadAlg`. Until now they had to be imported from the submodules `oids`,
+  `asn1utils` and `exceptions`, which still works.
 - `KeyUtilsError` and its subclasses carry the `PKIFailureInfo` name and bit of RFC 9810 (`failinfo`, `bit_num`,
   `get_failinfo()`), and take a `failinfo=` argument that sets both
   ([#53](https://github.com/Guiliano99/keyutils-py/issues/53)).
@@ -272,6 +261,11 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 
 ## Fixed
 
+- `try_decode_pyasn1` raises `BadAsn1Data` for an `Any` or `OctetString` without a value, such as absent parameters. It
+  raised an error of `pyasn1`, which `load_private_key_from_file` passed on for an encrypted key without its encryption
+  parameters.
+- `load_private_key_from_file` raises `ValueError` for an encrypted key whose PBKDF2 salt is `otherSource`. That raised an
+  error of `pyasn1` too.
 - `save_key` refuses `save_type="seed_and_raw"` for a FrodoKEM key with `ValueError`. It wrote a file that
   `load_private_key_from_file` refused. Use `"seed"` or `"raw"`.
 - RSASSA-PSS with a salt length of 0 is signed and verified without salt. `sign_with_alg_id`, `sign_data`,
