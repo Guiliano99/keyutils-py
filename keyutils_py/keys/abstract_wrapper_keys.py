@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 from pyasn1.type import tag, univ
-from pyasn1_alt_modules import rfc5280, rfc5958
+from pyasn1_alt_modules import rfc5280, rfc5915, rfc5958
 
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.oids import PQ_NAME_2_OID
@@ -754,6 +754,19 @@ class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTr
         return len(self._export_public_key())
 
 
+def ec_private_key_without_public_key(der: bytes) -> bytes:
+    """Return the DER ``ECPrivateKey`` without its ``publicKey`` field.
+
+    RFC 10073 Section 4 and draft-ietf-lamps-pq-composite-kem-24 Section 4 want the curve OID in ``parameters`` and
+    no ``publicKey``. ``cryptography`` always writes ``publicKey``.
+    """
+    key, _ = try_decode_pyasn1(der, rfc5915.ECPrivateKey())
+    stripped = rfc5915.ECPrivateKey()
+    for field in ("version", "privateKey", "parameters"):
+        stripped[field] = key[field]
+    return encode_to_der(stripped)
+
+
 class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivComp = HybridTradPrivComp](
     HybridPrivateKey[PQT, TradT], ABC
 ):
@@ -767,11 +780,12 @@ class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: Hybri
         if isinstance(self._trad_key, (X25519PrivateKey, X448PrivateKey, Ed25519PrivateKey, Ed448PrivateKey)):
             return self._trad_key.private_bytes_raw()
         if isinstance(self._trad_key, EllipticCurvePrivateKey):
-            return self._trad_key.private_bytes(
+            der = self._trad_key.private_bytes(
                 encoding=Encoding.DER,
                 format=PrivateFormat.TraditionalOpenSSL,
                 encryption_algorithm=serialization.NoEncryption(),
             )
+            return ec_private_key_without_public_key(der)
         if isinstance(self._trad_key, RSAPrivateKey):
             der = self._trad_key.private_bytes(
                 encoding=Encoding.DER,

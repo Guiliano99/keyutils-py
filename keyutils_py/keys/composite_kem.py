@@ -31,6 +31,7 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     HybridKEMPublicKey,
     TradKEMPrivateKey,
     TradKEMPublicKey,
+    ec_private_key_without_public_key,
 )
 from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
@@ -186,11 +187,12 @@ class CompositeKEMPrivateKey(
     def _export_trad_private_key(self) -> bytes:
         name = self._trad_key.get_trad_name
         if name.startswith("ecdh"):
-            return self._trad_key.private_bytes(
+            der = self._trad_key.private_bytes(
                 encoding=Encoding.DER,
                 format=PrivateFormat.TraditionalOpenSSL,
                 encryption_algorithm=NoEncryption(),
             )
+            return ec_private_key_without_public_key(der)
         return super()._export_trad_private_key()
 
     def _export_private_key(self) -> bytes:
