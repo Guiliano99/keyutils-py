@@ -53,6 +53,11 @@ SPDX-License-Identifier: Apache-2.0 -->
   pre-hash OID (`sha512` for ML-DSA) selects HashML-DSA or HashSLH-DSA; every other hash gives the pure OID.
   `use_rsa_pss=True` selects the `-pss` OID of a composite key with RSA. An object that is no key raises `BadAlg`
   instead of `ValueError`.
+- KEM by `AlgorithmIdentifier`: `kem_alg_id`, `encaps_with_alg_id` and `decaps_with_alg_id`, exported from
+  `keyutils_py`. `id-kem-rsa` is the identifier of RSA keys and takes `RsaKemParameters` with KDF3 (RFC 9690);
+  `RSAKem`, `RSAEncapKey` and `RSADecapKey` now honour `hash_alg` as the hash of KDF3 (default SHA-256, as before).
+  SHA-1 needs `allow_sha1=True` on decapsulation, and every failed decapsulation is the same `ValueError`.
+  `encaps_with_alg_id` raises `InvalidKeyData` if the KEM cannot encapsulate to the public key.
 - Public private-key and KEM predicates, plus typed signing, verification, and KEM checks, in
   `keyutils_py.types` and re-exported by `keyutils_py`. The `ensure_is_*` checks return the original
   key or raise `TypeError` for a type mismatch ([#34](https://github.com/Guiliano99/keyutils-py/issues/34)).
@@ -237,6 +242,10 @@ no OID, so they cannot be used in X.509 / PKIX structures:
 - RSASSA-PSS with a salt length of 0 is signed and verified without salt. `sign_with_alg_id`, `sign_data`,
   `verify_signature_with_alg_id` and `verify_rsassa_pss_from_alg_id` took the length of the digest instead: they refused
   a valid signature and accepted one with the wrong salt length.
+- RSA-KEM refuses with a `ValueError`, before it computes, a modulus over 16384 bits, and on encapsulation a public
+  exponent over 64 bits for a modulus over 3072 bits: the limits of OpenSSL. A received key could cost minutes.
+- `encaps()` of an X-Wing public key, and so `compute_encaps`, raises `InvalidKeyCombination` for an ephemeral key
+  that is no X25519 private key. It drew a random one instead.
 - `generate_key("composite-sig", ...)` generates ML-DSA-87 with ECDSA on `secp521r1` from `pq_name`, `trad_name` and
   `curve`, or for an existing `secp521r1` key. It raised `ValueError`; only the full algorithm name worked.
 - A composite key loads only if its RSA or EC half has the encoding that RFC 10073 Section 4 and

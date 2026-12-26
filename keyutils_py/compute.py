@@ -20,6 +20,8 @@ Top-level entry points:
   :func:`verify_rsassa_pss_shake` — RSASSA-PSS variants.
 * :func:`compute_encaps` / :func:`compute_decaps` — KEM operations across
   PQ, hybrid, RSA-KEM, and DHKEM keys.
+* :func:`kem_alg_id`, :func:`encaps_with_alg_id`, :func:`decaps_with_alg_id`
+  — KEM operations driven by an :class:`AlgorithmIdentifier`.
 * :func:`compute_ecdh` — accepts a :class:`CMPCertificate` or an ECDH
   public key. Supports cofactor multiplication for EC curves.
 """
@@ -34,9 +36,10 @@ from Crypto.Signature import pss
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa, x448, x25519
+from pyasn1.codec.der import encoder
 from pyasn1.error import PyAsn1Error
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc4055, rfc8017, rfc9480, rfc9481
+from pyasn1_alt_modules import rfc4055, rfc5990, rfc8017, rfc9480, rfc9481
 
 from keyutils_py.data_objects import FixedSHAKE128, FixedSHAKE256
 from keyutils_py.exceptions import (
@@ -45,6 +48,7 @@ from keyutils_py.exceptions import (
     BadDataFormat,
     BadSigAlgID,
     InvalidKeyCombination,
+    InvalidKeyData,
 )
 from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.abstract_pq import (
@@ -70,9 +74,11 @@ from keyutils_py.keys.composite_sig import CompositeSigPublicKey
 from keyutils_py.keys.sig_keys import MLDSAPublicKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.oids import (
+    _HASH_OID_2_NAME,
     CURVE_2_COFACTORS,
     DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
+    KEM_OID_2_NAME,
     RSA_OID_2_NAME,
     SigAlgInfo,
     _is_parameters_null,
@@ -661,8 +667,10 @@ def compute_encaps(
     :class:`DHKEMPublicKey` (RFC 9180).
 
     :raises InvalidKeyCombination: if ``other_key`` is given for an RSA-KEM
-        or PQ-only KEM.
+        or PQ-only KEM, or X-Wing gets one that is no X25519 private key.
     :raises BadAlg: if ``key`` is not a recognised KEM public key.
+    :raises ValueError: if an RSA-KEM key is beyond the limits of OpenSSL, or an
+        X25519 or X448 result is all zero.
     """
     if isinstance(key, rsa.RSAPublicKey):
         key = RSAEncapKey(key)
@@ -715,6 +723,182 @@ def compute_decaps(
     if isinstance(key, KEMPrivateKey):
         return key.decaps(ciphertext)
     raise BadAlg(f"Unsupported KEM private key type: {type(key).__name__}.")
+
+
+# ---------------------------------------------------------------------------
+# KEM by AlgorithmIdentifier
+# ---------------------------------------------------------------------------
+
+_MAX_KEM_KEY_LENGTH = 65535  # kekLength INTEGER (1..65535), RFC 9629 Section 3
+_KDF3_HASHES = ("sha1", "sha224", "sha256", "sha384", "sha512")
+
+
+def kem_alg_id(key: Any) -> rfc9480.AlgorithmIdentifier:
+    """Return the KEM ``AlgorithmIdentifier`` of a KEM key, public or private, with absent parameters.
+
+    An RSA key is ``id-kem-rsa`` (RFC 9690), not the OID of its public key. Every other KEM key has its own KEM OID.
+    A composite private key has the identifier of its public key, so an RSA half of a size that is not registered is
+    refused here, although the ``get_oid`` of the private key rounds the size.
+
+    :raises BadAlg: If ``key`` is an ECDH or DHKEM key, or no KEM key.
+    :raises InvalidKeyCombination: If a hybrid key combines algorithms that have no OID.
+    """
+    if isinstance(key, (rsa.RSAPublicKey, rsa.RSAPrivateKey, RSAEncapKey, RSADecapKey)):
+        oid = rfc5990.id_kem_rsa
+    elif isinstance(key, CompositeKEMPrivateKey):
+        oid = key.public_key().get_oid()
+    elif isinstance(key, (KEMPublicKey, KEMPrivateKey)) and key.get_oid() in KEM_OID_2_NAME:
+        oid = key.get_oid()
+    else:
+        raise BadAlg(f"{type(key).__name__} is no KEM key with a KEM algorithm OID.")
+    alg_id = rfc9480.AlgorithmIdentifier()
+    alg_id["algorithm"] = oid
+    return alg_id
+
+
+def _decode_kem_parameters(data: Any, asn1_spec: Any, what: str) -> Any:
+    """Decode ``data``, received as ``univ.Any`` or already typed (decoded with open types, or built in code)."""
+    try:
+        der = data.asOctets() if isinstance(data, univ.Any) else encoder.encode(data)
+        decoded, rest = try_decode_pyasn1(der, asn1_spec)
+    except (BadAsn1Data, PyAsn1Error):
+        # the cause holds the text of pyasn1, which can print a received INTEGER
+        raise BadAsn1Data(f"{what} cannot be decoded.", overwrite=True) from None
+    if rest:
+        raise BadAsn1Data(f"{what} has trailing data.", overwrite=True)
+    return decoded
+
+
+def _rsa_kem_hash(params: Any, key_length: int) -> str:
+    """Return the hash of the KDF3 of RSA-KEM; if the parameters are absent, SHA-256 (RFC 9690 Section 2.1)."""
+    # an incomplete structure has no value either, but it is not absent
+    if isinstance(params, univ.Any) and not params.isValue:
+        return "sha256"
+    params = _decode_kem_parameters(params, rfc5990.RsaKemParameters(), "RsaKemParameters")
+    kdf = params["keyDerivationFunction"]
+    if kdf["algorithm"] != rfc5990.id_kdf_kdf3:
+        raise BadAlg("The key derivation function of RSA-KEM must be KDF3.")
+    if params["keyLength"] != key_length:
+        raise BadAlg("The keyLength of RsaKemParameters differs from key_length.")
+    if not kdf["parameters"].isValue:
+        raise BadAlg("KDF3 needs its hash as parameters.")
+    hash_alg_id = _decode_kem_parameters(kdf["parameters"], rfc9480.AlgorithmIdentifier(), "The hash of KDF3")
+    name = _HASH_OID_2_NAME.get(hash_alg_id["algorithm"])
+    hash_params = hash_alg_id["parameters"]
+    if name not in _KDF3_HASHES or (hash_params.isValue and not _is_parameters_null(hash_params)):
+        raise BadAlg("Unsupported hash of KDF3.")
+    return name
+
+
+def _check_kem_alg_id(key: Any, alg_id: rfc9480.AlgorithmIdentifier, key_length: int) -> str:
+    """Check ``alg_id`` against ``key`` before the key is used; return the KDF3 hash of RSA-KEM, else ``""``."""
+    expected = kem_alg_id(key)["algorithm"]
+    if not 1 <= key_length <= _MAX_KEM_KEY_LENGTH:
+        raise ValueError(f"key_length must be 1 to {_MAX_KEM_KEY_LENGTH}.")
+    if not alg_id["algorithm"].isValue:
+        raise BadAlg("The KEM AlgorithmIdentifier has no OID.")
+    if alg_id["algorithm"] != expected:
+        # the received OID is not printed: an arc of it can be too long for str()
+        raise InvalidKeyCombination(f"The key takes the KEM algorithm {expected}.")
+    if expected == rfc5990.id_kem_rsa:
+        return _rsa_kem_hash(alg_id["parameters"], key_length)
+    if alg_id["parameters"].isValue:
+        raise BadAlg("The parameters of the KEM AlgorithmIdentifier must be absent.")
+    return ""
+
+
+def _check_other_key(public_key: Any, other_key: Any) -> None:
+    """Refuse an ``other_key`` that is no ECDH private key of the curve of the traditional half of a hybrid key."""
+    trad_key = getattr(public_key, "trad_key", None)
+    if not isinstance(trad_key, (DHKEMPublicKey, x25519.X25519PublicKey)):
+        return  # no ECDH half: the encapsulation refuses every other_key
+    if not isinstance(other_key, ECDHPrivateKey) or (
+        DHKEMPublicKey(other_key.public_key()).get_trad_name != DHKEMPublicKey(trad_key).get_trad_name
+    ):
+        raise InvalidKeyCombination("other_key is no ECDH private key of the curve of the traditional half.")
+
+
+def encaps_with_alg_id(
+    public_key: Any,
+    alg_id: rfc9480.AlgorithmIdentifier,
+    *,
+    key_length: int = 32,
+    other_key: Optional[ECDHPrivateKey] = None,
+) -> Tuple[bytes, bytes]:
+    """Encapsulate against ``public_key`` with the KEM of ``alg_id``; return ``(shared_secret, ciphertext)``.
+
+    ``alg_id`` must name the KEM of the key (see :func:`kem_alg_id`) and have no parameters. RSA-KEM
+    (``id-kem-rsa``) also takes ``RsaKemParameters`` that name KDF3, its hash (SHA-1 included, so that a test can
+    send it) and a ``keyLength`` equal to ``key_length``; without them it is KDF3 over SHA-256.
+
+    :param public_key: A KEM public key; an RSA public key is RSA-KEM.
+    :param alg_id: The KEM ``AlgorithmIdentifier``.
+    :param key_length: Length of the RSA-KEM shared secret, 1 to 65535; the other KEMs have a fixed length.
+    :param other_key: Ephemeral ECDH private key of a hybrid KEM.
+    :raises BadAlg: If ``public_key`` is no KEM key, ``alg_id`` has no OID, or its parameters are refused.
+    :raises BadAsn1Data: If ``RsaKemParameters`` cannot be decoded or have trailing data.
+    :raises InvalidKeyCombination: If ``alg_id`` is not the KEM of the key, the key is a private key, or ``other_key``
+        is given for a KEM that takes none or does not fit the traditional half of the key.
+    :raises InvalidKeyData: If the KEM cannot encapsulate to the key: an all-zero
+        X25519 or X448 result, or an RSA modulus or exponent beyond the limits of OpenSSL.
+    :raises ValueError: If ``key_length`` is out of range.
+    """
+    if isinstance(public_key, rsa.RSAPublicKey):
+        public_key = RSAEncapKey(public_key)
+    hash_alg = _check_kem_alg_id(public_key, alg_id, key_length)
+    if not isinstance(public_key, KEMPublicKey):
+        raise InvalidKeyCombination("Encapsulation needs a public key.")
+    if other_key is not None:
+        if isinstance(public_key, RSAEncapKey):
+            raise InvalidKeyCombination("RSA-KEM cannot be encapsulated with an ECDH ephemeral key.")
+        _check_other_key(public_key, other_key)
+    try:
+        if isinstance(public_key, RSAEncapKey):
+            return public_key.encaps(use_oaep=False, hash_alg=hash_alg, ss_length=key_length)
+        return compute_encaps(public_key, other_key=other_key)
+    except (ValueError, RuntimeError) as err:
+        # cryptography raises ValueError, liboqs RuntimeError
+        raise InvalidKeyData("KEM encapsulation failed.") from err
+
+
+def decaps_with_alg_id(
+    private_key: Any,
+    alg_id: rfc9480.AlgorithmIdentifier,
+    ciphertext: bytes,
+    *,
+    key_length: int = 32,
+    allow_sha1: bool = False,
+) -> bytes:
+    """Decapsulate ``ciphertext`` with the KEM of ``alg_id``; return the shared secret.
+
+    The counterpart of :func:`encaps_with_alg_id`, with the same rules for ``alg_id`` and ``key_length``. The
+    identifier is checked before the private key is used, and the length of the ciphertext before it is decapsulated.
+    A KEM with implicit rejection (ML-KEM) returns another secret for a changed ciphertext instead of failing.
+
+    :param allow_sha1: Accept KDF3 over SHA-1 in ``RsaKemParameters``.
+    :raises BadAlg: As :func:`encaps_with_alg_id`, and for SHA-1 without ``allow_sha1``.
+    :raises BadAsn1Data: If ``RsaKemParameters`` cannot be decoded or have trailing data.
+    :raises InvalidKeyCombination: If ``alg_id`` is not the KEM of the key or the key is a public key.
+    :raises ValueError: If ``key_length`` is out of range, or the decapsulation fails. Every failed decapsulation
+        has the same message and no cause.
+    """
+    if isinstance(private_key, rsa.RSAPrivateKey):
+        private_key = RSADecapKey(private_key)
+    hash_alg = _check_kem_alg_id(private_key, alg_id, key_length)
+    if hash_alg == "sha1" and not allow_sha1:
+        raise BadAlg("KDF3 over SHA-1 needs `allow_sha1=True`.")
+    if not isinstance(private_key, KEMPrivateKey):
+        raise InvalidKeyCombination("Decapsulation needs a private key.")
+    try:
+        if isinstance(private_key, RSADecapKey):
+            # checks the length and the range of the ciphertext itself
+            return private_key.decaps(ciphertext, use_oaep=False, hash_alg=hash_alg, ss_length=key_length)
+        if len(ciphertext) == private_key.ct_length:
+            return compute_decaps(private_key, ciphertext)
+    except (ValueError, RuntimeError, OverflowError, IndexError):
+        # each KEM library reports a ciphertext it cannot open in its own way; Classic McEliece raises RuntimeError
+        pass
+    raise ValueError("KEM decapsulation failed.")
 
 
 # ---------------------------------------------------------------------------

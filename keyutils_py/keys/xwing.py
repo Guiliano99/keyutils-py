@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import x25519
 from pyasn1.type import univ
 
-from keyutils_py.exceptions import InvalidKeyData
+from keyutils_py.exceptions import InvalidKeyCombination, InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import AbstractHybridRawPrivateKey, AbstractHybridRawPublicKey
 from keyutils_py.keys.kem_keys import MLKEMPrivateKey, MLKEMPublicKey
 from keyutils_py.oids import XWING_OID_STR
@@ -79,11 +79,13 @@ class XWingPublicKey(AbstractHybridRawPublicKey[MLKEMPublicKey, x25519.X25519Pub
     def encaps(self, private_key: Optional[ECDHPrivateKey] = None) -> Tuple[bytes, bytes]:
         """Encapsulate against this XWing public key and return ``(shared_secret, ct)``.
 
-        :param private_key: Optional ephemeral X25519 private key; one is
-            generated if omitted or of the wrong type.
+        :param private_key: Optional ephemeral X25519 private key; one is generated if omitted.
+        :raises InvalidKeyCombination: If ``private_key`` is of another type.
         """
-        if not isinstance(private_key, x25519.X25519PrivateKey):
+        if private_key is None:
             private_key = x25519.X25519PrivateKey.generate()
+        elif not isinstance(private_key, x25519.X25519PrivateKey):
+            raise InvalidKeyCombination("X-Wing takes an X25519 private key as the ephemeral key.")
 
         pk_X = self._trad_key.public_bytes_raw()
         ss_X = private_key.exchange(self._trad_key)

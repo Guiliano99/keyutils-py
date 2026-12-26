@@ -167,7 +167,8 @@ editing. A pure import move needs no `CHANGELOG.md` entry.
 `load_private_key_from_file`, `load_private_key_from_one_asym_key`, `load_public_key_from_file`,
 `load_public_key_from_spki`, `prepare_spki`, `get_key_name`,
 `sign_data`, `verify_signature`, `sign_with_alg_id`, `verify_signature_with_alg_id`,
-`validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`,
+`validate_sig_alg_id`, `compute_encaps`, `compute_decaps`, `compute_ecdh`, `kem_alg_id`,
+`encaps_with_alg_id`, `decaps_with_alg_id`,
 `estimate_key_security_strength`, `manipulate_sig_based_on_key`, the RSA key-transport helpers and
 `MissingOQSDependencyError`. The README lists them by topic, and the public names of the submodules.
 
