@@ -42,8 +42,10 @@ def read_rule(directory: str, rule: Any) -> Tuple[List[str], Optional[List[str]]
     if unknown := sorted(table.keys() - {"forbid", "allow"}):
         raise ValueError(f"{directory}: unknown key {', '.join(unknown)}, a rule has forbid and allow")
     for names in table.values():
-        if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
             raise ValueError(f"{directory}: forbid and allow must be lists of module names")
+        if wrong := [name for name in names if not all(part.isidentifier() for part in name.split("."))]:
+            raise ValueError(f"{directory}: {', '.join(map(repr, wrong))} is not a module name")
     if "allow" not in table and not table.get("forbid"):
         raise ValueError(f"{directory}: the rule forbids nothing")
     return table.get("forbid", []), table.get("allow")
