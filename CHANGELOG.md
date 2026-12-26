@@ -5,6 +5,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 # Unreleased
 
+# 0.2.0
+
+There is no 0.1.0 release: the unmerged branch `pkix-crypto-api` uses that number for a different API.
+
 ## Added
 
 - `KeyUtilsError` and its subclasses carry the `PKIFailureInfo` name and bit of RFC 9810 (`failinfo`, `bit_num`,
