@@ -30,9 +30,8 @@ from typing import Any, Optional, Tuple, Union, get_args
 from Crypto.PublicKey import RSA
 from Crypto.Signature import pss
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa, x448, x25519
-from pyasn1.error import PyAsn1Error
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc8017, rfc9480, rfc9481
 
@@ -83,7 +82,6 @@ from keyutils_py.oids import (
     get_hash_from_oid,
     hash_name_to_instance,
     may_return_oid_to_name,
-    sha_alg_name_to_oid,
 )
 from keyutils_py.types import DSAPrivateKey, DSAPublicKey, ECDHPrivateKey, ECDHPublicKey, SignKey, VerifyKey
 from keyutils_py.utils import (
@@ -736,65 +734,28 @@ def compute_decaps(
 # ---------------------------------------------------------------------------
 
 
-# The hash functions of RFC 4055 Section 2.1. `get_hash_from_oid` also maps SHAKE and signature OIDs to a name.
-_OAEP_HASH_OID_2_NAME = {sha_alg_name_to_oid(name): name for name in ("sha1", "sha224", "sha256", "sha384", "sha512")}
-_MAX_OAEP_LABEL_LENGTH = 4096  # a limit of this package, for received parameters
-
-
-def _decode_oaep_part(data: Any, asn1_spec: Any, what: str) -> Any:
-    """Decode ``data``, the DER in a ``univ.Any`` or an already decoded object, against ``asn1_spec``."""
-    try:
-        der = data.asOctets() if isinstance(data, univ.Any) else encode_to_der(data)
-        decoded, rest = try_decode_pyasn1(der, asn1_spec)
-    except (BadAsn1Data, PyAsn1Error):
-        raise BadAsn1Data(f"{what} must be present and valid DER of the right type.", overwrite=True) from None
-    if rest:
-        raise BadAsn1Data(f"{what} must not have trailing data.", overwrite=True)
-    return decoded
-
-
-def _read_oaep_hash(alg_id: Any, what: str) -> hashes.HashAlgorithm:
-    """Return the hash that ``alg_id`` names; its parameters are NULL or absent (RFC 4055 Section 2.1)."""
-    name = _OAEP_HASH_OID_2_NAME.get(alg_id["algorithm"])
-    if name is None:
-        raise BadAsn1Data(f"{what} must be SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512.", overwrite=True)
-    if alg_id["parameters"].isValue and not _is_parameters_null(alg_id["parameters"]):
-        raise BadAsn1Data(f"{what} must have NULL or absent parameters.", overwrite=True)
-    return hash_name_to_instance(name)
-
-
 def get_rsa_oaep_padding(param: rfc4055.RSAES_OAEP_params) -> padding.OAEP:
     """Return a :class:`padding.OAEP` instance configured from an ASN.1 ``RSAES_OAEP_params``.
 
-    The form is that of RFC 4055 Section 4.1: the parameter of ``id-mgf1`` is the ``AlgorithmIdentifier`` of a hash, and
-    an absent field has its DEFAULT, which is SHA-1, MGF1 with SHA-1 and the empty label.
-
-    :param param: ``RSAES_OAEP_params`` structure, decoded or as the ``univ.Any`` of an ``AlgorithmIdentifier``.
-    :raises BadAsn1Data: If ``param`` is absent, malformed or has trailing data, a hash is not SHA-1, SHA-224, SHA-256,
-        SHA-384 or SHA-512, the mask generation function is not MGF1, or the label is not given by ``id-pSpecified``
-        or is longer than 4096 octets.
+    :param param: Decoded ``RSAES_OAEP_params`` structure.
+    :raises BadAsn1Data: If the MGF1 parameter encoding is malformed.
+    :raises NotImplementedError: If ``pSourceFunc`` is present (unsupported).
     """
-    param = _decode_oaep_part(param, rfc4055.RSAES_OAEP_params(), "RSAES_OAEP_params")
-    hash_func, mask_gen, p_source = param["hashFunc"], param["maskGenFunc"], param["pSourceFunc"]
-    hash_alg = mgf_hash = hash_name_to_instance("sha1")
-    label = b""
-
-    if hash_func.isValue:
-        hash_alg = _read_oaep_hash(hash_func, "The OAEP hash")
-    if mask_gen.isValue:
-        if mask_gen["algorithm"] != rfc4055.id_mgf1:
-            raise BadAsn1Data("The OAEP mask generation function must be id-mgf1.", overwrite=True)
-        mgf_alg_id = _decode_oaep_part(
-            mask_gen["parameters"], rfc9480.AlgorithmIdentifier(), "The hash AlgorithmIdentifier of id-mgf1"
-        )
-        mgf_hash = _read_oaep_hash(mgf_alg_id, "The MGF1 hash")
-    if p_source.isValue:
-        if p_source["algorithm"] != rfc4055.id_pSpecified:
-            raise BadAsn1Data("The source of the OAEP label must be id-pSpecified.", overwrite=True)
-        label = _decode_oaep_part(p_source["parameters"], univ.OctetString(), "The OAEP label").asOctets()
-        if len(label) > _MAX_OAEP_LABEL_LENGTH:
-            raise BadAsn1Data(f"The OAEP label is longer than {_MAX_OAEP_LABEL_LENGTH} octets.", overwrite=True)
-    return padding.OAEP(mgf=padding.MGF1(algorithm=mgf_hash), algorithm=hash_alg, label=label or None)
+    hash_name = get_hash_from_oid(param["hashFunc"]["algorithm"])
+    if hash_name is None:
+        raise BadAsn1Data("Unknown hash OID in RSAES_OAEP_params hashFunc")
+    hash_fun = hash_name_to_instance(hash_name)
+    raw_mgf_params = param["maskGenFunc"]["parameters"]
+    oid, rest = try_decode_pyasn1(raw_mgf_params, univ.ObjectIdentifier())
+    if rest != b"":
+        raise BadAsn1Data("MGF1 parameters")
+    mgf_hash_name = get_hash_from_oid(oid)
+    if mgf_hash_name is None:
+        raise BadAsn1Data("Unknown hash OID in RSAES_OAEP_params maskGenFunc")
+    mgf_hash = hash_name_to_instance(mgf_hash_name)
+    if param["pSourceFunc"].isValue:
+        raise NotImplementedError("pSourceFunc is not supported")
+    return padding.OAEP(mgf=padding.MGF1(algorithm=mgf_hash), algorithm=hash_fun, label=None)
 
 
 def _resolve_rsa_key_transport_padding(alg_id: rfc9480.AlgorithmIdentifier) -> padding.AsymmetricPadding:
@@ -802,7 +763,7 @@ def _resolve_rsa_key_transport_padding(alg_id: rfc9480.AlgorithmIdentifier) -> p
 
     :param alg_id: Key-encryption ``AlgorithmIdentifier``.
     :raises BadAlg: If the OID is not ``rsaEncryption`` or ``id-RSAES-OAEP``.
-    :raises BadAsn1Data: If :func:`get_rsa_oaep_padding` refuses the ``RSAES_OAEP_params``.
+    :raises BadAsn1Data: If the ``RSAES_OAEP_params`` cannot be decoded.
     :raises ValueError: If the ``rsaEncryption`` parameters field is not absent/NULL.
     """
     oid = alg_id["algorithm"]
@@ -822,7 +783,10 @@ def _resolve_rsa_key_transport_padding(alg_id: rfc9480.AlgorithmIdentifier) -> p
         return padding.PKCS1v15()
 
     if oid == rfc4055.id_RSAES_OAEP:
-        return get_rsa_oaep_padding(alg_id["parameters"])
+        param, rest = try_decode_pyasn1(alg_id["parameters"], rfc4055.RSAES_OAEP_params())
+        if rest != b"":
+            raise BadAsn1Data("RSAES_OAEP_params")
+        return get_rsa_oaep_padding(param)
 
     raise BadAlg(f"Unsupported key-transport OID: {oid}. Only `rsaEncryption` and `id-RSAES-OAEP` are allowed.")
 
@@ -839,13 +803,13 @@ def decrypt_data_with_public_key_alg_id(
     * ``rsaEncryption`` (1.2.840.113549.1.1.1) — PKCS#1 v1.5 padding.
       The ``parameters`` field must be absent or NULL.
     * ``id-RSAES-OAEP`` (1.2.840.113549.1.1.7) — RSA-OAEP padding.
-      The ``parameters`` field must be the ``RSAES_OAEP_params`` of RFC 4055 Section 4.1.
+      The ``parameters`` field must be a DER-encoded ``RSAES_OAEP_params``.
 
     :param private_key: Recipient RSA private key.
     :param alg_id: Key-encryption ``AlgorithmIdentifier``.
     :param ciphertext: Encrypted bytes to decrypt.
     :raises BadAlg: If the OID is not ``rsaEncryption`` or ``id-RSAES-OAEP``.
-    :raises BadAsn1Data: If :func:`get_rsa_oaep_padding` refuses the ``RSAES_OAEP_params``.
+    :raises BadAsn1Data: If the ``RSAES_OAEP_params`` cannot be decoded.
     :raises ValueError: If the ``rsaEncryption`` parameters field is not absent/NULL.
     """
     return private_key.decrypt(ciphertext, _resolve_rsa_key_transport_padding(alg_id))
@@ -863,13 +827,13 @@ def encrypt_data_with_public_key_alg_id(
     * ``rsaEncryption`` (1.2.840.113549.1.1.1) — PKCS#1 v1.5 padding.
       The ``parameters`` field must be absent or NULL.
     * ``id-RSAES-OAEP`` (1.2.840.113549.1.1.7) — RSA-OAEP padding.
-      The ``parameters`` field must be the ``RSAES_OAEP_params`` of RFC 4055 Section 4.1.
+      The ``parameters`` field must be a DER-encoded ``RSAES_OAEP_params``.
 
     :param public_key: Recipient RSA public key.
     :param alg_id: Key-encryption ``AlgorithmIdentifier``.
     :param data: Plaintext to encrypt (typically a content-encryption key).
     :raises BadAlg: If the OID is not ``rsaEncryption`` or ``id-RSAES-OAEP``.
-    :raises BadAsn1Data: If :func:`get_rsa_oaep_padding` refuses the ``RSAES_OAEP_params``.
+    :raises BadAsn1Data: If the ``RSAES_OAEP_params`` cannot be decoded.
     :raises ValueError: If the ``rsaEncryption`` parameters field is not absent/NULL.
     """
     return public_key.encrypt(data, _resolve_rsa_key_transport_padding(alg_id))
