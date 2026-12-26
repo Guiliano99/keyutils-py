@@ -495,7 +495,8 @@ def save_key(
         standard defines one, and otherwise the private key itself, as RFC 9909 Section 7 requires for SLH-DSA.
         For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``. Ignored for Chempat and composite FrodoKEM
         keys, which have a single private key form. Composite ML-DSA and ML-KEM keys have only the seed form.
-    :raises ValueError: If ``save_type`` is not ``"seed"`` for a composite ML-DSA or ML-KEM key.
+    :raises ValueError: If ``save_type`` is not ``"seed"`` for a composite ML-DSA or ML-KEM key, or is
+        ``"seed_and_raw"`` for a FrodoKEM key.
     """
     if not isinstance(
         key,
