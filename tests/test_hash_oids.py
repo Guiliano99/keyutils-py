@@ -10,10 +10,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc9481, rfc9688
 
-from keyutils_py import get_rsa_oaep_padding, sign_with_alg_id
-from keyutils_py.compute import verify_rsassa_pss_from_alg_id
+from keyutils_py import get_rsa_oaep_padding, prepare_hash_alg_id, sign_with_alg_id, verify_signature_with_alg_id
 from keyutils_py.exceptions import BadAsn1Data, BadSigAlgIDParams
-from keyutils_py.keyutils import prepare_hash_alg_id, prepare_mgf1_alg_id, prepare_rsa_pss_alg_id
+from keyutils_py.keyutils import prepare_mgf1_alg_id, prepare_rsa_pss_alg_id
 from keyutils_py.oids import SLH_DSA_NAME_2_OID, compute_hash, get_hash_from_oid, sha_alg_name_to_oid
 from keyutils_py.utils import encode_to_der
 
@@ -160,7 +159,7 @@ class TestSha3NotForRsaPssAndOaep(unittest.TestCase):
                 pss = padding.PSS(mgf=padding.MGF1(hash_alg), salt_length=32)
                 signature = self.key.sign(b"data", pss, hash_alg)
                 with self.assertRaises(BadSigAlgIDParams):
-                    verify_rsassa_pss_from_alg_id(self.key.public_key(), b"data", signature, _pss_alg_id(oid))
+                    verify_signature_with_alg_id(self.key.public_key(), _pss_alg_id(oid), b"data", signature)
 
     def test_pss_sign_refuses_sha3(self):
         """
