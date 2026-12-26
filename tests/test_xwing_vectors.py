@@ -6,14 +6,15 @@ import json
 import os
 import unittest
 
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from keyutils_py import (
     compute_decaps,
+    compute_encaps,
     load_private_key_from_one_asym_key,
     load_public_key_from_spki,
     prepare_spki,
 )
-from keyutils_py.keys.xwing import XWingPrivateKey, XWingPublicKey
+from keyutils_py.keys.xwing import XWingPrivateKey
+from keyutils_py.types import X25519PrivateKey
 from keyutils_py.utils import encode_to_der
 
 _VECTORS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "xwing_vectors.json")
@@ -27,6 +28,13 @@ class TestXWingVectors(unittest.TestCase):
         cls.x509 = {name: bytes.fromhex(value) for name, value in data["x509"].items()}
         cls.vectors = [{name: bytes.fromhex(value) for name, value in test.items()} for test in data["tests"]]
 
+    def _load_private_key(self, seed):
+        # The vectors are raw keys: the DER header before them is that of the PKCS #8 example.
+        return load_private_key_from_one_asym_key(self.x509["pkcs8"][:-32] + seed)
+
+    def _load_public_key(self, raw_key):
+        return load_public_key_from_spki(self.x509["spki"][:-1216] + raw_key)
+
     def test_private_key_gives_the_public_key(self):
         """GIVEN the 32-octet private key of each vector.
         WHEN its public key is computed.
@@ -35,7 +43,7 @@ class TestXWingVectors(unittest.TestCase):
         self.assertEqual(3, len(self.vectors))
         for number, vector in enumerate(self.vectors):
             with self.subTest(vector=number):
-                key = XWingPrivateKey.from_private_bytes(vector["sk"])
+                key = self._load_private_key(vector["sk"])
                 self.assertEqual(vector["pk"], key.public_key().public_bytes_raw())
 
     def test_decaps(self):
@@ -45,7 +53,7 @@ class TestXWingVectors(unittest.TestCase):
         """
         for number, vector in enumerate(self.vectors):
             with self.subTest(vector=number):
-                key, ciphertext = XWingPrivateKey.from_private_bytes(vector["sk"]), vector["ct"]
+                key, ciphertext = self._load_private_key(vector["sk"]), vector["ct"]
                 self.assertEqual(vector["ss"], compute_decaps(key, ciphertext))
                 for index in (0, 1088):
                     changed = bytearray(ciphertext)
@@ -60,10 +68,9 @@ class TestXWingVectors(unittest.TestCase):
         for number, vector in enumerate(self.vectors):
             with self.subTest(vector=number):
                 ephemeral = X25519PrivateKey.from_private_bytes(vector["eseed"][32:])
-                shared_secret, ciphertext = XWingPublicKey.from_public_bytes(vector["pk"]).encaps(ephemeral)
+                shared_secret, ciphertext = compute_encaps(self._load_public_key(vector["pk"]), other_key=ephemeral)
                 self.assertEqual(vector["ct"][1088:], ciphertext[1088:])
-                key = XWingPrivateKey.from_private_bytes(vector["sk"])
-                self.assertEqual(shared_secret, compute_decaps(key, ciphertext))
+                self.assertEqual(shared_secret, compute_decaps(self._load_private_key(vector["sk"]), ciphertext))
 
     def test_x509_encoding(self):
         """GIVEN the PKCS #8 and the SubjectPublicKeyInfo example of the draft.
