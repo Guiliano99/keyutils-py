@@ -109,6 +109,7 @@ from keyutils_py.types import (
     DHPublicKey,
     DSAPrivateKey,
     DSAPublicKey,
+    EllipticCurvePublicKey,
     HSSPublicKey,
     HybridKEMPublicKey,
     HybridSigPublicKey,
@@ -1127,7 +1128,7 @@ def _prepare_spki_for_kga(
     if key is not None:
         key = _to_public_key(key)
         is_ec = isinstance(key, DHKEMPublicKey) and key.get_oid() == rfc5480.id_ecPublicKey
-        if key_name == "ecc" and (is_ec or isinstance(key, ec.EllipticCurvePublicKey)):
+        if key_name == "ecc" and (is_ec or isinstance(key, EllipticCurvePublicKey)):
             key_name = None  # the key says the same and names its curve
     if key_name and key_name in _KGA_KEY_NAMES_2_OID:
         spki["algorithm"]["algorithm"] = _KGA_KEY_NAMES_2_OID[key_name]
