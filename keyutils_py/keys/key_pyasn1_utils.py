@@ -19,6 +19,7 @@ construction.
 import base64
 import os
 import textwrap
+from typing import Callable, Tuple, TypeVar
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives import padding as aes_padding
@@ -27,7 +28,10 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from pyasn1.type import univ
 from pyasn1_alt_modules import rfc3565, rfc5208, rfc8018, rfc9480
 
-from keyutils_py.utils import encode_to_der, try_decode_pyasn1
+from keyutils_py.exceptions import BadAsn1Data, InvalidKeyData
+from keyutils_py.utils import OQS_AVAILABLE, encode_to_der, try_decode_pyasn1
+
+_KeyT = TypeVar("_KeyT")
 
 CUSTOM_KEY_TYPES = [
     b"BASE",
@@ -115,6 +119,10 @@ def encrypt_private_key_pkcs8(
     return encode_to_der(enc_pki)
 
 
+#: Upper bound accepted when decrypting, so a crafted file cannot hang the loader.
+MAX_PBKDF2_ITERATIONS = 10_000_000
+
+
 def encrypt_private_key_pkcs8_pem(
     private_key_der: bytes,
     password: str | bytes,
@@ -135,12 +143,15 @@ def encrypt_private_key_pkcs8_pem(
     return pem.encode("ascii")
 
 
-def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> bytes:
-    """Decrypt a DER-encoded EncryptedPrivateKeyInfo (PBES2 / AES-256-CBC / PBKDF2-HMAC-SHA256)."""
+def _derive_decryption_key(encrypted_der: bytes, password: str | bytes) -> Tuple[bytes, bytes, bytes]:
+    """Return the AES key, the IV and the ciphertext of a DER-encoded ``EncryptedPrivateKeyInfo``."""
     if isinstance(password, str):
         password = password.encode("utf-8")
 
-    enc_pki, rest = try_decode_pyasn1(encrypted_der, rfc5208.EncryptedPrivateKeyInfo())
+    try:
+        enc_pki, rest = try_decode_pyasn1(encrypted_der, rfc5208.EncryptedPrivateKeyInfo())
+    except BadAsn1Data as exc:
+        raise InvalidKeyData("Failed to decode EncryptedPrivateKeyInfo.") from exc
     if rest:
         raise ValueError("Trailing data after EncryptedPrivateKeyInfo.")
 
@@ -158,6 +169,11 @@ def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> by
     salt = bytes(pbkdf2_params["salt"]["specified"])
     iterations = int(pbkdf2_params["iterationCount"])
     key_length = int(pbkdf2_params["keyLength"]) if pbkdf2_params["keyLength"].isValue else 32
+    # Untrusted file input: bound the work factor and keep the key size matching AES-256.
+    if not 1 <= iterations <= MAX_PBKDF2_ITERATIONS:
+        raise ValueError(f"PBKDF2 iteration count {iterations} is outside 1..{MAX_PBKDF2_ITERATIONS}.")
+    if key_length != 32:
+        raise ValueError(f"PBKDF2 keyLength {key_length} does not match AES-256 (32).")
 
     enc_scheme = pbes2_params["encryptionScheme"]
     if enc_scheme["algorithm"] != rfc3565.id_aes256_CBC:
@@ -166,14 +182,91 @@ def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> by
     iv = bytes(iv_asn1)
 
     kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=key_length, salt=salt, iterations=iterations)
-    decryption_key = kdf.derive(password)
-
-    encrypted_data = bytes(enc_pki["encryptedData"])
-    return _compute_aes_cbc(key=decryption_key, data=encrypted_data, iv=iv, decrypt=True)
+    return kdf.derive(password), iv, bytes(enc_pki["encryptedData"])
 
 
-def decrypt_private_key_pkcs8_pem(pem_data: bytes, password: str | bytes) -> bytes:
-    """Decrypt a PEM-armoured ``ENCRYPTED PRIVATE KEY`` block."""
+def decrypt_private_key_pkcs8(encrypted_der: bytes, password: str | bytes) -> bytes:
+    """Decrypt a DER-encoded EncryptedPrivateKeyInfo (PBES2 / AES-256-CBC / PBKDF2-HMAC-SHA256).
+
+    To load a key from the result, use :func:`load_encrypted_private_key`, which reports every failure the same way.
+    """
+    key, iv, ciphertext = _derive_decryption_key(encrypted_der, password)
+    return _compute_aes_cbc(key=key, data=ciphertext, iv=iv, decrypt=True)
+
+
+def load_encrypted_private_key(encrypted_der: bytes, password: str | bytes, parse: Callable[[bytes], _KeyT]) -> _KeyT:
+    """Decrypt a DER-encoded EncryptedPrivateKeyInfo and return ``parse(plaintext)``.
+
+    The encryption has no integrity check, so a wrong password or a damaged file can fail in the decryption or only in
+    ``parse``. Both are reported the same way, and ``parse`` must not log. Not covered: the run time, and the warnings
+    of ``cryptography`` for a DSA or DH key inside a composite key.
+
+    :raises InvalidKeyData: For every failure after the key derivation, always with the same message and no cause.
+    :raises ValueError: If the encryption parameters are not supported.
+    """
+    return _decrypt_and_parse(*_derive_decryption_key(encrypted_der, password), parse)
+
+
+def _decrypt_and_parse(key: bytes, iv: bytes, ciphertext: bytes, parse: Callable[[bytes], _KeyT]) -> _KeyT:
+    """Return ``parse(plaintext)`` and report every failure the same way, see :func:`load_encrypted_private_key`."""
+    try:
+        return parse(_compute_aes_cbc(key=key, data=ciphertext, iv=iv, decrypt=True))
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        pass
+    # Raised outside the handler, so that the cause is not in ``__context__`` either.
+    # The hint depends on the installation only, never on the decrypted data.
+    hint = "" if OQS_AVAILABLE else " (liboqs is not installed)"
+    raise InvalidKeyData(f"Cannot decrypt the private key: wrong password, damaged file or unsupported key type{hint}.")
+
+
+#: The first line of the headers of a legacy encrypted PEM block, see :func:`load_legacy_encrypted_private_key`.
+LEGACY_ENCRYPTED_PEM_HEADER = b"Proc-Type: 4,ENCRYPTED"
+
+
+def _derive_legacy_decryption_key(pem_data: bytes, password: str | bytes) -> Tuple[bytes, bytes, bytes]:
+    """Return the AES key, the IV and the ciphertext of a PEM block with ``Proc-Type`` and ``DEK-Info`` headers."""
+    if isinstance(password, str):
+        password = password.encode("utf-8")
+
+    lines = [line.strip() for line in pem_data.splitlines()[1:-1]]
+    # Base64 has no colon, so a line with one is a header.
+    headers = dict(line.split(b":", 1) for line in lines if b":" in line)
+    if b"DEK-Info" not in headers:
+        raise InvalidKeyData("The encrypted PEM block has no DEK-Info header.")
+
+    label, _, iv_hex = headers[b"DEK-Info"].strip().partition(b",")
+    # The derived key has 32 octets, so no other label can be right.
+    if label != b"AES-256-CBC":
+        name = label.decode("ascii", "backslashreplace")
+        raise ValueError(f"Unsupported encryption algorithm: {name}. Expected AES-256-CBC.")
+    try:
+        iv = bytes.fromhex(iv_hex.decode("ascii"))
+        ciphertext = base64.b64decode(b"".join(line for line in lines if b":" not in line), validate=True)
+    except ValueError as exc:
+        raise InvalidKeyData("The IV or the body of the encrypted PEM block is malformed.") from exc
+    if len(iv) != 16:
+        raise InvalidKeyData(f"The IV of the encrypted PEM block has {len(iv)} octets instead of 16.")
+
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=iv, iterations=100_000)
+    return kdf.derive(password), iv, ciphertext
+
+
+def load_legacy_encrypted_private_key(pem_data: bytes, password: str | bytes, parse: Callable[[bytes], _KeyT]) -> _KeyT:
+    """Decrypt a PEM block with ``Proc-Type`` and ``DEK-Info`` headers and return ``parse(plaintext)``.
+
+    This is the format of the cmp-test-suite: AES-256-CBC with a key from PBKDF2-HMAC-SHA256 (the IV is the salt,
+    100,000 iterations). OpenSSL writes the same headers but derives the key in another way, so its files fail like
+    a wrong password. A failure after the key derivation is reported as in :func:`load_encrypted_private_key`.
+
+    :param pem_data: One complete PEM block, from its BEGIN line to its END line.
+    :raises InvalidKeyData: If the PEM block is malformed, or for every failure after the key derivation.
+    :raises ValueError: If ``DEK-Info`` names another algorithm than ``AES-256-CBC``.
+    """
+    return _decrypt_and_parse(*_derive_legacy_decryption_key(pem_data, password), parse)
+
+
+def decode_encrypted_private_key_pem(pem_data: bytes) -> bytes:
+    """Return the DER bytes of a PEM-armoured ``ENCRYPTED PRIVATE KEY`` block."""
     lines = pem_data.splitlines()
     b64_lines = []
     in_block = False
@@ -186,17 +279,19 @@ def decrypt_private_key_pkcs8_pem(pem_data: bytes, password: str | bytes) -> byt
         if in_block:
             b64_lines.append(line.strip())
 
-    encrypted_der = base64.b64decode(b"".join(b64_lines))
-    return decrypt_private_key_pkcs8(encrypted_der, password)
+    return base64.b64decode(b"".join(b64_lines))
+
+
+def decrypt_private_key_pkcs8_pem(pem_data: bytes, password: str | bytes) -> bytes:
+    """Decrypt a PEM-armoured ``ENCRYPTED PRIVATE KEY`` block."""
+    return decrypt_private_key_pkcs8(decode_encrypted_private_key_pem(pem_data), password)
 
 
 def load_enc_key(password: str | bytes, data: bytes) -> bytes:
     """Decrypt a PEM-armoured PKCS#8 ``ENCRYPTED PRIVATE KEY`` and return DER bytes.
 
-    Only the modern PKCS#8 EncryptedPrivateKeyInfo format is supported in this
-    slim copy. The legacy ``Proc-Type/DEK-Info`` format used by older
-    cmp-test-suite keys is not supported here — write a fresh PEM with the
-    new format if you encounter one.
+    Only the PKCS#8 EncryptedPrivateKeyInfo format is supported here. The legacy ``Proc-Type``/``DEK-Info``
+    format of older cmp-test-suite keys is read by :func:`load_legacy_encrypted_private_key`.
     """
     lines = data.splitlines()
     if not lines:

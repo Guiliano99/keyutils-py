@@ -7,7 +7,7 @@
 # Ported from branch:
 #   https://github.com/Guiliano99/cmp-test-suite-update-code/tree/AddKeySecStrengthCheck
 
-"""Security-related utilities (key bit-strength estimation).
+"""Security-related utilities for strength estimation and parameter-set policy.
 
 Estimates security strength in bits for traditional, PQ, stateful-hash, and
 hybrid keys. Mappings follow NIST SP 800-57 Part 1 Rev. 5 Tables 2 and 4.
@@ -15,14 +15,14 @@ hybrid keys. Mappings follow NIST SP 800-57 Part 1 Rev. 5 Tables 2 and 4.
 
 from typing import Optional, Union
 
-from cryptography.hazmat.primitives.asymmetric import dsa, ed448, ed25519, rsa, x448, x25519
+from cryptography.hazmat.primitives.asymmetric import ed448, ed25519, rsa, x448, x25519
 from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePrivateKey, EllipticCurvePublicKey
 
 from keyutils_py.keys.abstract_pq import PQKEMPublicKey, PQSignaturePublicKey
 from keyutils_py.keys.abstract_stateful_hash_sig import PQHashStatefulSigPublicKey
 from keyutils_py.keys.abstract_wrapper_keys import HybridPublicKey, TradKEMPublicKey
 from keyutils_py.keys.stateful_sig_keys import HSSPublicKey, XMSSMTPublicKey, XMSSPublicKey
-from keyutils_py.types import PrivateKey, PublicKey
+from keyutils_py.types import DSAPrivateKey, DSAPublicKey, PrivateKey, PublicKey
 
 # Security strength values follow NIST SP 800-57 Part 1 Revision 5, Tables 2 and 4.
 # Table 2 provides the traditional key equivalence for RSA/DSA and ECC key sizes,
@@ -34,6 +34,37 @@ _NIST_LEVEL_TO_STRENGTH = {
     4: 256,
     5: 256,
 }
+
+# NIST SP 800-208 Sections 5.1–5.4, Tables 10–17. Independent of liboqs support.
+_NIST_XMSS_NAMES = frozenset(
+    f"xmss-{hash_name}_{height}_{bits}"
+    for hash_name in ("sha2", "shake256")
+    for height in (10, 16, 20)
+    for bits in (192, 256)
+)
+_NIST_XMSSMT_NAMES = frozenset(
+    f"xmssmt-{hash_name}_{tree}_{bits}"
+    for hash_name in ("sha2", "shake256")
+    for tree in ("20/2", "20/4", "40/2", "40/4", "40/8", "60/3", "60/6", "60/12")
+    for bits in (192, 256)
+)
+
+
+def is_nist_approved_xmss(name: str) -> bool:
+    """Check whether ``name`` identifies an XMSS parameter set in NIST SP 800-208.
+
+    Names are case-insensitive. This does not assess key generation or state handling.
+    """
+    return name.lower() in _NIST_XMSS_NAMES
+
+
+def is_nist_approved_xmssmt(name: str) -> bool:
+    """Check whether ``name`` identifies an XMSSMT parameter set in NIST SP 800-208.
+
+    Names are case-insensitive. This does not assess key generation or state handling.
+    """
+    return name.lower() in _NIST_XMSSMT_NAMES
+
 
 HASH_ALG_TO_STRENGTH = {
     "sha1": 80,
@@ -55,7 +86,7 @@ HASH_ALG_TO_STRENGTH = {
 # ``typing.Union`` alias and unions can't be used with ``isinstance``.
 _TRAD_PRIVATE_KEY_TYPES = (
     rsa.RSAPrivateKey,
-    dsa.DSAPrivateKey,
+    DSAPrivateKey,
     EllipticCurvePrivateKey,
     ed25519.Ed25519PrivateKey,
     ed448.Ed448PrivateKey,
@@ -146,7 +177,10 @@ def estimate_key_security_strength(key: Union[PrivateKey, PublicKey]) -> int:
     For hybrid keys, the strength is the minimum of the PQ and traditional
     components — the conservative "Grover-aware" estimate.
 
-    :raises NotImplementedError: for unsupported key types.
+    DH keys are not covered, by decision: the function is for the keys that
+    X.509 certificates carry.
+
+    :raises NotImplementedError: for unsupported key types, among them DH keys.
     """
     # If it's a private key we can extract the public key from, do so first.
     if isinstance(key, _TRAD_PRIVATE_KEY_TYPES) or hasattr(key, "public_key"):
@@ -166,7 +200,7 @@ def estimate_key_security_strength(key: Union[PrivateKey, PublicKey]) -> int:
 
     if isinstance(key, rsa.RSAPublicKey):
         return _rsa_security_strength(key.key_size)
-    if isinstance(key, dsa.DSAPublicKey):
+    if isinstance(key, DSAPublicKey):
         return _rsa_security_strength(key.key_size)
     if isinstance(key, EllipticCurvePublicKey):
         return _ecc_security_strength(key.curve.key_size)

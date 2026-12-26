@@ -49,11 +49,6 @@ class AbstractKeyFactory(metaclass=_SingletonABCMeta):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _get_alg_family(algs: List[str], alg: str) -> list:
-        """Return algorithms from ``algs`` that start with ``alg``."""
-        return [a for a in algs if a.startswith(alg)]
-
-    @staticmethod
     def get_class_by_prefix(algorithm: str, prefix_map: Dict[str, Type]) -> type:
         """Return the key class whose prefix matches ``algorithm``.
 
@@ -117,9 +112,15 @@ class AbstractKeyFactory(metaclass=_SingletonABCMeta):
 
     @staticmethod
     def _validate_one_asym_key_version(one_asym_key: rfc5958.OneAsymmetricKey) -> None:
+        """Check the version rules of RFC 5958 Section 2; a version 1 key without ``publicKey`` is accepted.
+
+        :raises InvalidKeyData: If the version is absent or not 0 or 1, or if a version 0 key has a ``publicKey``.
+        """
         version = one_asym_key["version"]
+        if not version.isValue:
+            raise InvalidKeyData("The PKCS#8 version is absent.")
         if int(version) not in (0, 1):
-            raise InvalidKeyData(f"Unsupported PKCS#8 version: {version}")
+            raise InvalidKeyData("Unsupported PKCS#8 version: only 0 and 1 are defined.")
         if one_asym_key["publicKey"].isValue and version == 0:
             raise InvalidKeyData("Public key is not allowed in PKCS#8 version 0.")
 

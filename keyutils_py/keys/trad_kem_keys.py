@@ -27,14 +27,12 @@ from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.keys.abstract_wrapper_keys import TradKEMPrivateKey, TradKEMPublicKey
 from keyutils_py.keys.kem_mechanism import DHKEMRFC9180, ECDHKEM, RSAKem, RSAOaepKem
 from keyutils_py.oids import get_curve_instance, id_rsa_kem_spki
-from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
+from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey, RSAPublicKey
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
 
-class RSAEncapKey(TradKEMPublicKey):
+class RSAEncapKey(TradKEMPublicKey[RSAPublicKey]):
     """Wrapper class to support encaps method using RSA-OAEP or RSA-KEM."""
-
-    _public_key: rsa.RSAPublicKey
 
     def __init__(self, public_key: Union[rsa.RSAPublicKey, "RSAEncapKey"]):
         """Initialise the wrapper.
@@ -211,11 +209,10 @@ class RSADecapKey(TradKEMPrivateKey):
         return decoded["privateKey"].asOctets()
 
 
-class DHKEMPublicKey(TradKEMPublicKey):
+class DHKEMPublicKey(TradKEMPublicKey[ECDHPublicKey]):
     """Wrapper for DHKEM (RFC 9180) or ECDH-KEM public keys."""
 
     _use_rfc9180: bool
-    _public_key: Union[ec.EllipticCurvePublicKey, x25519.X25519PublicKey, x448.X448PublicKey]
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` wraps an ECDH public key with identical encoded bytes."""
@@ -254,11 +251,14 @@ class DHKEMPublicKey(TradKEMPublicKey):
         if isinstance(public_key, DHKEMPublicKey):
             public_key = public_key._public_key  # pylint: disable=protected-access
 
-        self._public_key = public_key  # type: ignore
-        self.use_rfc9180 = use_rfc9180  # type: ignore
+        self._public_key = public_key
+        self.use_rfc9180 = use_rfc9180
 
-    def encaps(self, private_key: Optional[Union["DHKEMPrivateKey", "ECDHPrivateKey"]]) -> Tuple[bytes, bytes]:
-        """Encapsulate using DHKEM (RFC 9180) or ECDH-KEM."""
+    def encaps(self, private_key: Optional[Union["DHKEMPrivateKey", "ECDHPrivateKey"]] = None) -> Tuple[bytes, bytes]:
+        """Encapsulate using DHKEM (RFC 9180) or ECDH-KEM.
+
+        :param private_key: Optional ephemeral private key (generated when omitted).
+        """
         private_key = DHKEMPrivateKey(private_key, self.use_rfc9180)  # type: ignore
         if self.use_rfc9180:
             kem = DHKEMRFC9180(private_key._private_key)  # pylint: disable=protected-access
@@ -269,16 +269,12 @@ class DHKEMPublicKey(TradKEMPublicKey):
     @property
     def name(self) -> str:
         """Return the algorithm family name (``dhkem-...`` or ``ecdh-kem-...``)."""
-        return "dhkem-" if self.use_rfc9180 else "ecdh-kem-" + self.get_trad_name
+        return ("dhkem-" if self.use_rfc9180 else "ecdh-kem-") + self.get_trad_name
 
     @property
     def key_size(self) -> int:
-        """Return the encoded public-key size in bytes."""
-        if isinstance(self._public_key, x25519.X25519PublicKey):
-            return 32
-        if isinstance(self._public_key, x448.X448PublicKey):
-            return 56
-        return self._public_key.curve.key_size // 8 + 1
+        """Return the encoded public-key size in bytes (RFC 9180 Npk, uncompressed point for EC)."""
+        return len(self.encode())
 
     @property
     def ct_length(self) -> int:
@@ -324,13 +320,15 @@ class DHKEMPublicKey(TradKEMPublicKey):
         raise ValueError("Public numbers are not available for this key type.")
 
     def public_bytes(
-        self, encoding: Encoding = Encoding.Raw, format: PublicFormat = PublicFormat.SubjectPublicKeyInfo
+        self, encoding: Optional[Encoding] = None, format: PublicFormat = PublicFormat.SubjectPublicKeyInfo
     ) -> bytes:
         """Serialise the wrapped public key.
 
-        :param encoding: Output encoding (defaults to raw bytes).
+        :param encoding: Output encoding. Defaults to ``Raw`` for the ``Raw`` format and ``DER`` otherwise.
         :param format: Output format (defaults to ``SubjectPublicKeyInfo``).
         """
+        if encoding is None:
+            encoding = Encoding.Raw if format == PublicFormat.Raw else Encoding.DER
         return self._public_key.public_bytes(encoding, format)
 
     def encode(self) -> bytes:
@@ -437,8 +435,12 @@ class DHKEMPrivateKey(TradKEMPrivateKey):
     def decaps(self, ct: bytes) -> bytes:
         """Decapsulate a DHKEM ciphertext.
 
-        :param ct: Encoded ephemeral public key from the sender.
+        :param ct: Encoded ephemeral public key from the sender (an uncompressed point for EC).
+        :raises ValueError: If ``ct`` does not have the length of an encoded public key,
+            for example a compressed EC point.
         """
+        if len(ct) != self.ct_length:
+            raise ValueError(f"Invalid DHKEM ciphertext length. Expected: {self.ct_length}, got: {len(ct)}")
         kem = (
             DHKEMRFC9180(private_key=self._private_key)
             if self.use_rfc9180
@@ -450,7 +452,8 @@ class DHKEMPrivateKey(TradKEMPrivateKey):
         """Return the raw private-key bytes (big-endian scalar for EC, raw bytes for X25519/X448)."""
         if isinstance(self._private_key, ec.EllipticCurvePrivateKey):
             private_numbers = self._private_key.private_numbers()
-            return private_numbers.private_value.to_bytes(self._private_key.key_size, byteorder="big")
+            # key_size is in bits; RFC 5915 uses ceil(log2(n)/8) octets.
+            return private_numbers.private_value.to_bytes((self._private_key.key_size + 7) // 8, byteorder="big")
         return self._private_key.private_bytes_raw()
 
     @staticmethod

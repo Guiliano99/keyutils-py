@@ -28,7 +28,7 @@ and format.
 
 import logging
 import os
-from typing import Optional, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -44,12 +44,18 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mldsa_priv,
     build_native_mldsa_pub,
 )
-from keyutils_py.keys.abstract_pq import PQSignaturePrivateKey, PQSignaturePublicKey
-from keyutils_py.oids import SLH_DSA_PRE_HASH_NAME_2_OID, compute_hash, sha_alg_name_to_oid
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
+from keyutils_py.oids import (
+    FALCON_NAME_2_OID,
+    ML_DSA_NAME_2_OID,
+    PQ_SIG_PRE_HASH_NAME_2_OID,
+    SLH_DSA_NAME_2_OID,
+    SLH_DSA_PRE_HASH_NAME_2_OID,
+    compute_hash,
+    sha_alg_name_to_oid,
+)
+from keyutils_py.types import PQSignaturePrivateKey, PQSignaturePublicKey
 from keyutils_py.utils import encode_to_der, oqs
-
-FALCON_NAMES = ["falcon-512", "falcon-1024", "falcon-padded-512", "falcon-padded-1024"]
-ML_DSA_NAMES = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"]
 
 # Mapping of SLH-DSA algorithm names to their liboqs counterparts.
 SLH_DSA_LIBOQS_NAME_MAP = {
@@ -91,14 +97,30 @@ class MLDSAPublicKey(PQSignaturePublicKey):
 
     _native_key: Optional[NativeMLDSAPub]
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return [name for name in ML_DSA_NAME_2_OID if name not in PQ_SIG_PRE_HASH_NAME_2_OID]
+
     def _initialize_key(self) -> None:
         """Initialize the ML-DSA public key."""
         self.ml_class = ML_DSA(self.name)
         self._native_key = None
+        # Before `cryptography` gets the key, which raises a ValueError.
+        if self.key_size != len(self._public_key_bytes):
+            raise InvalidKeyData(
+                f"Invalid public key size, for: {self.name}. "
+                f"Expected: {self.key_size}, got: {len(self._public_key_bytes)}"
+            )
         if self.name in NATIVE_MLDSA_NAMES:
             self._native_key = build_native_mldsa_pub(self.name, self._public_key_bytes)
         if oqs is not None:
             self._sig_method = oqs.Signature(self._other_name)
+
+    @property
+    def nist_level(self) -> int:
+        """Return the claimed NIST security level for this ML-DSA parameter set."""
+        return {"ml-dsa-44": 2, "ml-dsa-65": 3, "ml-dsa-87": 5}[self.name]
 
     @property
     def sig_size(self) -> int:
@@ -132,6 +154,10 @@ class MLDSAPublicKey(PQSignaturePublicKey):
             raise ValueError(f"The context length is longer than 255 bytes. Got: {len(ctx)}")
 
         hash_alg = self.check_hash_alg(hash_alg=hash_alg, allow_failure=False)
+
+        # FIPS 204 Section 3.6.2: the pure-Python pre-hash path does not check the length itself.
+        if len(signature) != self.sig_size:
+            raise InvalidSignature()
 
         if hash_alg is None and not is_prehashed and self._native_key is not None:
             self._native_key.verify(signature, data, ctx if ctx else None)
@@ -186,7 +212,7 @@ class MLDSAPublicKey(PQSignaturePublicKey):
         :param name: The name to check.
         """
         name = name.lower()
-        if name not in ML_DSA_NAMES:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid signature algorithm name provided: {name}.")
 
         return name, name.upper()
@@ -197,13 +223,9 @@ class MLDSAPublicKey(PQSignaturePublicKey):
 
         :param data: The byte string to create the public key from.
         :param name: The name of the signature algorithm.
+        :raises InvalidKeyData: If the length does not match the parameter set.
         """
-        key = MLDSAPublicKey(alg_name=name, public_key=data)
-        if key.key_size != len(data):
-            raise InvalidKeyData(
-                f"Invalid public key size, for: {key.name}. Expected: {key.key_size}, got: {len(data)}"
-            )
-        return key
+        return MLDSAPublicKey(alg_name=name, public_key=data)
 
 
 ML_DSA_PRIVATE_KEY_SIZE = {"ml-dsa-44": 2560, "ml-dsa-65": 4032, "ml-dsa-87": 4896}
@@ -227,6 +249,11 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
     """
 
     _native_key: Optional[NativeMLDSAPriv]
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return MLDSAPublicKey.supported_algorithms()
 
     def _derive_public_key(self, sk: bytes) -> bytes:
         """Derive the public key from the given ML-DSA secret key.
@@ -367,6 +394,9 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
 
         raise InvalidKeyData(f"Invalid private key size. Expected: {key_size}, got: {len(data)}")
 
+    def _export_private_key(self) -> bytes:
+        return encode_ml_private_key_choice(self._seed, self._private_key_bytes)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"ML-DSA"
@@ -379,7 +409,7 @@ class MLDSAPrivateKey(PQSignaturePrivateKey):
     def _check_name(self, name: str):
         """Check if the name is valid."""
         name = name.lower()
-        if name not in ML_DSA_NAMES:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid signature algorithm name provided.: {name}")
 
         return name, name.upper()
@@ -496,6 +526,16 @@ def _get_liboqs_slh_dsa_name(alg_name: str, hash_alg: Optional[str]) -> str:
 
 class SLHDSAPublicKey(PQSignaturePublicKey):
     """Represent an SLH-DSA public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return [name for name in SLH_DSA_NAME_2_OID if name not in PQ_SIG_PRE_HASH_NAME_2_OID]
+
+    @property
+    def nist_level(self) -> int:
+        """Return the claimed NIST security level from the parameter set's n (in bytes)."""
+        return {16: 1, 24: 3, 32: 5}[self._slh_class.n]
 
     @property
     def key_size(self) -> int:
@@ -623,7 +663,10 @@ class SLHDSAPublicKey(PQSignaturePublicKey):
 class SLHDSAPrivateKey(PQSignaturePrivateKey):
     """Represents an SLH-DSA private key."""
 
-    _other_name: str  # type: ignore
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SLH-DSA algorithm names, without the pre-hash names: those share the key of the pure algorithm."""
+        return SLHDSAPublicKey.supported_algorithms()
 
     @property
     def key_size(self) -> int:
@@ -674,13 +717,18 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 
     def _initialize_key(self) -> None:
         """Initialize the SLH-DSA private key."""
+        if self._private_key_bytes is None and self._seed is not None:
+            self._private_key_bytes, public_key, _ = self._from_seed(self.name, self._seed)
+            if self._public_key_bytes is None:
+                self._public_key_bytes = public_key
+
         try:
             if oqs is not None:
-                self._sig_method = oqs.Signature(SLH_DSA_LIBOQS_NAME_MAP[self.name], secret_key=self._private_key_bytes)
+                sig_method = oqs.Signature(SLH_DSA_LIBOQS_NAME_MAP[self.name], secret_key=self._private_key_bytes)
+                self._sig_method = sig_method
                 if self._private_key_bytes is None and self._seed is None:
-                    logging.info("Generate SLH-DSA keypair with `liboqs`")
-                    self._public_key_bytes = self._sig_method.generate_keypair()
-                    self._private_key_bytes = self._sig_method.export_secret_key()
+                    self._public_key_bytes = sig_method.generate_keypair()
+                    self._private_key_bytes = sig_method.export_secret_key()
                     seed_size = self._seed_size(self.name)
                     self._seed = self._private_key_bytes[:seed_size]
 
@@ -697,9 +745,13 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
         if self._private_key_bytes is not None and self._public_key_bytes is None:
             self._public_key_bytes = self._derive_public_key(private_key=self._private_key_bytes)
 
+        if self._seed is None and self._private_key_bytes and len(self._private_key_bytes) == self.key_size:
+            # The private key starts with the seed: SK.seed || SK.prf || PK.seed.
+            self._seed = self._private_key_bytes[: self._seed_size(self.name)]
+
     def _export_private_key(self) -> bytes:
-        """Export the private key."""
-        return self._seed or self._private_key_bytes
+        """Return ``SK.seed || SK.prf || PK.seed || PK.root`` (RFC 9909 Section 7)."""
+        return self._private_key_bytes
 
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
@@ -828,29 +880,6 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 
         return s_key
 
-    @classmethod
-    def _verify_loaded_key(cls, alg_name: str, data: bytes, public_key: Optional[bytes] = None) -> "SLHDSAPrivateKey":
-        """Verify the loaded key."""
-        obj = cls(alg_name=alg_name)
-        _n = obj._slh_class.n
-
-        if len(data) == 3 * _n:
-            s_key = cls.from_seed(alg_name=alg_name, seed=data)
-
-        elif len(data) != 4 * _n:
-            raise ValueError(f"Invalid private key size. Expected: {4 * _n}, got: {len(data)}")
-        else:
-            s_key = SLHDSAPrivateKey(alg_name=alg_name, private_bytes=data, public_key=public_key)
-
-        if public_key is not None:
-            if len(public_key) != 2 * _n:
-                raise ValueError(f"Invalid public key size. Expected: {2 * _n}, got: {len(public_key)}")
-
-            if s_key.public_key().public_bytes_raw() != public_key:
-                raise ValueError("The provided public key does not match the private key.")
-
-        return s_key
-
     @staticmethod
     def _seed_size(name: str) -> int:
         """Return the size of the seed used for SLH-DSA key generation."""
@@ -872,14 +901,24 @@ class SLHDSAPrivateKey(PQSignaturePrivateKey):
 class FalconPublicKey(PQSignaturePublicKey):
     """Represent a Falcon public key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Falcon algorithm names."""
+        return list(FALCON_NAME_2_OID)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name, for the PEM header."""
         return b"FALCON"
 
+    @property
+    def key_size(self) -> int:
+        """Return the size of the public key."""
+        return 897 if self.name.endswith("512") else 1793
+
     def _check_name(self, name: str):
         """Check if the parsed name is valid."""
-        if name not in FALCON_NAMES:
-            names = ", ".join(f"`{name}`" for name in FALCON_NAMES)
+        if name not in self.supported_algorithms():
+            names = ", ".join(f"`{name}`" for name in self.supported_algorithms())
             raise ValueError(f"Invalid `Falcon` signature algorithm name provided.: {name} Supported names: {names}")
 
         return name, name.capitalize()
@@ -902,6 +941,11 @@ class FalconPublicKey(PQSignaturePublicKey):
 class FalconPrivateKey(PQSignaturePrivateKey):
     """Represent a Falcon private key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the Falcon algorithm names."""
+        return FalconPublicKey.supported_algorithms()
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"FALCON"
@@ -915,7 +959,7 @@ class FalconPrivateKey(PQSignaturePrivateKey):
 
         :param name: The name to check.
         """
-        names = ", ".join(f"`{name}`" for name in FALCON_NAMES)
-        if name not in FALCON_NAMES:
+        names = ", ".join(f"`{name}`" for name in self.supported_algorithms())
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid `Falcon` signature algorithm name provided.: {name} Supported names: {names}")
         return name, name.capitalize()

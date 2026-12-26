@@ -15,9 +15,9 @@ Currently supported:
 
 """
 
-import logging
 import math
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from abc import ABC
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
 
 import pyhsslms
 from cryptography.exceptions import InvalidSignature
@@ -282,40 +282,36 @@ def _compute_hss_signature_length(details: Dict[str, int], levels: int) -> int:
     return 4 + max(levels - 1, 0) * (per_sig + per_pub) + per_sig
 
 
-def compute_hss_signature_index(signature: bytes, key: Union["HSSPrivateKey", "HSSPublicKey"]) -> int:
-    """Return the global HSS signature index and the encoded depth."""
-    # TODO fix, if needed for different LMS and LMOTS key types.
-    details = HSS_ALGORITHM_DETAILS.get(key.name)
-    if details is None:
-        raise ValueError(f"Unsupported HSS algorithm: {key.name}")
-
+def compute_hss_signature_index(
+    signature: bytes, key: Union["HSSPrivateKey", "HSSPublicKey"], *, return_lms_index: bool = False
+) -> int:
+    """Return the global HSS index for equal tree heights, or only the bottom leaf."""
     try:
         hss_sig = pyhsslms.HssSignature.deserialize(signature)
-    except ValueError as exc:  # pragma: no cover - library validation
+    except ValueError as exc:
         raise ValueError("Malformed HSS signature") from exc
-
-    max_per_tree = details["max_per_tree"]
-    indices = [sig_part.q for sig_part in hss_sig.sig]
-    indices.append(hss_sig.lms_sig.q)
-
-    if len(indices) != hss_sig.levels:
-        raise InvalidSignature(
-            f"HSS signature level mismatch: expected {hss_sig.levels}, found {len(indices)} indices",
-        )
-
-    total_index = 0
-    for value in indices:
-        if value >= max_per_tree:
-            raise InvalidSignature(
-                f"LMS index {value} exceeds tree capacity {max_per_tree - 1} for {key.name}",
-            )
-        total_index = total_index * max_per_tree + value
 
     if key.levels != hss_sig.levels:
         raise InvalidSignature(
             f"Signature encodes {hss_sig.levels} levels but key expects {key.levels}",
         )
 
+    root_capacity = HSS_ALGORITHM_DETAILS[key.name]["max_per_tree"]
+    # RFC 8554 Sections 5.4 and 6.2: each LMS signature contributes its own q.
+    total_index = 0
+    for level, part in enumerate((*hss_sig.sig, hss_sig.lms_sig)):
+        capacity = 1 << PYHSSLMS_LMS_PARAMS[part.type][2]
+        if part.q >= capacity:
+            raise InvalidSignature(f"LMS index {part.q} exceeds the maximum {capacity - 1} at HSS level {level}")
+        if capacity != root_capacity:
+            if level == 0:
+                raise InvalidSignature("HSS signature root LMS tree height does not match the key")
+            if not return_lms_index:
+                raise NotImplementedError("A global HSS index requires the same LMS tree height at every level")
+        total_index = total_index * root_capacity + part.q
+
+    if return_lms_index:
+        return hss_sig.lms_sig.q
     return total_index
 
 
@@ -360,6 +356,18 @@ def build_hss_name_from_codes(lms_type: bytes, lmots_type: bytes) -> str:
     return name
 
 
+def _get_xmssmt_name(data: bytes) -> str:
+    """Return the name of the parameter set that the first four bytes of an XMSSMT key identify.
+
+    :raises InvalidKeyData: If the identifier is unknown or its parameters are not supported.
+    """
+    alg_id = int.from_bytes(data[:4], "big")
+    name = XMSSMT_ALG_IDS.get(alg_id, "")
+    if name.lower() not in XMSSMT_ALG_DETAILS:
+        raise InvalidKeyData(f"Unsupported XMSSMT algorithm ID: {alg_id}")
+    return name
+
+
 def _xmss_liboqs_sk_to_pk(sk: bytes, name: str = "XMSS-SHA2_10_256") -> bytes:
     """Extract root||PUB_SEED from a liboqs-exported XMSS or XMSS-MT secret key.
 
@@ -396,8 +404,108 @@ def _xmss_liboqs_sk_to_pk(sk: bytes, name: str = "XMSS-SHA2_10_256") -> bytes:
     return oid + sk[root_off : root_off + n] + sk[pub_seed_off : pub_seed_off + n]
 
 
-class XMSSPublicKey(PQHashStatefulSigPublicKey):
+class _XMSSFamilyPublicKey(PQHashStatefulSigPublicKey, ABC):
+    """What XMSS and XMSSMT public keys share: both verify with liboqs (RFC 8391)."""
+
+    _scheme: ClassVar[str]
+    _sig: "oqs.StatefulSignature"
+
+    def _export_public_key(self) -> bytes:
+        """Return the public key as bytes."""
+        return self._public_key_bytes
+
+    def verify(self, data: bytes, signature: bytes) -> None:
+        """Verify the signature against the data using the public key.
+
+        :param data: The data to verify the signature against.
+        :param signature: The signature to verify.
+        """
+        if len(signature) != self.sig_size:
+            raise InvalidSignature(f"Signature size mismatch: expected {self.sig_size}, got {len(signature)}")
+
+        if not self._sig.verify(message=data, signature=signature, public_key=self._public_key_bytes):
+            raise InvalidSignature(f"{self._scheme} Signature verification failed")
+
+    @property
+    def sig_size(self) -> int:
+        """Return the size of a signature in bytes.
+
+        XMSS: ``4 + n + (len + h) * n``. XMSSMT with ``d`` layers: ``ceil(h / 8) + n + (h + d * len) * n``.
+        """
+        return self._sig.length_signature
+
+
+class _XMSSFamilyPrivateKey(PQHashStatefulSigPrivateKey, ABC):
+    """What XMSS and XMSSMT private keys share: liboqs holds the key and its signing state."""
+
+    _sig: "oqs.StatefulSignature"
+
+    def _initialize_key(self):
+        """Load the private key bytes into liboqs, or generate a new key without them."""
+        if self._private_key_bytes is not None:
+            self._sig = oqs.StatefulSignature(self._other_name, secret_key=self._private_key_bytes)  # type: ignore
+            if len(self._private_key_bytes) != self.key_size:
+                msg = (
+                    f"Invalid private key size for {self.name}: expected {self.key_size}, "
+                    f"got {len(self._private_key_bytes)}"
+                )
+                raise InvalidKeyData(msg)
+        else:
+            self._sig = oqs.StatefulSignature(self._other_name)  # type: ignore
+            self._public_key_bytes = self._sig.generate_keypair()
+            self._private_key_bytes = self._sig.export_secret_key()
+
+    def sign(self, data: bytes) -> bytes:
+        """Sign the data using the private key.
+
+        :param data: The data to sign.
+        :return: The signature of the data.
+        """
+        return self._sig.sign(data)
+
+    def _export_private_key(self) -> bytes:
+        """Return the private key as bytes, with the current signing state."""
+        return self._sig.export_secret_key()
+
+    def private_bytes_raw(self) -> bytes:
+        """Return the raw private key bytes, with the current signing state."""
+        return self._export_private_key()
+
+    @property
+    def used_keys(self) -> list[bytes]:
+        """Return the list of used keys during signing."""
+        return self._sig.export_used_keys()
+
+    @property
+    def sigs_remaining(self) -> int:
+        """Return the number of signatures remaining for this private key."""
+        return self._sig.sigs_remaining()
+
+    @property
+    def max_sig_size(self) -> int:
+        """Return the maximum number of signatures of this private key."""
+        return self._sig.sigs_total()
+
+    @property
+    def key_size(self) -> int:
+        """Return the size of the private key in bytes."""
+        return self._sig.details["length_secret_key"]
+
+    @property
+    def sig_size(self) -> int:
+        """Return the size of a signature in bytes."""
+        return self._sig.length_signature
+
+
+class XMSSPublicKey(_XMSSFamilyPublicKey):
     """Class representing an XMSS public key."""
+
+    _scheme = "XMSS"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSS algorithm names."""
+        return [name.lower() for name in XMSS_ALG_IDS.values()]
 
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSS private key."""
@@ -412,7 +520,7 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         name = name.lower()
         if name == "xmss":
             name = "xmss-sha2_20_256"
-        if name.upper() not in XMSS_ALG_IDS.values():
+        if name not in self.supported_algorithms():
             raise ValueError(f"Unsupported XMSS algorithm: {name}")
         return name, name.upper()
 
@@ -428,14 +536,13 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
 
     def get_leaf_index(self, signature: bytes) -> int:
         """Extract the leaf index from the XMSS signature."""
-        # The first 4 bytes of XMSS signature indicate the leaf index.
+        # RFC 8391 Section 4.1.8: the first four bytes encode the index.
         if len(signature) != self.sig_size:
             raise ValueError(f"Invalid XMSS signature size: expected {self.sig_size}, got {len(signature)}")
-        return int.from_bytes(signature[:4], "big")
-
-    def _export_public_key(self) -> bytes:
-        """Return the public key as bytes."""
-        return self._public_key_bytes
+        index = int.from_bytes(signature[:4], "big")
+        if index > self.max_sig_size:
+            raise InvalidSignature("XMSS signature index exceeds the tree capacity")
+        return index
 
     @classmethod
     def from_public_bytes(cls, data: bytes):
@@ -445,18 +552,6 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         if alg_id not in XMSS_ALG_IDS:
             raise InvalidKeyData(f"Unsupported XMSS algorithm ID: {alg_id}")
         return cls(XMSS_ALG_IDS[alg_id].upper(), data)
-
-    def verify(self, data: bytes, signature: bytes) -> None:
-        """Verify the signature against the data using the public key.
-
-        :param data: The data to verify the signature against.
-        :param signature: The signature to verify.
-        """
-        if len(signature) != self.sig_size:
-            raise InvalidSignature(f"Signature size mismatch: expected {self.sig_size}, got {len(signature)}")
-
-        if not self._sig.verify(message=data, signature=signature, public_key=self._public_key_bytes):
-            raise InvalidSignature("XMSS Signature verification failed")
 
     @property
     def max_sig_size(self) -> int:
@@ -473,22 +568,6 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         hash_num = self.name.split("_")[-1]  # Extract the hash algorithm and parameters
         n = int(hash_num) // 8
         return 2 * n + 4  # 4 bytes for the algorithm identifier
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSSMT public key."""
-        # 4+n+(l+h)n
-        # Where:
-        # 4: Algorithm identifier size
-        # n: Hash output size
-        # h: Height of the tree
-        # l: Winternitz parameter
-        # details = XMSS_ALG_DETAILS[self.name.lower()]
-        # n = details["n"]  # Hash output size
-        # height = details["h"]  # Height of the tree
-        # length = details["len"]  # Winternitz parameter
-        # return 4 + n + (length + height) * n
-        return self._sig.length_signature
 
     @property
     def hash_alg(self) -> str:
@@ -516,10 +595,13 @@ class XMSSPublicKey(PQHashStatefulSigPublicKey):
         return int(self.name.split("_")[-1]) // 2
 
 
-class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
+class XMSSPrivateKey(_XMSSFamilyPrivateKey):
     """Class representing an XMSS private key."""
 
-    _sig: Optional["oqs.StatefulSignature"]
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSS algorithm names."""
+        return XMSSPublicKey.supported_algorithms()
 
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSS private key."""
@@ -540,26 +622,11 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
         name = name.lower()
         if name == "xmss":
             name = "xmss-sha2_10_256"
-        if name.upper() not in XMSS_ALG_IDS.values():
+        if name not in self.supported_algorithms():
             msg = f"Unsupported XMSS algorithm: {name}"
             raise ValueError(msg)
 
         return name, name.upper()
-
-    def _initialize_key(self):
-        """Initialize the XMSS private key with the provided name and private key bytes."""
-        if self._private_key_bytes is not None:
-            self._sig = oqs.StatefulSignature(self._other_name, secret_key=self._private_key_bytes)  # type: ignore
-            if len(self._private_key_bytes) != self.key_size:
-                msg = (
-                    f"Invalid private key size for {self.name}: expected {self.key_size}, "
-                    f"got {len(self._private_key_bytes)}"
-                )
-                raise InvalidKeyData(msg)
-        else:
-            self._sig = oqs.StatefulSignature(self._other_name)  # type: ignore
-            self._public_key_bytes = self._sig.generate_keypair()
-            self._private_key_bytes = self._sig.export_secret_key()
 
     def private_numbers(self) -> bytes:
         """Return the private key as bytes.
@@ -615,50 +682,16 @@ class XMSSPrivateKey(PQHashStatefulSigPrivateKey):
             public_key=self.public_key().public_bytes_raw(),
         )
 
-    def sign(self, data: bytes) -> bytes:
-        """Sign the data using the private key.
 
-        :param data: The data to sign.
-        :return: The signature of the data.
-        """
-        return self._sig.sign(data)
-
-    @property
-    def used_keys(self) -> list[bytes]:
-        """Return the list of used keys during signing."""
-        return self._sig.export_used_keys()
-
-    def _export_private_key(self) -> bytes:
-        """Return the private key as bytes."""
-        return self._sig.export_secret_key()
-
-    def private_bytes_raw(self) -> bytes:
-        """Return the raw private key bytes."""
-        return self._export_private_key()
-
-    @property
-    def sigs_remaining(self) -> int:
-        """Return the number of signatures remaining for this XMSS private key."""
-        return self._sig.sigs_remaining()
-
-    @property
-    def max_sig_size(self) -> int:
-        """Return the maximum size of the signature for this XMSS private key."""
-        return self._sig.sigs_total()
-
-    @property
-    def key_size(self) -> int:
-        """Return the size of the private key for this XMSS private key."""
-        return self._sig.details["length_secret_key"]
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSS private key."""
-        return self._sig.length_signature
-
-
-class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
+class XMSSMTPublicKey(_XMSSFamilyPublicKey):
     """Class representing an XMSSMT public key."""
+
+    _scheme = "XMSS^MT"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSSMT algorithm names whose parameters are known, not every name of ``XMSSMT_ALG_IDS``."""
+        return list(XMSSMT_ALG_DETAILS)
 
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSSMT public key."""
@@ -673,13 +706,9 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         name = name.lower()
         if name == "xmssmt":
             name = "xmssmt-sha2_20/2_256"
-        if name.upper() not in XMSSMT_ALG_IDS.values():
+        if name not in self.supported_algorithms():
             raise ValueError(f"Unsupported XMSS^MT algorithm: {name}")
         return name, name.upper()
-
-    def _export_public_key(self) -> bytes:
-        """Return the public key as bytes."""
-        return self._public_key_bytes
 
     def _initialize_key(self):
         """Initialize the XMSS public key with the provided name and public key bytes."""
@@ -697,37 +726,24 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         :param signature: The XMSSMT signature to extract the leaf index from.
         :return: The leaf index extracted from the signature.
         """
-        if len(signature) < 4:
-            raise ValueError("Invalid XMSSMT signature: too short")
+        if len(signature) != self.sig_size:
+            raise ValueError(f"Invalid XMSSMT signature size: expected {self.sig_size}, got {len(signature)}")
 
-        # According to RFC 8391 Section 4.2.3.  XMSS^MT Signature.
+        # RFC 8391 Section 4.2.3: the index occupies ceil(h / 8) bytes.
         length = math.ceil(self.tree_height / 8)
-        # The leaf index is stored as a big-endian integer
-        return int.from_bytes(signature[:length], "big")  # Ensure it's a valid integer
+        index = int.from_bytes(signature[:length], "big")
+        if index > self.max_sig_size:
+            raise InvalidSignature("XMSSMT signature index exceeds the tree capacity")
+        return index
 
     @classmethod
     def from_public_bytes(cls, data: bytes):
         """Set the public key bytes from the provided bytes."""
-        alg_id = int.from_bytes(data[:4], "big")
-        _name = XMSSMT_ALG_IDS[alg_id]
+        _name = _get_xmssmt_name(data)
         key_size = XMSSMT_ALG_DETAILS[_name.lower()]["n"] * 2
         if len(data) != key_size + 4:
             raise InvalidKeyData(f"Invalid public key size for {_name}: expected {key_size + 4}, got {len(data)}")
-        if alg_id not in XMSSMT_ALG_IDS:
-            raise InvalidKeyData(f"Unsupported XMSSMT algorithm ID: {alg_id}")
-        return cls(XMSSMT_ALG_IDS[alg_id], data)
-
-    def verify(self, data: bytes, signature: bytes) -> None:
-        """Verify the signature against the data using the public key.
-
-        :param data: The data to verify the signature against.
-        :param signature: The signature to verify.
-        """
-        if len(signature) != self.sig_size:
-            raise InvalidSignature(f"Signature size mismatch: expected {self.sig_size}, got {len(signature)}")
-
-        if not self._sig.verify(message=data, signature=signature, public_key=self._public_key_bytes):
-            raise InvalidSignature("XMSS^MT Signature verification failed")
+        return cls(_name, data)
 
     def get_used_keys(self) -> list[bytes]:
         """Return the list of used keys during signing."""
@@ -738,23 +754,6 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         """Return the maximum size of the signature for this XMSSMT public key."""
         h = XMSSMT_ALG_DETAILS[self.name.lower()]["h"]
         return 2**h - 1
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSSMT public key."""
-        # Where:
-        # 4: Algorithm identifier size
-        # n: Hash output size
-        # h: Height of the tree
-        # l: Winternitz parameter
-        # d: Number of trees in the forest.
-        # details = XMSSMT_ALG_DETAILS[self.name.lower()]
-        # n = details["n"]
-        # height = details["h"]
-        # length = details["len"]
-        # d = details["d"]
-        # return math.ceil(height / 8) + n + (height + d * length) * n
-        return self._sig.length_signature
 
     @property
     def key_size(self) -> int:
@@ -788,8 +787,13 @@ class XMSSMTPublicKey(PQHashStatefulSigPublicKey):
         return XMSSMT_ALG_DETAILS[self.name.lower()]["n"] * 4
 
 
-class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
+class XMSSMTPrivateKey(_XMSSFamilyPrivateKey):
     """Class representing an XMSSMT private key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the XMSSMT algorithm names."""
+        return XMSSMTPublicKey.supported_algorithms()
 
     def _get_header_name(self) -> bytes:
         """Return the header name for the XMSSMT private key."""
@@ -804,24 +808,9 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
         name = name.lower()
         if name == "xmssmt":
             name = "xmssmt-sha2_20/2_256"
-        if name not in XMSSMT_ALG_DETAILS:
+        if name not in self.supported_algorithms():
             raise ValueError(f"Unsupported XMSS^MT algorithm: {name}")
         return name.lower(), name.upper()
-
-    def _initialize_key(self):
-        """Initialize the XMSSMT private key with the provided name and private key bytes."""
-        if self._private_key_bytes is not None:
-            self._sig = oqs.StatefulSignature(self._other_name, secret_key=self._private_key_bytes)  # type: ignore
-            if len(self._private_key_bytes) != self.key_size:
-                msg = (
-                    f"Invalid private key size for {self.name}: expected {self.key_size}, "
-                    f"got {len(self._private_key_bytes)}"
-                )
-                raise InvalidKeyData(msg)
-        else:
-            self._sig = oqs.StatefulSignature(self._other_name)  # type: ignore
-            self._public_key_bytes = self._sig.generate_keypair()
-            self._private_key_bytes = self._sig.export_secret_key()
 
     def public_key(self) -> XMSSMTPublicKey:
         """Return the corresponding public key for this XMSSMT private key."""
@@ -829,52 +818,10 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
             self._public_key_bytes = _xmss_liboqs_sk_to_pk(self._sig.export_secret_key(), self._other_name)
         return XMSSMTPublicKey(self._name, public_key=self._public_key_bytes)
 
-    def sign(self, data: bytes) -> bytes:
-        """Sign the data using the private key.
-
-        :param data: The data to sign.
-        :return: The signature of the data.
-        """
-        return self._sig.sign(data)
-
-    def _export_private_key(self) -> bytes:
-        """Return the private key as bytes."""
-        return self._sig.export_secret_key()
-
-    def private_bytes_raw(self) -> bytes:
-        """Return the raw private key bytes."""
-        return self._export_private_key()
-
     @classmethod
     def from_private_bytes(cls, data: bytes):
         """Set the private key bytes from the provided bytes."""
-        alg_id = int.from_bytes(data[:4], "big")
-        return cls(XMSSMT_ALG_IDS[alg_id], data)
-
-    @property
-    def key_size(self) -> int:
-        """Return the size of the private key for this XMSSMT private key."""
-        return self._sig.details["length_secret_key"]
-
-    @property
-    def max_sig_size(self) -> int:
-        """Return the maximum size of the signature for this XMSSMT private key."""
-        return self._sig.sigs_total()
-
-    @property
-    def sigs_remaining(self) -> int:
-        """Return the number of signatures remaining for this XMSSMT private key."""
-        return self._sig.sigs_remaining()
-
-    @property
-    def used_keys(self) -> list[bytes]:
-        """Return the list of used keys during signing."""
-        return self._sig.export_used_keys()
-
-    @property
-    def sig_size(self) -> int:
-        """Return the size of the signature for this XMSS private key."""
-        return self._sig.length_signature
+        return cls(_get_xmssmt_name(data), data)
 
     @property
     def tree_height(self) -> int:
@@ -902,8 +849,35 @@ class XMSSMTPrivateKey(PQHashStatefulSigPrivateKey):
         )
 
 
+def _parse_hss_private_key(data: bytes) -> pyhsslms.HssPrivateKey:
+    """Parse a serialized HSS private key.
+
+    ``pyhsslms`` generates a new key for each level that ``data`` does not have, so the levels are counted first.
+    A key with more than the 8 levels of RFC 8554 Section 6 is accepted, for negative tests.
+
+    :raises InvalidKeyData: If ``data`` is malformed or does not have the number of levels that it states.
+    """
+    levels = int.from_bytes(data[:4], "big")
+    # After the 8-octet header: the root key, then a signature and a key per further level, each with its length.
+    position, fields = 8, 0
+    while position < len(data):
+        position += 4 + int.from_bytes(data[position : position + 4], "big")
+        fields += 1
+    if fields != 2 * levels - 1:
+        raise InvalidKeyData(f"The HSS private key states {levels} levels, but does not have exactly that many keys.")
+    try:
+        return pyhsslms.HssPrivateKey.deserialize(data)
+    except ValueError as exc:
+        raise InvalidKeyData("Failed to parse HSS private key bytes.") from exc
+
+
 class HSSPublicKey(PQHashStatefulSigPublicKey):
     """Representation of an HSS public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the HSS algorithm names."""
+        return sorted(HSS_ALGORITHM_DETAILS)
 
     def __init__(self, alg_name: str, public_key: bytes):
         """Initialize the HSS public key.
@@ -959,34 +933,16 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
 
     @classmethod
     def from_public_bytes(cls, data: bytes) -> "HSSPublicKey":
-        """Load an HSS public key from the provided bytes."""
-        hss_pub = pyhsslms.HssPublicKey.deserialize(data)
-        root_pub = hss_pub.pub
-        lms_params = PYHSSLMS_LMS_PARAMS.get(root_pub.lms_type)
-        lmots_params = PYHSSLMS_LMOTS_PARAMS.get(root_pub.lmots_type)
+        """Load an HSS public key from the provided bytes.
+
+        :raises InvalidKeyData: If the bytes are not a valid HSS public key.
+        """
         try:
-            name = build_hss_name_from_codes(root_pub.lms_type, root_pub.lmots_type)
-        except InvalidKeyData:
-            if lms_params and lmots_params:
-                lms_hash, m, _ = lms_params
-                lmots_hash, n, p, w, ls = lmots_params
-                if lms_hash != lmots_hash or m != n:
-                    logging.info(
-                        "HSS public key LMS/LMOTS mismatch: LMS hash=%s digest=%d vs LMOTS hash=%s digest=%d. "
-                        "LMOTS parameters: %s",
-                        lms_hash,
-                        m,
-                        lmots_hash,
-                        n,
-                        {
-                            "hash_alg": lmots_hash,
-                            "n": n,
-                            "p": p,
-                            "w": w,
-                            "ls": ls,
-                        },
-                    )
-            raise
+            hss_pub = pyhsslms.HssPublicKey.deserialize(data)
+        except ValueError as e:
+            raise InvalidKeyData("Failed to parse HSS public key bytes.") from e
+        root_pub = hss_pub.pub
+        name = build_hss_name_from_codes(root_pub.lms_type, root_pub.lmots_type)
         return cls(name, data)
 
     def verify(self, data: bytes, signature: bytes) -> None:
@@ -1036,12 +992,13 @@ class HSSPublicKey(PQHashStatefulSigPublicKey):
             raise InvalidSignature("HSS Signature verification failed")
 
     def _can_verify_with_ops(self) -> bool:
-        """Return whether ops-backed verification is supported for this key.
+        """Return whether this key matches a supported single-level liboqs LMS mechanism.
 
-        The ops provider only exposes SHA-2 based parameter sets, so SHAKE
-        variants must fall back to the software verifier.
+        The mechanism mapping describes only the root LMS parameters. liboqs 0.17
+        checks the full hierarchy, so use pyhsslms for multilevel keys and for
+        parameter sets without a matching liboqs mechanism.
         """
-        return self.name in LIBOQS_LMS_NAME_BY_ALG and self.levels < 9
+        return self.levels == 1 and self.name in LIBOQS_LMS_NAME_BY_ALG
 
     def get_leaf_index(self, signature: bytes) -> int:
         """Extract the leaf index from the HSS signature."""
@@ -1161,10 +1118,11 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
         target_levels = self._requested_levels or 1
 
         if self._private_key_bytes is not None:
-            try:
-                self._hss = pyhsslms.HssPrivateKey.deserialize(self._private_key_bytes)
-            except ValueError as exc:  # pragma: no cover - library validation
-                raise InvalidKeyData("Failed to parse HSS private key bytes.") from exc
+            self._hss = _parse_hss_private_key(self._private_key_bytes)
+            # pyhsslms does not check that its length-prefixed fields are complete,
+            # so a truncated key would parse into a different key.
+            if self._hss.serialize() != self._private_key_bytes:
+                raise InvalidKeyData("Failed to parse HSS private key bytes: the encoding is incomplete.")
             self._levels = self._hss.levels
             if self._levels != target_levels:
                 raise InvalidKeyData(
@@ -1209,8 +1167,11 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
 
     @classmethod
     def from_private_bytes(cls, data: bytes) -> "HSSPrivateKey":
-        """Load an HSS private key from its serialized byte representation."""
-        hss = pyhsslms.HssPrivateKey.deserialize(data)
+        """Load an HSS private key from its serialized byte representation.
+
+        :raises InvalidKeyData: If the bytes are not a valid HSS private key.
+        """
+        hss = _parse_hss_private_key(data)
         name = build_hss_name_from_codes(hss.prv[0].lms_type, hss.prv[0].lmots_type)
         return cls(name, private_bytes=data, levels=hss.levels)
 
@@ -1256,8 +1217,8 @@ class HSSPrivateKey(PQHashStatefulSigPrivateKey):
 
     @classmethod
     def supported_algorithms(cls) -> List[str]:
-        """Return all supported HSS algorithm identifiers."""
-        return sorted(HSS_ALGORITHM_DETAILS.keys())
+        """Return the HSS algorithm names."""
+        return HSSPublicKey.supported_algorithms()
 
     @staticmethod
     def normalize_algorithm(name: str) -> str:

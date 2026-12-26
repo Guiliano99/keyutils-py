@@ -21,6 +21,7 @@ select = [
     "D",  # docstring checker
     "T", # temporary rules.
     # As an example, show `print` statements in the code.
+    "TID251", # banned-api, see [lint.flake8-tidy-imports.banned-api]
 ]
 
 [lint.per-file-ignores]
@@ -28,6 +29,12 @@ select = [
 "main.py" = ["T"]
 "keyutils_py/__main__.py" = ["T"]
 "pkix-devtools/src/pkix_devtools/*.py" = ["T"]  # command-line tools print their result
+
+[lint.flake8-tidy-imports.banned-api]
+"cryptography.hazmat.primitives.asymmetric.dsa".msg = "cryptography deprecated DSA; use keyutils_py.types.DSAPrivateKey / DSAPublicKey."
+"cryptography.hazmat.bindings._rust.openssl.dsa".msg = "cryptography deprecated DSA; use keyutils_py.types.DSAPrivateKey / DSAPublicKey."
+"cryptography.hazmat.primitives.asymmetric.dh".msg = "FFDH is deprecated in cryptography; use keyutils_py.types.DHPrivateKey / DHPublicKey."
+"cryptography.hazmat.bindings._rust.openssl.dh".msg = "FFDH is deprecated in cryptography; use keyutils_py.types.DHPrivateKey / DHPublicKey."
 
 [lint.isort]
 known-first-party = ["src"]

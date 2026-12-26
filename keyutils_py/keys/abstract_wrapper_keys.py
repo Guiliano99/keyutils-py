@@ -19,7 +19,7 @@ imports rewired to :mod:`keyutils_py.oids`.
 import base64
 import textwrap
 from abc import ABC, abstractmethod
-from typing import Any, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, rsa, x448, x25519
@@ -39,6 +39,7 @@ from cryptography.hazmat.primitives.serialization import (
 from pyasn1.type import tag, univ
 from pyasn1_alt_modules import rfc5280, rfc5958
 
+from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.oids import PQ_NAME_2_OID
 from keyutils_py.utils import encode_to_der, try_decode_pyasn1
 
@@ -48,21 +49,19 @@ ECVerifyKey = Union[ec.EllipticCurvePublicKey, Ed25519PublicKey, Ed448PublicKey]
 ECDHPublicKey = Union[ec.EllipticCurvePublicKey, x25519.X25519PublicKey, x448.X448PublicKey]
 ECDHPrivateKey = Union[ec.EllipticCurvePrivateKey, x25519.X25519PrivateKey, x448.X448PrivateKey]
 
-HybridTradPubComp = Union["TradKEMPublicKey", ECDHPublicKey, rsa.RSAPublicKey, ECVerifyKey]
-HybridTradPrivComp = Union["TradKEMPrivateKey", ECDHPrivateKey, rsa.RSAPrivateKey, ECSignKey]
+HybridKEMTradPub = Union["TradKEMPublicKey", ECDHPublicKey]
+HybridKEMTradPriv = Union["TradKEMPrivateKey", ECDHPrivateKey]
+HybridSigTradPub = Union[rsa.RSAPublicKey, ECVerifyKey]
+HybridSigTradPriv = Union[rsa.RSAPrivateKey, ECSignKey]
+
+HybridTradPubComp = Union[HybridKEMTradPub, HybridSigTradPub]
+HybridTradPrivComp = Union[HybridKEMTradPriv, HybridSigTradPriv]
 
 
 class BaseKey(ABC):
     """Abstract base class shared by all key types."""
 
     _name: str
-    _other_name: Optional[str]
-
-    def __eq__(self, other: object) -> bool:
-        """Return True if ``other`` is a key of the exact same concrete type."""
-        if not isinstance(other, BaseKey):
-            return False
-        return type(self) is type(other)
 
     @property
     def name(self) -> str:
@@ -89,7 +88,7 @@ class WrapperPublicKey(BaseKey):
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` is the same key type with identical raw public bytes."""
-        if not super().__eq__(other):
+        if type(other) is not type(self):
             return False
         assert isinstance(other, WrapperPublicKey)
         return self._public_key_bytes == other._public_key_bytes
@@ -110,15 +109,19 @@ class WrapperPublicKey(BaseKey):
 
     def public_bytes(
         self,
-        encoding: Encoding = Encoding.Raw,
+        encoding: Optional[Encoding] = None,
         format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
     ) -> bytes:
         """Serialise the public key.
 
-        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``).
+        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``). Defaults to ``Raw`` for the ``Raw`` format
+            and ``DER`` otherwise.
         :param format: Output format (``Raw`` or ``SubjectPublicKeyInfo``).
         :raises ValueError: For unsupported encoding / format combinations.
         """
+        if encoding is None:
+            encoding = Encoding.Raw if format == PublicFormat.Raw else Encoding.DER
+
         if encoding == Encoding.Raw and format == PublicFormat.Raw:
             return self._export_public_key()
 
@@ -144,6 +147,13 @@ class WrapperPublicKey(BaseKey):
 
 class WrapperPrivateKey(BaseKey):
     """Abstract private key with ``cryptography``-style serialisation helpers."""
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same concrete type with an equal public key."""
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, WrapperPrivateKey)
+        return self.public_key() == other.public_key()
 
     @abstractmethod
     def public_key(self) -> WrapperPublicKey:
@@ -177,6 +187,10 @@ class WrapperPrivateKey(BaseKey):
         if format != PrivateFormat.PKCS8:
             raise ValueError("Only PKCS8 format is supported.")
 
+        # Fail closed: an unknown encryption type must never fall through to plaintext output.
+        if not isinstance(encryption_algorithm, (NoEncryption, BestAvailableEncryption)):
+            raise ValueError(f"Unsupported encryption for {type(self).__name__}: {encryption_algorithm!r}")
+
         if not isinstance(encryption_algorithm, serialization.NoEncryption) and encoding == Encoding.DER:
             raise ValueError("Encryption is not supported for DER encoding, only for PEM.")
 
@@ -207,9 +221,8 @@ class WrapperPrivateKey(BaseKey):
 class KEMPublicKey(WrapperPublicKey, ABC):
     """Abstract base class for KEM public keys."""
 
-    @classmethod
     @abstractmethod
-    def encaps(cls, **kwargs) -> Tuple[bytes, bytes]:
+    def encaps(self) -> Tuple[bytes, bytes]:
         """Encapsulate a shared secret. Returns ``(shared_secret, ciphertext)``."""
 
     @property
@@ -226,7 +239,7 @@ class KEMPrivateKey(WrapperPrivateKey, ABC):
         """Decapsulate the ciphertext to recover the shared secret."""
 
     @abstractmethod
-    def public_key(self) -> KEMPublicKey:  # type: ignore[override]
+    def public_key(self) -> KEMPublicKey:
         """Return the matching KEM public key."""
 
     @property
@@ -235,9 +248,26 @@ class KEMPrivateKey(WrapperPrivateKey, ABC):
         return self.public_key().ct_length
 
 
-class PQPublicKey(WrapperPublicKey, ABC):
+class AlgorithmFamily(ABC):
+    """Base of the key classes that name the algorithms of their family.
+
+    The list of the class is the one place that names the family: the name check of the class and the
+    factories read it. The private class returns the list of its public class.
+    """
+
+    @classmethod
+    @abstractmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the algorithm names of this key family, as a new list.
+
+        The names do not depend on liboqs: a listed name can still raise ``MissingOQSDependencyError``.
+        """
+
+
+class PQPublicKey(WrapperPublicKey, AlgorithmFamily, ABC):
     """Post-quantum public key base class."""
 
+    _other_name: str
     _public_key_bytes: bytes
 
     def __init__(self, alg_name: str, public_key: bytes) -> None:
@@ -251,10 +281,13 @@ class PQPublicKey(WrapperPublicKey, ABC):
         self._initialize_key()
 
     def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same concrete type with identical raw bytes."""
+        """Return True if ``other`` is the same type and algorithm with identical raw bytes.
+
+        The bytes are not enough: for example, all SLH-DSA parameter sets of one security level share a key size.
+        """
         if type(other) is not type(self):
             return False
-        return self._public_key_bytes == other._public_key_bytes
+        return self.name == other.name and self._public_key_bytes == other._public_key_bytes
 
     @abstractmethod
     def _initialize_key(self) -> None:
@@ -284,11 +317,11 @@ class PQPublicKey(WrapperPublicKey, ABC):
 
         :param data: Raw public-key bytes.
         :param name: Canonical algorithm name.
-        :raises ValueError: If ``data`` does not match the expected key size.
+        :raises InvalidKeyData: If ``data`` does not match the expected key size.
         """
         key = cls(name, data)  # type: ignore[call-arg]
         if len(data) != key.key_size:
-            raise ValueError(f"Invalid key size. Expected {key.key_size}, but got: {len(data)}")
+            raise InvalidKeyData(f"Invalid key size. Expected {key.key_size}, but got: {len(data)}")
         return key
 
     def _get_subject_public_key(self) -> bytes:
@@ -300,9 +333,10 @@ class PQPublicKey(WrapperPublicKey, ABC):
         return len(self.public_bytes_raw())
 
 
-class PQPrivateKey(WrapperPrivateKey, ABC):
+class PQPrivateKey(WrapperPrivateKey, AlgorithmFamily, ABC):
     """Post-quantum private key base class."""
 
+    _other_name: str
     _seed: Optional[bytes]
     _private_key_bytes: bytes
     _public_key_bytes: bytes
@@ -326,6 +360,17 @@ class PQPrivateKey(WrapperPrivateKey, ABC):
         self._public_key_bytes = public_key  # type: ignore[assignment]
         self._seed = seed
         self._initialize_key()
+
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same type and algorithm with identical expanded private bytes.
+
+        The public key is not enough: it leaves out, for example, the implicit rejection secret of ML-KEM
+        and the state of a stateful key, so a key that has signed differs from its older copy.
+        """
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, PQPrivateKey)
+        return self.name == other.name and self.private_bytes_raw() == other.private_bytes_raw()
 
     @property
     def name(self) -> str:
@@ -386,20 +431,18 @@ class PQPrivateKey(WrapperPrivateKey, ABC):
         """Return the matching public key."""
 
 
-class TradKEMPublicKey(KEMPublicKey, ABC):
+class TradKEMPublicKey[KeyT: Union[ECDHPublicKey, rsa.RSAPublicKey] = Union[ECDHPublicKey, rsa.RSAPublicKey]](
+    KEMPublicKey, ABC
+):
     """Abstract class for traditional KEM public keys."""
 
-    _public_key: Union[ECDHPublicKey, rsa.RSAPublicKey]
+    _public_key: KeyT
 
     def __eq__(self, other: object) -> bool:
         """Return True if ``other`` wraps an identical traditional public key."""
         if not isinstance(other, TradKEMPublicKey):
             return False
         return self._public_key == other._public_key
-
-    @abstractmethod
-    def encaps(self, **kwargs) -> Tuple[bytes, bytes]:
-        """Encapsulate a shared secret. Returns ``(shared_secret, ciphertext)``."""
 
     @property
     @abstractmethod
@@ -446,13 +489,15 @@ class TradKEMPrivateKey(KEMPrivateKey, ABC):
         return self.public_key().get_trad_name
 
 
-class HybridPublicKey(WrapperPublicKey, ABC):
+class HybridPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp = HybridTradPubComp](
+    WrapperPublicKey, AlgorithmFamily, ABC
+):
     """Abstract class for hybrid public keys."""
 
-    _pq_key: PQPublicKey
-    _trad_key: HybridTradPubComp
+    _pq_key: PQT
+    _trad_key: TradT
 
-    def __init__(self, pq_key: PQPublicKey, trad_key: HybridTradPubComp) -> None:
+    def __init__(self, pq_key: PQT, trad_key: TradT) -> None:
         """Initialise the hybrid public key.
 
         :param pq_key: Post-quantum public key half.
@@ -462,31 +507,33 @@ class HybridPublicKey(WrapperPublicKey, ABC):
         self._trad_key = trad_key
 
     def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same hybrid name with identical halves."""
-        if not isinstance(other, HybridPublicKey):
+        """Return True if ``other`` is the same concrete type and hybrid name with identical halves."""
+        if type(other) is not type(self):
             return False
         if other.name != self.name:
             return False
-        return self._pq_key == other.pq_key and self._trad_key == other.trad_key  # type: ignore[comparison-overlap]
+        return self._pq_key == other.pq_key and self._trad_key == other.trad_key
 
     @property
-    def pq_key(self) -> PQPublicKey:
+    def pq_key(self) -> PQT:
         """Return the post-quantum public key half."""
         return self._pq_key
 
     @property
-    def trad_key(self) -> HybridTradPubComp:
+    def trad_key(self) -> TradT:
         """Return the traditional public key half."""
         return self._trad_key
 
 
-class HybridPrivateKey(WrapperPrivateKey, ABC):
+class HybridPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivComp = HybridTradPrivComp](
+    WrapperPrivateKey, AlgorithmFamily, ABC
+):
     """Abstract class for hybrid private keys."""
 
-    _pq_key: PQPrivateKey
-    _trad_key: HybridTradPrivComp
+    _pq_key: PQT
+    _trad_key: TradT
 
-    def __init__(self, pq_key: PQPrivateKey, trad_key: HybridTradPrivComp) -> None:
+    def __init__(self, pq_key: PQT, trad_key: TradT) -> None:
         """Initialise the hybrid private key.
 
         :param pq_key: Post-quantum private key half.
@@ -495,13 +542,27 @@ class HybridPrivateKey(WrapperPrivateKey, ABC):
         self._pq_key = pq_key
         self._trad_key = trad_key
 
+    def __eq__(self, other: object) -> bool:
+        """Return True if ``other`` is the same concrete type and hybrid name with equal halves.
+
+        The traditional halves are compared by their public keys, as ``cryptography`` private keys have no ``__eq__``.
+        """
+        if type(other) is not type(self):
+            return False
+        assert isinstance(other, HybridPrivateKey)
+        return (
+            self.name == other.name
+            and self._pq_key == other.pq_key
+            and self._trad_key.public_key() == other.trad_key.public_key()
+        )
+
     @property
-    def pq_key(self) -> PQPrivateKey:
+    def pq_key(self) -> PQT:
         """Return the post-quantum private key half."""
         return self._pq_key
 
     @property
-    def trad_key(self) -> HybridTradPrivComp:
+    def trad_key(self) -> TradT:
         """Return the traditional private key half."""
         return self._trad_key
 
@@ -510,40 +571,25 @@ class HybridPrivateKey(WrapperPrivateKey, ABC):
         """Return the matching public key."""
 
 
-class HybridSigPublicKey(HybridPublicKey, ABC):
+class HybridSigPublicKey[PQT: PQPublicKey = PQPublicKey](HybridPublicKey[PQT, HybridSigTradPub], ABC):
     """A public key for a hybrid signature scheme."""
 
-    _trad_key: ECVerifyKey
     _name: str = "hybrid-sig"
 
-    def __eq__(self, other: Any) -> bool:
-        """Return True if ``other`` is the same hybrid signature key with identical halves."""
-        if not isinstance(other, HybridSigPublicKey):
-            return False
-        if other.name != self.name:
-            return False
-        return self._pq_key == other.pq_key and self._trad_key == other.trad_key
-
-    @property
-    def trad_key(self) -> ECVerifyKey:
-        """Return the traditional verification key half."""
-        return self._trad_key
-
-    @property
-    def pq_key(self):  # type: ignore[override]
-        """Return the post-quantum public key half."""
-        return self._pq_key
-
     @abstractmethod
-    def verify(self, data: bytes, signature: bytes, hash_alg: Optional[str] = None) -> bool:
-        """Verify the signature."""
+    def verify(self, data: bytes, signature: bytes, ctx: bytes = b"", use_pss: bool = False) -> None:
+        """Verify the signature, or raise ``InvalidSignature``.
+
+        :param ctx: Context string that was signed with ``data``.
+        :param use_pss: Whether an RSA half signed with RSASSA-PSS.
+        """
 
     def _get_trad_key_name(self) -> str:
         if isinstance(self._trad_key, ec.EllipticCurvePublicKey):
             return "ecdsa-" + self._trad_key.curve.name
         if isinstance(self._trad_key, ed25519.Ed25519PublicKey):
             return "ed25519"
-        if isinstance(self._trad_key, ed448.Ed448PrivateKey):
+        if isinstance(self._trad_key, ed448.Ed448PublicKey):
             return "ed448"
         if isinstance(self._trad_key, rsa.RSAPublicKey):
             return f"rsa-{self._trad_key.key_size}"
@@ -555,25 +601,18 @@ class HybridSigPublicKey(HybridPublicKey, ABC):
         return f"{self._name}-{self._pq_key.name}-{self._get_trad_key_name()}"
 
 
-class HybridSigPrivateKey(HybridPrivateKey, ABC):
+class HybridSigPrivateKey[PQT: PQPrivateKey = PQPrivateKey](HybridPrivateKey[PQT, HybridSigTradPriv], ABC):
     """A private key for a hybrid signature scheme."""
 
-    _trad_key: Union[ECSignKey, RSAPrivateKey]
     _name: str = "hybrid-sig"
 
-    @property
-    def trad_key(self) -> Union[ECSignKey, RSAPrivateKey]:
-        """Return the traditional signing key half."""
-        return self._trad_key
-
-    @property
-    def pq_key(self):  # type: ignore[override]
-        """Return the post-quantum private key half."""
-        return self._pq_key
-
     @abstractmethod
-    def sign(self, data: bytes, **kwargs) -> bytes:
-        """Sign the message."""
+    def sign(self, data: bytes, ctx: bytes = b"", use_pss: bool = False) -> bytes:
+        """Sign the message.
+
+        :param ctx: Context string to sign with ``data``.
+        :param use_pss: Whether an RSA half signs with RSASSA-PSS.
+        """
 
     def _get_trad_key_name(self) -> str:
         if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):
@@ -592,7 +631,9 @@ class HybridSigPrivateKey(HybridPrivateKey, ABC):
         return f"{self._name}-{self._pq_key.name}-{self._get_trad_key_name()}"
 
 
-class HybridKEMPublicKey(HybridPublicKey, KEMPublicKey, ABC):
+class HybridKEMPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKEMTradPub = HybridKEMTradPub](
+    HybridPublicKey[PQT, TradT], KEMPublicKey, ABC
+):
     """Abstract class for hybrid KEM public keys."""
 
     @abstractmethod
@@ -609,7 +650,9 @@ class HybridKEMPublicKey(HybridPublicKey, KEMPublicKey, ABC):
         return len(self.encaps()[1])
 
 
-class HybridKEMPrivateKey(HybridPrivateKey, KEMPrivateKey, ABC):
+class HybridKEMPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridKEMTradPriv = HybridKEMTradPriv](
+    HybridPrivateKey[PQT, TradT], KEMPrivateKey, ABC
+):
     """Abstract class for hybrid KEM private keys."""
 
     @abstractmethod
@@ -628,7 +671,7 @@ class HybridKEMPrivateKey(HybridPrivateKey, KEMPrivateKey, ABC):
     def _get_trad_key_name(self) -> str:
         if isinstance(self._trad_key, TradKEMPrivateKey):
             return self._trad_key.get_trad_name
-        if isinstance(self._trad_key, ec.EllipticCurvePublicKey):
+        if isinstance(self._trad_key, ec.EllipticCurvePrivateKey):
             return f"ecdh-{self._trad_key.curve.name.lower()}"
         if isinstance(self._trad_key, x25519.X25519PrivateKey):
             return "x25519"
@@ -637,11 +680,10 @@ class HybridKEMPrivateKey(HybridPrivateKey, KEMPrivateKey, ABC):
         raise ValueError(f"Unsupported Hybrid KEM key type: {type(self._trad_key).__name__}")
 
 
-class AbstractCompositePublicKey(HybridPublicKey, ABC):
+class AbstractCompositePublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridTradPubComp = HybridTradPubComp](
+    HybridPublicKey[PQT, TradT], ABC
+):
     """Abstract class for Composite public keys."""
-
-    _pq_key: PQPublicKey
-    _trad_key: Union[ECDHPublicKey, rsa.RSAPublicKey]
 
     def _get_subject_public_key(self) -> bytes:
         return self._export_public_key()
@@ -661,10 +703,6 @@ class AbstractCompositePublicKey(HybridPublicKey, ABC):
         else:
             raise ValueError(f"Unsupported key type: {type(trad_key).__name__}")
         return trad_name
-
-    @abstractmethod
-    def get_oid(self, use_pss: bool = False) -> univ.ObjectIdentifier:
-        """Return the OID for the composite signature algorithm."""
 
     def encode_trad_part(self) -> bytes:
         """Return the on-the-wire encoded traditional public key half."""
@@ -686,25 +724,23 @@ class AbstractCompositePublicKey(HybridPublicKey, ABC):
         """Return the raw composite public-key bytes (concatenation of the PQ half and the traditional half)."""
         return self._export_public_key()
 
-    def to_spki(self, use_pss: bool = False) -> rfc5280.SubjectPublicKeyInfo:
-        """Serialise this composite public key into a ``SubjectPublicKeyInfo`` structure.
-
-        :param use_pss: Forwarded to :meth:`get_oid` to choose RSA-PSS / PKCS#1 v1.5.
-        """
+    def to_spki(self) -> rfc5280.SubjectPublicKeyInfo:
+        """Serialise this composite public key into a ``SubjectPublicKeyInfo`` structure."""
         data = self._export_public_key()
         spki = rfc5280.SubjectPublicKeyInfo()
-        spki["algorithm"]["algorithm"] = self.get_oid(use_pss)
+        spki["algorithm"]["algorithm"] = self.get_oid()
         spki["subjectPublicKey"] = univ.BitString.fromOctetString(data)
         return spki
 
     def public_bytes(
         self,
-        encoding: Encoding = Encoding.Raw,
+        encoding: Optional[Encoding] = None,
         format: PublicFormat = PublicFormat.SubjectPublicKeyInfo,
     ) -> bytes:
         """Serialise the composite public key.
 
-        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``).
+        :param encoding: Output encoding (``Raw``, ``DER`` or ``PEM``). Defaults to ``Raw`` for the ``Raw`` format
+            and ``DER`` otherwise.
         :param format: Output format. ``DER`` + ``Raw`` returns the bare
             concatenated halves; otherwise falls back to the SPKI helpers.
         """
@@ -718,7 +754,9 @@ class AbstractCompositePublicKey(HybridPublicKey, ABC):
         return len(self._export_public_key())
 
 
-class AbstractCompositePrivateKey(HybridPrivateKey, ABC):
+class AbstractCompositePrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridTradPrivComp = HybridTradPrivComp](
+    HybridPrivateKey[PQT, TradT], ABC
+):
     """Abstract class for Composite private keys."""
 
     @abstractmethod
@@ -742,7 +780,7 @@ class AbstractCompositePrivateKey(HybridPrivateKey, ABC):
             )
             decoded = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())[0]
             return decoded["privateKey"].asOctets()
-        return self._trad_key.encode()  # type: ignore[union-attr]
+        return self._trad_key.encode()
 
     def _export_private_key(self) -> bytes:
         if hasattr(self._pq_key, "private_numbers"):
@@ -756,52 +794,23 @@ class AbstractCompositePrivateKey(HybridPrivateKey, ABC):
 
     @classmethod
     def _get_rsa_size(cls, value: int) -> int:
+        """Return the registered RSA size nearest to ``value``.
+
+        This is intended: a private key with an RSA half of another size still gets an OID, so that negative tests can
+        send it. The public key and the loaders use the exact size and refuse it.
+        """
         predefined_values = [2048, 3072, 4096]
         return min(predefined_values, key=lambda x: abs(x - value))
 
-    def _get_trad_key_name(self) -> str:
-        if isinstance(self.trad_key, rsa.RSAPrivateKey):
-            return f"rsa{self._get_rsa_size(self.trad_key.key_size)}"
-        if isinstance(self.trad_key, ec.EllipticCurvePrivateKey):
-            _curve = self.trad_key.curve.name
-            if "kem" in self.name:
-                return f"ecdh-{_curve}"
-            return f"ecdsa-{_curve}"
-        if isinstance(self.trad_key, ed25519.Ed25519PrivateKey):
-            return "ed25519"
-        if isinstance(self.trad_key, ed448.Ed448PrivateKey):
-            return "ed448"
-        if isinstance(self.trad_key, x25519.X25519PrivateKey):
-            return "x25519"
-        if isinstance(self.trad_key, x448.X448PrivateKey):
-            return "x448"
-        raise ValueError("Unsupported key type: " + str(type(self.trad_key)))
 
-
-class AbstractHybridRawPublicKey(HybridKEMPublicKey, ABC):
+class AbstractHybridRawPublicKey[PQT: PQPublicKey = PQPublicKey, TradT: HybridKEMTradPub = HybridKEMTradPub](
+    HybridKEMPublicKey[PQT, TradT], ABC
+):
     """Abstract class for a raw hybrid public key (XWing / Chempat)."""
-
-    _pq_key: PQPublicKey
-    _trad_key: ECDHPublicKey
-
-    def __init__(self, pq_key: PQPublicKey, trad_key: ECDHPublicKey) -> None:
-        """Initialise the raw hybrid public key.
-
-        :param pq_key: Post-quantum public key half.
-        :param trad_key: Traditional ECDH public key half.
-        """
-        super().__init__(pq_key, trad_key)
-        self._pq_key = pq_key
-        self._trad_key = trad_key
 
     @abstractmethod
     def public_bytes_raw(self) -> bytes:
         """Return the public key as raw bytes."""
-
-    @classmethod
-    @abstractmethod
-    def from_public_bytes(cls, data: bytes) -> "AbstractHybridRawPublicKey":
-        """Create a public key from raw bytes."""
 
     def _get_subject_public_key(self) -> bytes:
         return self.public_bytes_raw()
@@ -810,33 +819,25 @@ class AbstractHybridRawPublicKey(HybridKEMPublicKey, ABC):
         return self.public_bytes_raw()
 
 
-class AbstractHybridRawPrivateKey(HybridKEMPrivateKey, ABC):
+class AbstractHybridRawPrivateKey[PQT: PQPrivateKey = PQPrivateKey, TradT: HybridKEMTradPriv = HybridKEMTradPriv](
+    HybridKEMPrivateKey[PQT, TradT], ABC
+):
     """Abstract class for a raw hybrid private key (XWing / Chempat)."""
-
-    _pq_key: PQPrivateKey
-    _trad_key: ECDHPrivateKey
 
     def _encode_trad_part(self) -> bytes:
         if isinstance(self._trad_key, TradKEMPrivateKey):
             return self._trad_key.encode()
         if isinstance(self._trad_key, (x25519.X25519PrivateKey, x448.X448PrivateKey)):
             return self._trad_key.private_bytes_raw()
-        private_numbers = self._trad_key.private_numbers()  # type: ignore[union-attr]
-        return private_numbers.private_value.to_bytes(self._trad_key.key_size, byteorder="big")  # type: ignore[union-attr]
+        private_numbers = self._trad_key.private_numbers()
+        return private_numbers.private_value.to_bytes(self._trad_key.key_size, byteorder="big")
 
     def private_bytes_raw(self) -> bytes:
         """Return the concatenated raw PQ + traditional private-key bytes."""
         return self._pq_key.private_bytes_raw() + self._encode_trad_part()
 
     def _export_private_key(self) -> bytes:
-        pq_data = self._pq_key.private_bytes_raw()
-        _length = len(pq_data)
-        return _length.to_bytes(4, "little") + pq_data + self._encode_trad_part()
-
-    @classmethod
-    @abstractmethod
-    def from_private_bytes(cls, data: bytes) -> "AbstractHybridRawPrivateKey":
-        """Create a private key from raw bytes."""
+        return self.private_bytes_raw()
 
 
 __all__ = [
@@ -844,6 +845,10 @@ __all__ = [
     "ECDHPublicKey",
     "ECSignKey",
     "ECVerifyKey",
+    "HybridKEMTradPub",
+    "HybridKEMTradPriv",
+    "HybridSigTradPub",
+    "HybridSigTradPriv",
     "HybridTradPubComp",
     "HybridTradPrivComp",
     "BaseKey",

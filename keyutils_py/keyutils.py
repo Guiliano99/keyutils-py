@@ -17,7 +17,7 @@
 * SPKI: :func:`prepare_spki`, :func:`prepare_subject_public_key_info`,
   :func:`subject_public_key_info_from_pubkey`.
 * Algorithm-identifier builders + validator: :func:`validate_sig_alg_id`,
-  :func:`prepare_alg_id`, :func:`prepare_hash_alg_id`,
+  :func:`prepare_alg_id`, :func:`prepare_sig_alg_id`, :func:`prepare_hash_alg_id`,
   :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`,
   :func:`decode_alg_id_parameters`.
 * Negative-test entry point: :func:`manipulate_sig_based_on_key`
@@ -32,17 +32,21 @@ import logging
 import math
 import os
 import textwrap
+from collections.abc import Iterable
 from typing import Any, Dict, List, Optional, Tuple, TypeVar, Union
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
 from pyasn1.type import base, univ
 from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5958, rfc8017, rfc9480, rfc9481
 
+from keyutils_py.asn1utils import prepare_bit_string
+from keyutils_py.enums import KeySaveType, SigAlgParametersSpec
 from keyutils_py.exceptions import (
     BadAlg,
     BadAsn1Data,
+    InvalidKeyCombination,
     InvalidKeyData,
     MissingOQSDependencyError,
 )
@@ -55,54 +59,75 @@ from keyutils_py.keys.abstract_pq import (
     PQSignaturePrivateKey,
     PQSignaturePublicKey,
 )
-from keyutils_py.keys.abstract_stateful_hash_sig import PQHashStatefulSigPrivateKey
 from keyutils_py.keys.abstract_wrapper_keys import (
     AbstractCompositePrivateKey,
     HybridPrivateKey,
 )
+from keyutils_py.keys.chempat_key import ChempatPrivateKey
 from keyutils_py.keys.composite_sig import CompositeSigPrivateKey, CompositeSigPublicKey
-from keyutils_py.keys.key_pyasn1_utils import decrypt_private_key_pkcs8_pem
+from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey, MLKEMPrivateKey
+from keyutils_py.keys.key_pyasn1_utils import (
+    LEGACY_ENCRYPTED_PEM_HEADER,
+    load_encrypted_private_key,
+    load_legacy_encrypted_private_key,
+)
+from keyutils_py.keys.sig_keys import MLDSAPrivateKey, SLHDSAPrivateKey
 from keyutils_py.keys.stateful_sig_keys import (
     HSS_ALGORITHM_DETAILS,
     HSSPrivateKey,
     XMSSMTPrivateKey,
     XMSSPrivateKey,
+    compute_hss_signature_index,
 )
-from keyutils_py.keys.trad_kem_keys import RSAEncapKey
+from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
+from keyutils_py.keys.xwing import XWingPrivateKey
 from keyutils_py.oids import (
     ALG_ID_PARAMETERS_OID_2_SPEC,
     COMPOSITE_SIG_OID_TO_NAME,
     ECDSA_OID_2_NAME,
-    FALCON_NAME_2_OID,
-    FRODOKEM_NAME_2_OID,
     KEY_CLASS_MAPPING,
-    MCELIECE_NAME_2_OID,
-    ML_DSA_NAME_2_OID,
-    ML_KEM_NAME_2_OID,
     PQ_NAME_2_OID,
     PQ_OID_2_NAME,
+    PQ_SIG_PRE_HASH_NAME_2_OID,
     PQ_SIG_PRE_HASH_OID_2_NAME,
     PQ_STATEFUL_HASH_SIG_OID_2_NAME,
     RSA_OID_2_NAME,
     RSASSA_PSS_OID_2_NAME,
+    SIG_ALG_OID_2_INFO,
     SIG_ALG_OID_2_PARAMETERS_SPEC,
-    SLH_DSA_NAME_2_OID,
     TRAD_SIG_NAME_2_OID,
-    get_curve_instance,
+    get_curve_name_by_oid,
     hash_name_to_instance,
     id_rsa_kem_spki,
     may_return_oid_to_name,
     sha_alg_name_to_oid,
 )
-from keyutils_py.types import PrivateKey, PublicKey
+from keyutils_py.types import (
+    DHPrivateKey,
+    DHPublicKey,
+    DSAPrivateKey,
+    DSAPublicKey,
+    HSSPublicKey,
+    HybridKEMPublicKey,
+    HybridSigPublicKey,
+    PQHashStatefulSigPrivateKey,
+    PQHashStatefulSigPublicKey,
+    PrivateKey,
+    PublicKey,
+    X448PrivateKey,
+    X448PublicKey,
+    X25519PrivateKey,
+    X25519PublicKey,
+)
 from keyutils_py.utils import (
     NOT_IMPLEMENTED_HINT,
     OQS_AVAILABLE,
+    algorithm_needs_oqs,
+    decode_pem_string,
     encode_to_der,
     is_stateful_hash_algorithm,
-    is_xmss_or_xmssmt,
-    load_and_decode_pem_file,
     manipulate_first_byte,
+    read_pem_block,
     require_oqs_if_needed,
     try_decode_pyasn1,
 )
@@ -118,7 +143,7 @@ logger = logging.getLogger(__name__)
 def validate_sig_alg_id(alg_id: rfc9480.AlgorithmIdentifier) -> None:
     """Validate a signature ``AlgorithmIdentifier`` against the catalog.
 
-    Catalog-driven (see :data:`keyutils_py.oids.SIG_ALG_OID_2_PARAMETERS_SPEC`):
+    Catalog-driven (see :func:`keyutils_py.oids.get_sig_alg_info`, used with ``strict=True``):
     covers RSA / RSASSA-PSS / ECDSA / EdDSA / PQ / stateful-hash / composite-sig.
 
     :raises BadSigAlgIDParams: parameters don't match the expected shape.
@@ -169,18 +194,40 @@ _HASH_PARAMS_NULL = {
 }
 
 
-def prepare_hash_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
-    """Build the ``AlgorithmIdentifier`` for a SHA / SHA-3 / SHAKE hash."""
+def prepare_hash_alg_id(
+    hash_alg: str, fill_random_params: bool = False, *, with_null: Optional[bool] = None
+) -> rfc5280.AlgorithmIdentifier:
+    """Build the ``AlgorithmIdentifier`` for a SHA / SHA-3 / SHAKE hash.
+
+    :param hash_alg: The hash name, e.g. ``sha256``.
+    :param fill_random_params: Fill the parameters with random bytes (a negative test).
+    :param with_null: ``None`` writes NULL parameters for SHA-1 and SHA-2, the form inside RSASSA-PSS, OAEP and MGF1
+        (RFC 4055 Section 2.1), and absent parameters for the other hashes. ``False`` writes absent parameters, which
+        RFC 5754 Section 2 requires for a SHA-2 digest algorithm in CMS. ``True`` writes NULL.
+    :raises ValueError: If the hash is unknown, ``with_null`` is ``True`` for a hash other than SHA-1 and SHA-2
+        (RFC 9688 Section 2 and RFC 8702 Section 3.1: they are absent), or it is combined with ``fill_random_params``.
+    """
     oid = sha_alg_name_to_oid(hash_alg)
     if fill_random_params:
+        if with_null is not None:
+            raise ValueError("Only one of `fill_random_params` or `with_null` can be provided.")
         return prepare_alg_id(oid, fill_random_params=True)
-    if oid in _HASH_PARAMS_NULL:
+    if with_null and oid not in _HASH_PARAMS_NULL:
+        raise ValueError(f"The parameters of {hash_alg} must be absent, `with_null=True` is not possible.")
+    if oid in _HASH_PARAMS_NULL and with_null is not False:
         return prepare_alg_id(oid, value=univ.Null(""))
     return prepare_alg_id(oid)
 
 
+def _refuse_sha3_for_rsa(hash_alg: str) -> None:
+    """Refuse SHA-3 for RSASSA-PSS and MGF1: no RFC defines it (RFC 9688 has PKCS #1 v1.5 and ECDSA only)."""
+    if hash_alg.lower().startswith("sha3_"):
+        raise ValueError(f"Unsupported hash algorithm: {hash_alg}")
+
+
 def prepare_mgf1_alg_id(hash_alg: str, fill_random_params: bool = False) -> rfc5280.AlgorithmIdentifier:
     """Build the ``AlgorithmIdentifier`` for MGF1 over a given hash."""
+    _refuse_sha3_for_rsa(hash_alg)
     alg_id = rfc5280.AlgorithmIdentifier()
     alg_id["algorithm"] = rfc8017.id_mgf1
     alg_id["parameters"] = prepare_hash_alg_id(hash_alg, fill_random_params=fill_random_params)
@@ -200,6 +247,7 @@ def prepare_rsa_pss_alg_id(
     if fill_random_params:
         return prepare_alg_id(rfc9481.id_RSASSA_PSS, fill_random_params=True)
 
+    _refuse_sha3_for_rsa(hash_alg)
     inner_hash_alg_id = prepare_hash_alg_id(hash_alg)
     mgf_alg_id = prepare_mgf1_alg_id(mgf1_hash_alg or hash_alg)
     hash_inst = hash_name_to_instance(hash_alg)
@@ -217,35 +265,55 @@ def prepare_rsa_pss_alg_id(
 
 def prepare_sig_alg_id(
     key: Union[PrivateKey, PublicKey],
-    hash_alg: str = "sha256",
+    hash_alg: Optional[str] = None,
     use_rsa_pss: bool = False,
 ) -> rfc5280.AlgorithmIdentifier:
-    """Build the signature ``AlgorithmIdentifier`` for a traditional signing/verifying key.
+    """Build the signature ``AlgorithmIdentifier`` for a signing or verifying key of any signature family.
 
-    Maps a key plus a digest to the matching signature OID (e.g. a DSA key with
-    ``sha256`` to ``id-dsa-with-sha256``; an EC key with ``sha384`` to
-    ``ecdsa-with-SHA384``). EdDSA keys ignore ``hash_alg`` (Ed25519 / Ed448 carry
-    no separate digest); RSA keys yield a PKCS#1 v1.5 identifier (NULL parameters)
-    unless ``use_rsa_pss`` selects RSASSA-PSS.
+    What ``hash_alg`` does depends on the family of the key:
+
+    * RSA, ECDSA and DSA: it selects the OID, e.g. ``ecdsa-with-SHA384`` for an EC key with ``sha384``. ``None``
+      means ``sha256``.
+    * ML-DSA and SLH-DSA: the hash that has a pre-hash OID for the key selects that OID (HashML-DSA with ``sha512``,
+      HashSLH-DSA with the hash of the parameter set). ``None`` and **every other name give the pure OID**, without
+      an error.
+    * EdDSA, Falcon, HSS, XMSS, XMSSMT and composite: it is ignored, the key has no OID per hash.
+
+    Warning: do not pass the digest algorithm of a CMS SignerInfo on as ``hash_alg`` for an ML-DSA or SLH-DSA key,
+    unless the pre-hash mode is wanted: ``sha512`` with an ML-DSA key gives HashML-DSA. CMS uses only the pure mode
+    (RFC 9882, RFC 9814), which is ``hash_alg=None``.
 
     :param key: The signature key, private or public.
-    :param hash_alg: The digest name (e.g. ``sha256``); ignored for EdDSA keys.
-    :param use_rsa_pss: For an RSA key, build a RSASSA-PSS identifier instead of
-        PKCS#1 v1.5.
-    :raises BadAlg: If the key type / hash combination has no known signature OID.
+    :param hash_alg: The digest name (e.g. ``sha256``), or ``None`` for the default of the key.
+    :param use_rsa_pss: Select RSASSA-PSS instead of PKCS#1 v1.5: ``id-RSASSA-PSS`` for an RSA key, the ``-pss`` OID
+        for a composite key with an RSA half. Ignored for every other key.
+    :raises BadAlg: If the key is not a signature key, if an RSA, ECDSA or DSA key has no OID for the hash, or if
+        a composite key has no OID for the padding (ML-DSA-87 with RSA has only the ``-pss`` OID).
+    :raises ValueError: If RSASSA-PSS is not defined for the hash, see :func:`prepare_rsa_pss_alg_id`.
     """
-    name = get_key_name(key)
-    if name in ("ed25519", "ed448"):
-        return prepare_alg_id(TRAD_SIG_NAME_2_OID[name])
+    if isinstance(key, (CompositeSigPrivateKey, CompositeSigPublicKey)):
+        try:
+            return prepare_alg_id(key.get_oid(use_pss=use_rsa_pss))
+        except InvalidKeyCombination as err:
+            raise BadAlg(f"No signature AlgorithmIdentifier with use_rsa_pss={use_rsa_pss}: {err}") from err
+    if isinstance(key, (PQHashStatefulSigPrivateKey, PQHashStatefulSigPublicKey)):
+        return prepare_alg_id(key.get_oid())
+    if isinstance(key, (PQSignaturePrivateKey, PQSignaturePublicKey)):
+        return prepare_alg_id(PQ_SIG_PRE_HASH_NAME_2_OID.get(f"{key.name}-{hash_alg}", key.get_oid()))
+
+    try:
+        name = get_key_name(key)
+    except ValueError as err:
+        raise BadAlg(f"Not a signature key: {type(key).__name__}.") from err
+    trad_hash_alg = "sha256" if hash_alg is None else hash_alg
     if name == "rsa" and use_rsa_pss:
-        return prepare_rsa_pss_alg_id(hash_alg)
-    oid = TRAD_SIG_NAME_2_OID.get(f"{name}-{hash_alg}")
+        return prepare_rsa_pss_alg_id(trad_hash_alg)
+    # The name of an EdDSA key is the name of its OID; the other names carry the hash.
+    oid = TRAD_SIG_NAME_2_OID.get(name, TRAD_SIG_NAME_2_OID.get(f"{name}-{trad_hash_alg}"))
     if oid is None:
         raise BadAlg(f"No signature AlgorithmIdentifier for a {name!r} key with hash {hash_alg!r}.")
-    if name == "rsa":
-        # RSA PKCS#1 v1.5 carries NULL parameters (RFC 4055 / RFC 8017).
+    if SIG_ALG_OID_2_INFO[oid].params is SigAlgParametersSpec.MUST_BE_NULL:
         return prepare_alg_id(oid, value=univ.Null(""))
-    # ECDSA / DSA — parameters absent (RFC 5758).
     return prepare_alg_id(oid)
 
 
@@ -292,28 +360,78 @@ def generate_key(algorithm: str = "hss", **params):
     return PQKeyFactory.generate_key_by_name(name, **params)
 
 
-def _curve_oid_to_name(oid: univ.ObjectIdentifier) -> str:
-    """Best-effort EC curve OID → name lookup."""
-    from pyasn1_alt_modules import rfc5639  # pylint: disable=import-outside-toplevel
+def _generate_replacement_key(source: PublicKey, name: str) -> PrivateKey:
+    if name in {"rsa", "rsa-kem"}:
+        params = {}
+        if isinstance(source, (RSAPublicKey, RSAEncapKey)):
+            numbers = source.public_numbers() if isinstance(source, RSAPublicKey) else source.public_numbers
+            params = {"length": numbers.n.bit_length(), "public_exponent": numbers.e}
+        rsa_key = TradKeyFactory.generate_rsa_key(**params)
+        return RSADecapKey(rsa_key) if name == "rsa-kem" else rsa_key
+    if name in {"dhkem", "ecdh-kem"}:
+        curve = "secp256r1"
+        if isinstance(source, DHKEMPublicKey):
+            curve = source.curve_name
+        elif isinstance(source, ec.EllipticCurvePublicKey):
+            curve = source.curve.name
+        elif isinstance(source, X25519PublicKey):
+            curve = "x25519"
+        elif isinstance(source, X448PublicKey):
+            curve = "x448"
+        return DHKEMPrivateKey.generate_key(curve, use_rfc9180=name == "dhkem")
+    if name in {"ec", "ecc", "ecdsa", "ecdh"}:
+        curve = source.curve.name if isinstance(source, ec.EllipticCurvePublicKey) else None
+        if isinstance(source, DHKEMPublicKey) and source.curve_name not in {"x25519", "x448"}:
+            curve = source.curve_name
+        return TradKeyFactory.generate_trad_key(name, curve=curve)
+    if name == "dh" and isinstance(source, DHPublicKey):
+        return DHPrivateKey.generate(p=source.p, g=source.g, q=source.q)
+    if name == "dsa" and isinstance(source, DSAPublicKey):
+        return TradKeyFactory.generate_trad_key(name, length=source.key_size, domain=(source.p, source.q, source.g))
+    if name in TradKeyFactory.supported_algorithms():
+        return TradKeyFactory.generate_trad_key(name)
+    if isinstance(source, HSSPublicKey) and name in {source.name, "hss"}:
+        return generate_key(source.name, levels=source.levels)
+    return generate_key(name)
 
-    table: Dict[univ.ObjectIdentifier, str] = {
-        rfc5480.secp192r1: "secp192r1",
-        rfc5480.secp224r1: "secp224r1",
-        rfc5480.secp256r1: "secp256r1",
-        rfc5480.secp384r1: "secp384r1",
-        rfc5480.secp521r1: "secp521r1",
-        rfc5639.brainpoolP256r1: "brainpoolP256r1",
-        rfc5639.brainpoolP384r1: "brainpoolP384r1",
-        rfc5639.brainpoolP512r1: "brainpoolP512r1",
-    }
-    if oid in table:
-        return table[oid]
-    raise ValueError(f"Unsupported EC curve OID: {oid}")
+
+def generate_different_public_key(
+    key_source: Union[PrivateKey, PublicKey], algorithm: Optional[str] = None
+) -> PublicKey:
+    """Generate a fresh public key of the source type, or of an explicitly requested algorithm.
+
+    The source is a public or private key object. The default retains RSA size
+    and exponent, EC curve, DH/DSA domain, and the PQ or hybrid parameter set.
+    HSS retains the public root parameter set and depth; the factory uses that
+    parameter set at each level, since other levels are not encoded in the
+    public key. No source secret or signing state is reused.
+    """
+    source = key_source.public_key() if isinstance(key_source, PrivateKey) else key_source
+    if not isinstance(source, PublicKey):
+        raise TypeError("key_source must be a supported public or private key object.")
+    if algorithm is not None:
+        name = algorithm.lower()
+    elif isinstance(source, DHPublicKey):
+        name = "dh"
+    elif isinstance(source, DHKEMPublicKey):
+        name = "dhkem" if source.use_rfc9180 else "ecdh-kem"
+    else:
+        name = get_key_name(source)
+    for _ in range(100):
+        candidate = _generate_replacement_key(source, name).public_key()
+        if not _same_public_key(source, candidate):
+            return candidate
+    raise ValueError("Failed to generate a different public key.")
 
 
 def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
-    """Generate an RSA / ECDSA / EdDSA / X25519 / X448 key from an alg_id."""
+    """Generate a DSA / RSA / ECDSA / EdDSA / X25519 / X448 key from an alg_id."""
     oid = alg_id["algorithm"]
+    trad_name = TradKeyFactory.trad_algorithm_name(oid)
+    if trad_name is not None:
+        if alg_id["parameters"].isValue:
+            raise BadAlg(f"Generating a {trad_name.upper()} key for given domain parameters is not supported.")
+        return TradKeyFactory.generate_trad_key(trad_name)
     if oid == rfc9481.id_Ed25519:
         return TradKeyFactory.generate_trad_key("ed25519")
     if oid == rfc9481.id_Ed448:
@@ -331,8 +449,8 @@ def _generate_trad_key_from_alg_id(alg_id: rfc5280.AlgorithmIdentifier) -> Any:
             curve_oid_obj, rest = try_decode_pyasn1(substrate, rfc5480.ECParameters())
             if rest:
                 raise BadAsn1Data("ECParameters")
-            curve_name = _curve_oid_to_name(curve_oid_obj["namedCurve"])
-            return ec.generate_private_key(curve=get_curve_instance(curve_name))
+            curve_name = get_curve_name_by_oid(curve_oid_obj["namedCurve"])
+            return TradKeyFactory.generate_trad_key("ecdsa", curve=curve_name)
         return TradKeyFactory.generate_trad_key("ecdsa")
     raise BadAlg(f"Cannot generate traditional key for OID: {may_return_oid_to_name(oid)}.")
 
@@ -366,11 +484,34 @@ def save_key(
     key,
     path: str,
     password: Optional[str] = "11111",
-    save_type: str = "seed",
+    save_type: Optional[str] = None,
 ) -> None:
-    """Write ``key`` to ``path`` as a (optionally encrypted) PEM file."""
-    if not isinstance(key, (PQHashStatefulSigPrivateKey, PQSignaturePrivateKey, PQKEMPrivateKey, HybridPrivateKey)):
+    """Write ``key`` to ``path`` as a (optionally encrypted) PEM file.
+
+    :param key: The private key.
+    :param path: The file to write.
+    :param password: The password, or an empty value for an unencrypted file.
+    :param save_type: ``"seed"``, ``"raw"`` or ``"seed_and_raw"``. By default the seed form for a key type whose
+        standard defines one, and otherwise the private key itself, as RFC 9909 Section 7 requires for SLH-DSA.
+        For SLH-DSA, ``"seed_and_raw"`` writes the same as ``"raw"``. Ignored for Chempat and composite FrodoKEM
+        keys, which have a single private key form. Composite ML-DSA and ML-KEM keys have only the seed form.
+    :raises ValueError: If ``save_type`` is not ``"seed"`` for a composite ML-DSA or ML-KEM key.
+    """
+    if not isinstance(
+        key,
+        (
+            PQHashStatefulSigPrivateKey,
+            PQSignaturePrivateKey,
+            PQKEMPrivateKey,
+            HybridPrivateKey,
+            DHPrivateKey,
+            DSAPrivateKey,
+        ),
+    ):
         raise NotImplementedError(f"{type(key).__name__}: {NOT_IMPLEMENTED_HINT}")
+
+    if save_type is None:
+        save_type = _one_asymmetric_key_save_type(key, None).value
 
     if password:
         enc_alg: Union[serialization.NoEncryption, serialization.BestAvailableEncryption] = (
@@ -385,7 +526,7 @@ def save_key(
             save_type=save_type,
             version=1,
         )
-    elif isinstance(key, PQHashStatefulSigPrivateKey):
+    elif isinstance(key, (PQHashStatefulSigPrivateKey, DHPrivateKey, DSAPrivateKey)):
         del save_type  # ignored
         data = key.private_bytes(
             encoding=serialization.Encoding.PEM,
@@ -417,6 +558,131 @@ def save_key(
         fh.write(data)
 
 
+def _one_asymmetric_key_save_type(private_key: PrivateKey, requested: Optional[Union[str, KeySaveType]]) -> KeySaveType:
+    # A composite key uses the PQ component's seed, not its expanded secret, except for FrodoKEM, where it is the
+    # other way round. The composite loader splits off that fixed-size part first.
+    material = private_key.pq_key if isinstance(private_key, ChempatPrivateKey) else private_key
+    if isinstance(material, AbstractCompositePrivateKey):
+        allowed = (KeySaveType.RAW if isinstance(material.pq_key, FrodoKEMPrivateKey) else KeySaveType.SEED,)
+    elif isinstance(material, (MLDSAPrivateKey, MLKEMPrivateKey, XWingPrivateKey)):
+        allowed = (KeySaveType.SEED, KeySaveType.RAW, KeySaveType.SEED_AND_RAW)
+    elif isinstance(material, FrodoKEMPrivateKey):
+        # The existing loader distinguishes seed and expanded forms by length.
+        allowed = (KeySaveType.SEED, KeySaveType.RAW)
+    else:
+        allowed = (KeySaveType.RAW,)
+    selected = allowed[0] if requested is None else KeySaveType.get(requested)
+    if selected not in allowed:
+        raise ValueError(f"{type(private_key).__name__} does not support {selected.value!r} in OneAsymmetricKey.")
+    return selected
+
+
+def prepare_one_asymmetric_key(
+    private_key: PrivateKey,
+    public_key: Optional[PublicKey] = None,
+    version: Union[int, str] = "v2",
+    *,
+    key_save_type: Optional[Union[str, KeySaveType]] = None,
+    include_public_key: Optional[bool] = None,
+) -> rfc5958.OneAsymmetricKey:
+    """Build an unencrypted RFC 5958 OneAsymmetricKey without writing a file.
+
+    ``v1`` (0) omits the public key and ``v2`` (1) includes it. An explicit
+    public key must match the one held or derived by ``private_key``. An omitted
+    save type uses the seed form for keys with a seed encoding, and the sole
+    supported encoding otherwise. Explicit requests never fall back to another
+    format. The returned structure contains secret material.
+    """
+    if isinstance(version, str):
+        if version not in ("v1", "v2"):
+            raise ValueError("OneAsymmetricKey version must be 'v1', 'v2', 0 or 1.")
+        version = 0 if version == "v1" else 1
+    if not isinstance(version, int) or isinstance(version, bool) or version not in (0, 1):
+        raise ValueError("OneAsymmetricKey version must be 'v1', 'v2', 0 or 1.")
+    include = version == 1
+    if (include_public_key is not None and include_public_key is not include) or (
+        not include and public_key is not None
+    ):
+        raise ValueError("OneAsymmetricKey v1 omits publicKey and v2 includes it.")
+    if not isinstance(private_key, PrivateKey):
+        raise TypeError("private_key must be a supported private key object.")
+    if public_key is not None:
+        if not isinstance(public_key, PublicKey):
+            raise TypeError("public_key must be a supported public key object.")
+        if not _same_public_key(private_key.public_key(), public_key):
+            raise InvalidKeyData("Public key does not match the private key.")
+
+    save_type = _one_asymmetric_key_save_type(private_key, key_save_type)
+    if isinstance(private_key, HybridPrivateKey):
+        if (
+            not include
+            and isinstance(private_key, ChempatPrivateKey)
+            and not isinstance(private_key.pq_key, (MLKEMPrivateKey, FrodoKEMPrivateKey))
+        ):
+            raise ValueError("This Chempat key requires its public key for reloading; use v2.")
+        der = HybridKeyFactory.save_private_key_one_asym_key(
+            private_key, version=version, save_type=save_type, include_public_key=include
+        )
+    elif isinstance(private_key, (PQKEMPrivateKey, PQSignaturePrivateKey)):
+        der = PQKeyFactory.save_private_key_one_asym_key(
+            private_key, version=version, save_type=save_type, include_public_key=include
+        )
+    else:
+        # Traditional and stateful serializers already define the correct inner
+        # key value and algorithm parameters (including current signing state).
+        der = private_key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+    value, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
+    if rest:
+        raise BadAsn1Data("OneAsymmetricKey")
+    value["version"] = version
+    if include and not value["publicKey"].isValue:
+        spki = subject_public_key_info_from_pubkey(private_key.public_key())
+        value["publicKey"] = prepare_bit_string(spki["subjectPublicKey"].asOctets(), target=value["publicKey"])
+    if not include:
+        value.setComponentByName("publicKey")
+    return value
+
+
+def private_key_to_private_numbers(private_key: PrivateKey) -> bytes:
+    """Export the seed or algorithm-specific private value (not a universal seed format).
+
+    EC and finite-field DH return a minimal unsigned scalar; DSA returns a DER
+    INTEGER; RSA returns DER PKCS#1. EdDSA and XDH return raw private bytes.
+    ML-DSA, ML-KEM, FrodoKEM and X-Wing require a retained seed; an
+    expanded-only key must not silently return a different representation.
+    SLH-DSA returns its seed, the first 3n octets of the private key.
+    Other PQ keys return raw material, and other hybrids their serialized
+    private value. Stateful signatures return current serialized signer state;
+    never use it to create two active signers or treat it as a keygen seed.
+    The result is secret, and some encodings need external algorithm parameters
+    or a public key to reconstruct the object.
+    """
+    if isinstance(
+        private_key, (MLDSAPrivateKey, MLKEMPrivateKey, SLHDSAPrivateKey, FrodoKEMPrivateKey, XWingPrivateKey)
+    ):
+        return private_key.private_numbers()
+    if isinstance(private_key, (ec.EllipticCurvePrivateKey, DHPrivateKey)):
+        scalar = private_key.x if isinstance(private_key, DHPrivateKey) else private_key.private_numbers().private_value
+        return scalar.to_bytes((scalar.bit_length() + 7) // 8, "big")
+    if isinstance(private_key, DSAPrivateKey):
+        return encode_to_der(univ.Integer(private_key.x))
+    if isinstance(private_key, RSAPrivateKey):
+        return private_key.private_bytes(
+            serialization.Encoding.DER, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption()
+        )
+    if isinstance(private_key, (ed25519.Ed25519PrivateKey, ed448.Ed448PrivateKey, X25519PrivateKey, X448PrivateKey)):
+        return private_key.private_bytes_raw()
+    if isinstance(private_key, (RSADecapKey, DHKEMPrivateKey)):
+        return private_key.encode()
+    if isinstance(private_key, (PQHashStatefulSigPrivateKey, PQKEMPrivateKey, PQSignaturePrivateKey)):
+        return private_key.private_bytes_raw()
+    if isinstance(private_key, HybridPrivateKey):
+        return prepare_one_asymmetric_key(private_key)["privateKey"].asOctets()
+    raise TypeError(f"Expected a supported private key, got {type(private_key).__name__}.")
+
+
 def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
     alg_id = one_asym_key["privateKeyAlgorithm"]
     oid = alg_id["algorithm"]
@@ -428,19 +694,65 @@ def _load_private_key_from_one_asym_key(one_asym_key: rfc5958.OneAsymmetricKey):
         return PQKeyFactory.from_one_asym_key(one_asym_key)
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.from_one_asym_key(one_asym_key)
+    if TradKeyFactory.is_trad_oid(oid):
+        return TradKeyFactory.load_private_key_from_one_asym_key(one_asym_key)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
 
 
+def load_private_key_from_one_asym_key(data: Union[bytes, rfc5958.OneAsymmetricKey]):
+    """Load a private key from a ``OneAsymmetricKey`` (DER bytes or a decoded structure).
+
+    :raises InvalidKeyData: If DER bytes do not decode to a ``OneAsymmetricKey``.
+    :raises BadAsn1Data: If DER bytes have a remainder.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    if isinstance(data, (bytes, bytearray)):
+        try:
+            one_asym_key, rest = try_decode_pyasn1(bytes(data), rfc5958.OneAsymmetricKey())
+        except Exception as exc:  # noqa: BLE001
+            raise InvalidKeyData("Failed to decode OneAsymmetricKey.") from exc
+        if rest:
+            raise BadAsn1Data("OneAsymmetricKey")
+    else:
+        one_asym_key = data
+    return _load_private_key_from_one_asym_key(one_asym_key)
+
+
+def _decode_key_block(block: bytes, filepath: str) -> bytes:
+    """Return the DER bytes of a block that ``read_pem_block`` found."""
+    try:
+        return decode_pem_string(block)
+    except ValueError as exc:
+        raise InvalidKeyData(f"The key in {filepath} is not valid base64.") from exc
+
+
 def load_private_key_from_file(filepath: str, password: Optional[str] = "11111"):
-    """Load a private key from a PEM file (PKCS#8 or plain)."""
-    with open(filepath, "rb") as fh:
-        raw = fh.read()
-    if b"-----BEGIN ENCRYPTED PRIVATE KEY-----" in raw:
+    """Load the first private key of a PEM file (PKCS#8, encrypted or plain).
+
+    The label of the PEM block is ``PRIVATE KEY`` or ends with it. Text, comments and other blocks around the key are
+    ignored. A file with only the base64 text of an unencrypted key is read too.
+
+    A ``<NAME> PRIVATE KEY`` block that the cmp-test-suite encrypted (``Proc-Type`` and ``DEK-Info`` headers) is
+    also read, if its label is ``AES-256-CBC``.
+
+    :raises InvalidKeyData: If the file has no private key, if its PEM block is malformed, or if an encrypted key
+        cannot be decrypted or loaded. In the last case the message is the same for a wrong password, a damaged file
+        and an unsupported key type, see ``load_encrypted_private_key``.
+    :raises ValueError: If the key is encrypted and the password is ``None`` or the encryption is not supported.
+    :raises NotImplementedError: For an unencrypted key of a type the loaders do not support.
+    """
+    block = read_pem_block(filepath, "PRIVATE KEY")
+    if block.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----"):
         if password is None:
             raise ValueError("Password required to decrypt PKCS#8 encrypted private key.")
-        der = decrypt_private_key_pkcs8_pem(pem_data=raw, password=password)
-    else:
-        der = load_and_decode_pem_file(filepath)
+        return load_encrypted_private_key(
+            _decode_key_block(block, filepath), password, load_private_key_from_one_asym_key
+        )
+    if block.startswith(b"-----BEGIN ") and LEGACY_ENCRYPTED_PEM_HEADER in block:
+        if password is None:
+            raise ValueError("Password required to decrypt the encrypted private key.")
+        return load_legacy_encrypted_private_key(block, password, load_private_key_from_one_asym_key)
+    der = _decode_key_block(block, filepath)
     try:
         one_asym_key, rest = try_decode_pyasn1(der, rfc5958.OneAsymmetricKey())
     except Exception as exc:  # noqa: BLE001
@@ -450,15 +762,22 @@ def load_private_key_from_file(filepath: str, password: Optional[str] = "11111")
     return _load_private_key_from_one_asym_key(one_asym_key)
 
 
-def load_public_key_from_file(filepath: str):
-    """Load a public key from a PEM ``SubjectPublicKeyInfo`` file."""
-    der = load_and_decode_pem_file(filepath)
-    try:
-        spki, rest = try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())
-    except Exception as exc:  # noqa: BLE001
-        raise InvalidKeyData(f"Failed to decode SubjectPublicKeyInfo from {filepath}.") from exc
-    if rest:
-        raise BadAsn1Data("SubjectPublicKeyInfo")
+def load_public_key_from_spki(data: Union[bytes, rfc5280.SubjectPublicKeyInfo]):
+    """Load a public key from a ``SubjectPublicKeyInfo`` (DER bytes or a decoded structure).
+
+    :raises InvalidKeyData: If DER bytes do not decode to a ``SubjectPublicKeyInfo``.
+    :raises BadAsn1Data: If DER bytes have a remainder.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    if isinstance(data, (bytes, bytearray)):
+        try:
+            spki, rest = try_decode_pyasn1(bytes(data), rfc5280.SubjectPublicKeyInfo())
+        except Exception as exc:  # noqa: BLE001
+            raise InvalidKeyData("Failed to decode SubjectPublicKeyInfo.") from exc
+        if rest:
+            raise BadAsn1Data("SubjectPublicKeyInfo")
+    else:
+        spki = data
     oid = spki["algorithm"]["algorithm"]
     if oid in PQ_STATEFUL_HASH_SIG_OID_2_NAME:
         require_oqs_if_needed(PQ_STATEFUL_HASH_SIG_OID_2_NAME[oid])
@@ -468,7 +787,29 @@ def load_public_key_from_file(filepath: str):
         return PQKeyFactory.load_public_key_from_spki(spki)
     if HybridKeyFactory.is_hybrid_oid(oid):
         return HybridKeyFactory.load_hybrid_public_key_from_spki(spki)
+    if TradKeyFactory.is_trad_oid(oid):
+        return TradKeyFactory.load_public_key_from_spki(spki)
     raise NotImplementedError(f"Algorithm {may_return_oid_to_name(oid)}: {NOT_IMPLEMENTED_HINT}")
+
+
+def load_public_key_from_file(filepath: str):
+    """Load the first public key of a PEM file (``SubjectPublicKeyInfo``).
+
+    The label of the PEM block is ``PUBLIC KEY`` or ends with it. Text, comments and other blocks around the key are
+    ignored. A file with only the base64 text of a key is read too.
+
+    :raises InvalidKeyData: If the file has no public key or the key is malformed.
+    :raises BadAsn1Data: If data follows the ``SubjectPublicKeyInfo`` inside the block.
+    :raises NotImplementedError: For key types the loaders do not support.
+    """
+    der = _decode_key_block(read_pem_block(filepath, "PUBLIC KEY"), filepath)
+    try:
+        spki, rest = try_decode_pyasn1(der, rfc5280.SubjectPublicKeyInfo())
+    except Exception as exc:  # noqa: BLE001
+        raise InvalidKeyData(f"Failed to decode SubjectPublicKeyInfo from {filepath}.") from exc
+    if rest:
+        raise BadAsn1Data("SubjectPublicKeyInfo")
+    return load_public_key_from_spki(spki)
 
 
 def _stateful_hash_filename_to_algorithm(filename: str) -> Optional[str]:
@@ -498,10 +839,9 @@ def load_pq_stfl_keys_from_dir(
         algorithm = _stateful_hash_filename_to_algorithm(entry)
         if algorithm is None:
             continue
-        if not OQS_AVAILABLE and is_xmss_or_xmssmt(algorithm):
-            skipped_xmss += 1
-            continue
         try:
+            # Checked before the file is read: an encrypted file does not tell why it cannot be loaded.
+            require_oqs_if_needed(algorithm)
             loaded = load_private_key_from_file(path, password=password)
         except MissingOQSDependencyError:
             skipped_xmss += 1
@@ -522,8 +862,33 @@ def load_pq_stfl_keys_from_dir(
 # ---------------------------------------------------------------------------
 
 
-_STFL_FAMILIES = ("hss", "xmss", "xmssmt")
-_PQ_FAMILIES = ("ml-dsa", "slh-dsa", "falcon", "ml-kem", "frodokem", "mceliece", "sntrup761")
+def get_pq_stateful_sig_index_from_sig(
+    signature: bytes,
+    key: PQHashStatefulSigPrivateKey | PQHashStatefulSigPublicKey,
+    return_lms_index: bool = False,
+) -> int:
+    """Extract the index used by an XMSS, XMSSMT, or HSS/LMS signature.
+
+    By default, HSS returns a hierarchy-wide index for keys with the same LMS tree
+    height at every level, not just the leaf in the bottom tree. Set
+    ``return_lms_index=True`` to return that bottom leaf instead. This flag has no
+    effect for XMSS or XMSSMT. Use the hierarchy-wide index to track HSS reuse.
+
+    This function does not verify the signature or establish which key made it.
+    Verify the signature before recording its index as used.
+
+    :raises ValueError: If the signature encoding cannot be parsed.
+    :raises InvalidSignature: If the index or HSS hierarchy is inconsistent with the key.
+    :raises NotImplementedError: If the key type is unsupported or a global HSS index
+        is requested for a signature with different LMS tree heights.
+    """
+    if isinstance(key, PQHashStatefulSigPrivateKey):
+        key = key.public_key()
+    if isinstance(key, HSSPublicKey):
+        return compute_hss_signature_index(signature, key, return_lms_index=return_lms_index)
+    if isinstance(key, PQHashStatefulSigPublicKey):
+        return key.get_leaf_index(signature)
+    raise NotImplementedError(f"Unsupported key type for signature index extraction. Got: {type(key).__name__}")
 
 
 def get_supported_pq_stfl_algorithms(
@@ -533,33 +898,27 @@ def get_supported_pq_stfl_algorithms(
 
     ``family=None`` → ``{"hss": [...], "xmss": [...], "xmssmt": [...]}``.
     """
-    if family is not None and family not in _STFL_FAMILIES:
-        raise ValueError(f"Unknown family {family!r}. Valid families: {list(_STFL_FAMILIES)}")
     families = PQStatefulSigFactory.get_algorithms_by_family()
-    snapshot: Dict[str, List[str]] = {f: list(families.get(f, [])) for f in _STFL_FAMILIES}
     if family is None:
-        return snapshot
-    return snapshot[family]
+        return families
+    if family not in families:
+        raise ValueError(f"Unknown family {family!r}. Valid families: {list(families)}")
+    return families[family]
 
 
 def get_supported_pq_algorithms(
     family: Optional[str] = None,
 ) -> Union[Dict[str, List[str]], List[str]]:
     """Return supported PQ signature + KEM algorithms (excluding stateful-hash)."""
-    if family is not None and family not in _PQ_FAMILIES:
-        raise ValueError(f"Unknown family {family!r}. Valid families: {list(_PQ_FAMILIES)}")
-    snapshot: Dict[str, List[str]] = {f: [] for f in _PQ_FAMILIES}
-    snapshot["ml-dsa"] = sorted(ML_DSA_NAME_2_OID.keys())
-    snapshot["ml-kem"] = sorted(ML_KEM_NAME_2_OID.keys())
-    snapshot["slh-dsa"] = sorted(SLH_DSA_NAME_2_OID.keys())
-    if OQS_AVAILABLE:
-        snapshot["falcon"] = sorted(FALCON_NAME_2_OID.keys())
-        snapshot["frodokem"] = sorted(FRODOKEM_NAME_2_OID.keys())
-        snapshot["mceliece"] = sorted(MCELIECE_NAME_2_OID.keys())
-        snapshot["sntrup761"] = ["sntrup761"]
+    families = {
+        name: sorted(alg for alg in algorithms if OQS_AVAILABLE or not algorithm_needs_oqs(alg))
+        for name, algorithms in PQKeyFactory.get_algorithms_by_family().items()
+    }
     if family is None:
-        return snapshot
-    return snapshot[family]
+        return families
+    if family not in families:
+        raise ValueError(f"Unknown family {family!r}. Valid families: {list(families)}")
+    return families[family]
 
 
 def get_key_name(key: Union[PrivateKey, PublicKey]) -> str:
@@ -572,6 +931,50 @@ def get_key_name(key: Union[PrivateKey, PublicKey]) -> str:
     raise ValueError(f"Unknown key class: {cls_name!r}.")
 
 
+def _public_key_der(key: PublicKey) -> bytes:
+    return key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def _same_public_key(first: PublicKey, second: PublicKey) -> bool:
+    if isinstance(first, DHKEMPublicKey) or isinstance(second, DHKEMPublicKey):
+        # A standalone DH key and its KEM wrapper serialize to the same SPKI.
+        if not isinstance(first, DHKEMPublicKey) or not isinstance(second, DHKEMPublicKey):
+            return False
+        if first.use_rfc9180 != second.use_rfc9180:
+            return False
+    return _public_key_der(first) == _public_key_der(second)
+
+
+def _same_key_material(first: PublicKey, second: PublicKey) -> bool:
+    if isinstance(first, (RSAPublicKey, RSAEncapKey)) and isinstance(second, (RSAPublicKey, RSAEncapKey)):
+        left = first.public_numbers if isinstance(first, RSAEncapKey) else first.public_numbers()
+        right = second.public_numbers if isinstance(second, RSAEncapKey) else second.public_numbers()
+        return left == right
+    return _public_key_der(first) == _public_key_der(second)
+
+
+def check_public_key_is_not_unique(first: PublicKey, second: PublicKey, *, strict: bool = True) -> bool:
+    """Return whether the keys reuse public key material.
+
+    With ``strict=False``, compare complete keys, including their algorithms.
+    In strict mode, also detect either shared hybrid component. A component and
+    its standalone key match even if RSA-KEM or DHKEM wraps one of them.
+    """
+    if not strict:
+        return _same_public_key(first, second)
+    left = (first.pq_key, first.trad_key) if isinstance(first, (HybridKEMPublicKey, HybridSigPublicKey)) else (first,)
+    right = (
+        (second.pq_key, second.trad_key) if isinstance(second, (HybridKEMPublicKey, HybridSigPublicKey)) else (second,)
+    )
+    return any(_same_key_material(a, b) for a in left for b in right)
+
+
+def check_if_private_key_in_list(keys: Iterable[PrivateKey], key: PrivateKey) -> bool:
+    """Detect reuse of ``key`` or one of its hybrid components without exporting private material."""
+    candidate = key.public_key()
+    return any(check_public_key_is_not_unique(existing.public_key(), candidate) for existing in keys)
+
+
 # ---------------------------------------------------------------------------
 # SPKI builders
 # ---------------------------------------------------------------------------
@@ -579,18 +982,17 @@ def get_key_name(key: Union[PrivateKey, PublicKey]) -> str:
 
 def _is_private_key(key: object) -> bool:
     """Return True if ``key`` is a private key (has a ``public_key()`` method)."""
-    from cryptography.hazmat.primitives.asymmetric import dsa, ed25519, ed448, x25519, x448  # noqa
-
     return isinstance(
         key,
         (
             RSAPrivateKey,
-            dsa.DSAPrivateKey,
+            DHPrivateKey,
+            DSAPrivateKey,
             ec.EllipticCurvePrivateKey,
             ed25519.Ed25519PrivateKey,
             ed448.Ed448PrivateKey,
-            x25519.X25519PrivateKey,
-            x448.X448PrivateKey,
+            X25519PrivateKey,
+            X448PrivateKey,
         ),
     ) or hasattr(key, "_export_private_key")
 
@@ -968,4 +1370,7 @@ __all__ = [
     # Negative-test helpers
     "manipulate_sig_based_on_key",
     "modify_pq_stateful_sig_private_key",
+    # Loading
+    "load_private_key_from_one_asym_key",
+    "load_public_key_from_spki",
 ]

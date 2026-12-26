@@ -15,14 +15,19 @@ Trimmed copy of ``cmp-test-suite/resources/oidutils.py`` and
 catalogue (hybrid, composite, chempat, traditional) lives in the source repo.
 """
 
-from typing import Dict, Optional, Union
+import dataclasses
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Dict, Mapping, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from pyasn1.type import univ
-from pyasn1_alt_modules import rfc4055, rfc5480, rfc5990, rfc8017, rfc9480, rfc9481, rfc9688, rfc9708
+from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc5990, rfc8017, rfc9480, rfc9481, rfc9688, rfc9708
 
+from keyutils_py.asn1utils import try_decode_pyasn1
 from keyutils_py.enums import SigAlgParametersSpec
+from keyutils_py.exceptions import BadAlg, BadSigAlgIDParams
 
 # ---------------------------------------------------------------------------
 # Base OID prefixes
@@ -152,7 +157,7 @@ FALCON_OID_2_NAME = {y: x for x, y in FALCON_NAME_2_OID.items()}
 
 
 # ---------------------------------------------------------------------------
-# SNTRUP761 / McEliece / FrodoKEM (oqs-only test-suite OIDs)
+# SNTRUP761 / McEliece (oqs-only test-suite OIDs)
 # ---------------------------------------------------------------------------
 
 id_ntru = f"{id_kem_test_suite}.1"
@@ -168,14 +173,25 @@ MCELIECE_NAME_2_OID = {
 }
 MCELIECE_OID_2_NAME = {y: x for x, y in MCELIECE_NAME_2_OID.items()}
 
-id_frodokem = f"{id_kem_test_suite}.3"
+# ---------------------------------------------------------------------------
+# FrodoKEM (ISO/IEC 18033-2 KEM arc of
+# draft-ietf-lamps-frodokem-certificates-01). FrodoKEM-640 is not assigned
+# an OID by that arc and is not supported here.
+#
+# Note: the eFrodoKEM-976/1344 variants (.3 and .4 for SHAKE, .7 and .8 for AES in
+# version -00) are not in the draft since -01: eFrodoKEM allows at most 256 ciphertexts
+# per public key, which a certificate cannot enforce. They are intentionally not
+# implemented, although liboqs provides them.
+
+# Composite FrodoKEM: see _COMPOSITE_KEM_FRODOKEM_NAMES below.
+# ---------------------------------------------------------------------------
+
+id_frodokem = "1.0.18033.2.2.7"
 FRODOKEM_NAME_2_OID = {
-    "frodokem-640-aes": univ.ObjectIdentifier(f"{id_frodokem}.1"),
-    "frodokem-640-shake": univ.ObjectIdentifier(f"{id_frodokem}.2"),
-    "frodokem-976-aes": univ.ObjectIdentifier(f"{id_frodokem}.3"),
-    "frodokem-976-shake": univ.ObjectIdentifier(f"{id_frodokem}.4"),
-    "frodokem-1344-aes": univ.ObjectIdentifier(f"{id_frodokem}.5"),
-    "frodokem-1344-shake": univ.ObjectIdentifier(f"{id_frodokem}.6"),
+    "frodokem-976-shake": univ.ObjectIdentifier(f"{id_frodokem}.1"),
+    "frodokem-1344-shake": univ.ObjectIdentifier(f"{id_frodokem}.2"),
+    "frodokem-976-aes": univ.ObjectIdentifier(f"{id_frodokem}.5"),
+    "frodokem-1344-aes": univ.ObjectIdentifier(f"{id_frodokem}.6"),
 }
 FRODOKEM_OID_2_NAME = {y: x for x, y in FRODOKEM_NAME_2_OID.items()}
 
@@ -235,6 +251,10 @@ _HASH_NAME_2_OID = {
     "sha512": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.3"),
     "shake128": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.11"),
     "shake256": univ.ObjectIdentifier("2.16.840.1.101.3.4.2.12"),
+    "sha3_224": rfc9688.id_sha3_224,
+    "sha3_256": rfc9688.id_sha3_256,
+    "sha3_384": rfc9688.id_sha3_384,
+    "sha3_512": rfc9688.id_sha3_512,
 }
 
 _HASH_OID_2_NAME = {oid: name for name, oid in _HASH_NAME_2_OID.items()}
@@ -249,22 +269,12 @@ def sha_alg_name_to_oid(name: str) -> univ.ObjectIdentifier:
 
 
 def compute_hash(alg_name: str, data: bytes) -> bytes:
-    """Compute a digest using ``cryptography`` primitives. Mirrors source helper."""
-    name = alg_name.lower()
-    if name == "sha224":
-        digest = hashes.Hash(hashes.SHA224())
-    elif name == "sha256":
-        digest = hashes.Hash(hashes.SHA256())
-    elif name == "sha384":
-        digest = hashes.Hash(hashes.SHA384())
-    elif name == "sha512":
-        digest = hashes.Hash(hashes.SHA512())
-    elif name == "shake128":
-        digest = hashes.Hash(hashes.SHAKE128(32))
-    elif name == "shake256":
-        digest = hashes.Hash(hashes.SHAKE256(64))
-    else:
-        raise ValueError(f"Unsupported hash algorithm: {alg_name}")
+    """Return the digest of ``data`` for a name that :func:`sha_alg_name_to_oid` knows.
+
+    SHAKE128 gives 32 octets and SHAKE256 64.
+    """
+    sha_alg_name_to_oid(alg_name)  # hash_name_to_instance alone also takes e.g. "rsa-sha256"
+    digest = hashes.Hash(hash_name_to_instance(alg_name.lower()))
     digest.update(data)
     return digest.finalize()
 
@@ -295,7 +305,8 @@ def get_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
     """Return the hash-algorithm name for ``oid``, or ``None``.
 
     Recognises plain SHA / SHA-3 / SHAKE OIDs, as well as the embedded
-    pre-hash hint in ML-DSA / SLH-DSA pre-hash OIDs.
+    pre-hash hint in ML-DSA / SLH-DSA pre-hash OIDs. The pure ML-DSA / SLH-DSA
+    OIDs name no hash.
     """
     if oid in _HASH_OID_2_NAME:
         return _HASH_OID_2_NAME[oid]
@@ -304,8 +315,6 @@ def get_hash_from_oid(oid: univ.ObjectIdentifier) -> Optional[str]:
     if oid in SLH_DSA_PRE_HASH_OID_2_NAME:
         name = SLH_DSA_PRE_HASH_OID_2_NAME[oid]
         return name.rsplit("-", 1)[-1]
-    if oid in SLH_DSA_OID_2_NAME:
-        return SLH_DSA_HASH_MAPPING.get(SLH_DSA_OID_2_NAME[oid])
     return None
 
 
@@ -322,6 +331,9 @@ id_composite_kem_test_suite = f"{id_hybrid_kems_test_suite}.1"
 
 # RSA-KEM SPKI OID (RFC 9690)
 id_rsa_kem_spki = univ.ObjectIdentifier("1.2.840.113549.1.9.16.3")
+
+# PKCS #3 dhKeyAgreement: no constant in pyasn1-alt-modules (X9.42 keys use rfc3279.dhpublicnumber).
+dh_key_agreement = univ.ObjectIdentifier("1.2.840.113549.1.3.1")
 
 # XWing
 XWING_OID_STR = "1.3.6.1.4.1.62253.25722"
@@ -384,6 +396,25 @@ _COMPOSITE_KEM_MLKEM_NAMES = [
 ]
 
 COMPOSITE_KEM_NAME_2_OID = {name: id_compSig_base + (i,) for i, name in enumerate(_COMPOSITE_KEM_MLKEM_NAMES, start=55)}
+
+# Composite FrodoKEM (draft-song-lamps-pq-composite-frodokem-02, Section 5.1). IANA has not assigned the OIDs
+# (TBD1 to TBD8) yet: these are the prototype OIDs of Appendix B, in the order of the draft. They will change.
+id_composite_frodokem_prototype = univ.ObjectIdentifier("1.3.6.1.4.1.22554.5.12")
+
+_COMPOSITE_KEM_FRODOKEM_NAMES = [
+    "composite-kem-frodokem-976-shake-rsa3072",
+    "composite-kem-frodokem-976-shake-x25519",
+    "composite-kem-frodokem-1344-shake-rsa4096",
+    "composite-kem-frodokem-1344-shake-x448",
+    "composite-kem-frodokem-976-aes-rsa3072",
+    "composite-kem-frodokem-976-aes-x25519",
+    "composite-kem-frodokem-1344-aes-rsa4096",
+    "composite-kem-frodokem-1344-aes-x448",
+]
+
+COMPOSITE_KEM_NAME_2_OID.update(
+    {name: id_composite_frodokem_prototype + (i,) for i, name in enumerate(_COMPOSITE_KEM_FRODOKEM_NAMES, start=1)}
+)
 COMPOSITE_KEM_OID_2_NAME = {oid: name for name, oid in COMPOSITE_KEM_NAME_2_OID.items()}
 
 # ---------------------------------------------------------------------------
@@ -411,14 +442,12 @@ _CHEMPAT_NAMES = [
     "chempat-ml-kem-1024-ecdh-brainpoolP384r1",  # .17
     "chempat-frodokem-976-aes-x25519",  # .18
     "chempat-frodokem-976-shake-x25519",  # .19
-    "chempat-frodokem-640-aes-ecdh-brainpoolP256r1",  # .20
-    "chempat-frodokem-640-shake-ecdh-brainpoolP256r1",  # .21
-    "chempat-frodokem-976-aes-ecdh-brainpoolP384r1",  # .22
-    "chempat-frodokem-976-shake-ecdh-brainpoolP384r1",  # .23
-    "chempat-frodokem-1344-aes-ecdh-brainpoolP512r1",  # .24
-    "chempat-frodokem-1344-shake-ecdh-brainpoolP512r1",  # .25
-    "chempat-frodokem-1344-aes-x448",  # .26
-    "chempat-frodokem-1344-shake-x448",  # .27
+    "chempat-frodokem-976-aes-ecdh-brainpoolP384r1",  # .20
+    "chempat-frodokem-976-shake-ecdh-brainpoolP384r1",  # .21
+    "chempat-frodokem-1344-aes-ecdh-brainpoolP512r1",  # .22
+    "chempat-frodokem-1344-shake-ecdh-brainpoolP512r1",  # .23
+    "chempat-frodokem-1344-aes-x448",  # .24
+    "chempat-frodokem-1344-shake-x448",  # .25
     # fmt: on
 ]
 
@@ -446,7 +475,7 @@ ALL_COMPOSITE_SIG_COMBINATIONS = [
     {"pq_name": "ml-dsa-87", "trad_name": "ed448", "curve": None},
     {"pq_name": "ml-dsa-87", "trad_name": "rsa", "length": "3072"},
     {"pq_name": "ml-dsa-87", "trad_name": "rsa", "length": "4096"},
-    {"pq_name": "ml-dsa-87", "trad_name": "ecdsa", "curve": "secp512r1"},
+    {"pq_name": "ml-dsa-87", "trad_name": "ecdsa", "curve": "secp521r1"},
 ]
 
 # Update aggregated KEM map with hybrid entries
@@ -516,10 +545,8 @@ ED_OID_2_NAME = {
     rfc9481.id_Ed448: "ed448",
 }
 
-# DSA — only id-dsa-with-sha256 is recognised. Signing is rejected at the
-# dispatch boundary (see keyutils_py.compute.sign_with_alg_id); the OID is
-# registered so it resolves to a clear "not supported" error rather than a
-# generic "unknown OID" one.
+# DSA — only id-dsa-with-sha256 is recognised for AlgorithmIdentifier-based signing.
+# Verification by AlgorithmIdentifier does not support DSA.
 DSA_OID_2_NAME = {
     rfc5480.id_dsa_with_sha256: "dsa-sha256",
 }
@@ -661,6 +688,8 @@ KEY_CLASS_MAPPING = {
     "X25519PublicKey": "x25519",
     "X448PrivateKey": "x448",
     "X448PublicKey": "x448",
+    "DHPrivateKey": "dh",
+    "DHPublicKey": "dh",
 }
 
 
@@ -669,6 +698,14 @@ def get_curve_instance(curve_name: str) -> ec.EllipticCurve:
     if curve_name not in CURVE_NAMES_TO_INSTANCES:
         raise ValueError(f"The Curve: {curve_name} is not Supported!")
     return CURVE_NAMES_TO_INSTANCES[curve_name]
+
+
+def get_curve_name_by_oid(oid: univ.ObjectIdentifier) -> str:
+    """Return the name of the curve with the ``namedCurve`` *oid*, as :func:`get_curve_instance` takes it."""
+    for name, curve_oid in CURVE_NAME_2_OID.items():
+        if curve_oid == oid:
+            return name
+    raise ValueError(f"Unsupported EC curve OID: {oid}")
 
 
 def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:
@@ -682,7 +719,7 @@ def hash_name_to_instance(alg: str) -> hashes.HashAlgorithm:
 
 
 # ---------------------------------------------------------------------------
-# AlgorithmIdentifier parameter-shape catalog (drives validate_sig_alg_id)
+# Signature algorithm table: one row per signature OID, derived from the tables above
 # ---------------------------------------------------------------------------
 
 
@@ -692,44 +729,229 @@ id_xmss = _PKIX_CMP_ALG_ROOT + (34,)
 id_xmssmt = _PKIX_CMP_ALG_ROOT + (35,)
 
 
-_SIG_ALG_OID_2_PARAMETERS_SPEC: Dict[univ.ObjectIdentifier, SigAlgParametersSpec] = {}
+@dataclass(frozen=True)
+class SigAlgInfo:
+    """What the registry knows about one signature algorithm; the only thing the dispatch reads.
 
-# RSA PKCS#1 v1.5 — parameters MUST be NULL.
-for _oid in RSA_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_NULL
+    ``hash_alg`` is the hash the OID names (``None`` if it names none, like EdDSA or the pure PQ OIDs). For
+    ``id-RSASSA-PSS`` it is ``None`` in the table, because the hash is in the parameters; the row that
+    :func:`get_sig_alg_info` returns for an identifier carries it, together with ``mgf1_hash_alg`` and
+    ``salt_length``.
 
-# RSASSA-PSS: id-RSASSA-PSS carries RSASSA-PSS-params; SHAKE variants must be absent.
-_SIG_ALG_OID_2_PARAMETERS_SPEC[rfc9481.id_RSASSA_PSS] = SigAlgParametersSpec.MUST_BE_RSASSA_PSS_PARAMS
-_SIG_ALG_OID_2_PARAMETERS_SPEC[rfc9481.id_RSASSA_PSS_SHAKE128] = SigAlgParametersSpec.MUST_BE_ABSENT
-_SIG_ALG_OID_2_PARAMETERS_SPEC[rfc9481.id_RSASSA_PSS_SHAKE256] = SigAlgParametersSpec.MUST_BE_ABSENT
+    :param oid: The signature algorithm OID.
+    :param name: The registered name, e.g. ``rsa-sha256`` or ``composite-sig-ml-dsa-44-rsa2048-pss``.
+    :param family: ``rsa``, ``rsa-pss``, ``ecdsa``, ``eddsa``, ``dsa``, ``ml-dsa``, ``slh-dsa``, ``falcon``,
+        ``hss``, ``xmss``, ``xmssmt`` or ``composite``.
+    :param key_name: The ``get_key_name`` value of a key that may use the OID; ``None`` for composite (the key's
+        ``get_oid`` decides) and unused for the stateful families (``get_oid`` of the key decides, too).
+    :param hash_alg: The hash of the OID; for composite the hash of the pre-hashed message ``M'``.
+    :param pre_hash: HashML-DSA / HashSLH-DSA OID: the key must run in pre-hash mode with ``hash_alg``.
+    :param pss: RSASSA-PSS padding (``rsa-pss`` and the composite ``-pss`` OIDs).
+    :param params: The shape of the ``parameters`` field.
+    :param cms_digest: The name of the hash of ``SignerInfo.digestAlgorithm`` to use with the OID (RFC 8419
+        Section 3.1 for EdDSA, RFC 9882 Section 3.3 for ML-DSA, RFC 9814 Section 4 for SLH-DSA, the hash of the OID
+        otherwise). ``None`` for RSASSA-PSS without parameters, rsaEncryption and the stateful families. It is a name,
+        not an identifier: with signed attributes, Ed448 takes ``id-shake256-len`` (RFC 8419 Section 3.1).
+    :param mgf1_hash_alg: The MGF1 hash, only set from ``RSASSA-PSS-params``.
+    :param salt_length: The salt length, only set from ``RSASSA-PSS-params`` (the DEFAULT 20 applied).
+    """
 
-# ECDSA + EdDSA + DSA — parameters absent.
-for _oid in ECDSA_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
-for _oid in ED_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
-for _oid in DSA_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
-
-# PQ signatures (ML-DSA, SLH-DSA, Falcon, with and without pre-hash) — absent.
-for _oid in PQ_SIG_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
-for _oid in PQ_SIG_PRE_HASH_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
-
-# Stateful-hash — absent.
-for _oid in PQ_STATEFUL_HASH_SIG_OID_2_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
-_SIG_ALG_OID_2_PARAMETERS_SPEC.setdefault(rfc9708.id_alg_hss_lms_hashsig, SigAlgParametersSpec.MUST_BE_ABSENT)
-_SIG_ALG_OID_2_PARAMETERS_SPEC.setdefault(id_xmss, SigAlgParametersSpec.MUST_BE_ABSENT)
-_SIG_ALG_OID_2_PARAMETERS_SPEC.setdefault(id_xmssmt, SigAlgParametersSpec.MUST_BE_ABSENT)
-
-# Composite-sig — absent.
-for _oid in COMPOSITE_SIG_OID_TO_NAME:
-    _SIG_ALG_OID_2_PARAMETERS_SPEC[_oid] = SigAlgParametersSpec.MUST_BE_ABSENT
+    oid: univ.ObjectIdentifier
+    name: str
+    family: str
+    key_name: Optional[str]
+    hash_alg: Optional[str]
+    pre_hash: bool
+    pss: bool
+    params: SigAlgParametersSpec
+    cms_digest: Optional[str]
+    mgf1_hash_alg: Optional[str] = None
+    salt_length: Optional[int] = None
 
 
-SIG_ALG_OID_2_PARAMETERS_SPEC: Dict[univ.ObjectIdentifier, SigAlgParametersSpec] = dict(_SIG_ALG_OID_2_PARAMETERS_SPEC)
+def _build_sig_alg_rows() -> Dict[univ.ObjectIdentifier, SigAlgInfo]:
+    """Derive one :class:`SigAlgInfo` per signature OID from the family tables of this module."""
+    absent, null = SigAlgParametersSpec.MUST_BE_ABSENT, SigAlgParametersSpec.MUST_BE_NULL
+    rows: Dict[univ.ObjectIdentifier, SigAlgInfo] = {}
+
+    def add(oid, name, family, key_name, hash_alg, *, params=absent, cms_digest=None, pre_hash=False, pss=False):
+        rows[oid] = SigAlgInfo(oid, name, family, key_name, hash_alg, pre_hash, pss, params, cms_digest)
+
+    # The traditional names that carry their hash: "<key>-<hash>".
+    for family, table, params in (
+        ("rsa", RSA_OID_2_NAME, null),
+        ("ecdsa", ECDSA_OID_2_NAME, absent),
+        ("dsa", DSA_OID_2_NAME, absent),
+    ):
+        for oid, name in table.items():
+            hash_alg = name.split("-", 1)[1]
+            add(oid, name, family, family, hash_alg, params=params, cms_digest=hash_alg)
+    # RFC 3370 Section 3.2: rsaEncryption as signature algorithm names no hash; the caller gives it.
+    add(rfc8017.rsaEncryption, "rsa-encryption", "rsa", "rsa", None, params=null)
+    for oid, name in RSASSA_PSS_OID_2_NAME.items():
+        if oid == rfc9481.id_RSASSA_PSS:  # hash, MGF1 and salt are in the parameters (RFC 4055 Section 3.1)
+            add(oid, name, "rsa-pss", "rsa", None, params=SigAlgParametersSpec.MUST_BE_RSASSA_PSS_PARAMS, pss=True)
+        else:  # RFC 8702
+            hash_alg = name.split("-", 1)[1]
+            add(oid, name, "rsa-pss", "rsa", hash_alg, cms_digest=hash_alg, pss=True)
+    for oid, name in ED_OID_2_NAME.items():  # RFC 8419 Section 3.1
+        add(oid, name, "eddsa", name, None, cms_digest="sha512" if name == "ed25519" else "shake256")
+
+    pure = {
+        "ml-dsa": [n for n, oid in ML_DSA_NAME_2_OID.items() if oid not in ML_DSA_PRE_HASH_OID_2_NAME],
+        "slh-dsa": [n for n, oid in SLH_DSA_NAME_2_OID.items() if oid not in SLH_DSA_PRE_HASH_OID_2_NAME],
+    }
+    for oid, name in ML_DSA_OID_2_NAME.items():
+        if oid not in ML_DSA_PRE_HASH_OID_2_NAME:
+            add(oid, name, "ml-dsa", name, None, cms_digest="sha512")
+    for oid, name in SLH_DSA_OID_2_NAME.items():
+        if oid not in SLH_DSA_PRE_HASH_OID_2_NAME:
+            add(oid, name, "slh-dsa", name, None, cms_digest=SLH_DSA_HASH_MAPPING[name])
+    for family, table in (("ml-dsa", ML_DSA_PRE_HASH_OID_2_NAME), ("slh-dsa", SLH_DSA_PRE_HASH_OID_2_NAME)):
+        for oid, name in table.items():
+            base = next(p for p in pure[family] if name.startswith(p + "-"))
+            hash_alg = name[len(base) + 1 :]
+            add(oid, name, family, base, hash_alg, cms_digest=hash_alg, pre_hash=True)
+    for oid, name in FALCON_OID_2_NAME.items():  # test OIDs, no RFC: the CMS digest is the one of ML-DSA
+        add(oid, name, "falcon", name, None, cms_digest="sha512")
+    for oid, name in PQ_STATEFUL_HASH_SIG_OID_2_NAME.items():
+        add(oid, name, name, name, None)
+    for oid, name in COMPOSITE_SIG_OID_TO_NAME.items():
+        hash_alg = COMPOSITE_SIG_PREHASH_OID_2_HASH[oid]
+        add(oid, name, "composite", None, hash_alg, cms_digest=hash_alg, pss=name.endswith("-pss"))
+    return rows
+
+
+SIG_ALG_OID_2_INFO: Mapping[univ.ObjectIdentifier, SigAlgInfo] = MappingProxyType(_build_sig_alg_rows())
+
+# The parameter shapes of the table. rsaEncryption is left out: ``validate_sig_alg_id`` does not take it.
+SIG_ALG_OID_2_PARAMETERS_SPEC: Dict[univ.ObjectIdentifier, SigAlgParametersSpec] = {
+    oid: info.params for oid, info in SIG_ALG_OID_2_INFO.items() if oid != rfc8017.rsaEncryption
+}
+
+
+def _is_parameters_null(parameters) -> bool:
+    """Return True if the ``parameters`` field of an ``AlgorithmIdentifier`` carries ASN.1 NULL."""
+    if not parameters.isValue:
+        return False
+    if isinstance(parameters, univ.Null):
+        return True
+    return hasattr(parameters, "asOctets") and parameters.asOctets() == b"\x05\x00"
+
+
+# No RSA key holds a longer salt: the bound only keeps a received number in a sane range.
+_MAX_PSS_SALT_LENGTH = 65535
+
+# What RSASSA-PSS-params may name: a fixed set, so that a hash added to the name table is not taken too.
+_PSS_HASH_NAMES = frozenset({"sha1", "sha224", "sha256", "sha384", "sha512", "shake128", "shake256"})
+
+
+def _read_rsassa_pss_parameters(parameters) -> Tuple[str, str, int]:
+    """Return ``(hash, MGF1 hash, salt length)`` of ``RSASSA-PSS-params``, with the DEFAULTs of RFC 4055 Section 3.1.
+
+    :raises BadSigAlgIDParams: If the parameters are absent, undecodable, name an unknown hash or a mask generation
+        function other than MGF1, use a different hash for MGF1, give a hash parameters other than NULL, carry a
+        trailerField other than 1 or a saltLength outside 0 to 65535.
+    """
+    if not parameters.isValue:
+        raise BadSigAlgIDParams("RSASSA-PSS requires `parameters` to be present.")
+    if isinstance(parameters, rfc4055.RSASSA_PSS_params):
+        params = parameters
+    else:
+        try:
+            params, rest = try_decode_pyasn1(parameters, rfc4055.RSASSA_PSS_params())
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            raise BadSigAlgIDParams(f"RSASSA-PSS `parameters` is not a valid RSASSA-PSS-params: {exc}") from exc
+        if rest:
+            raise BadSigAlgIDParams("RSASSA-PSS `parameters` has trailing data.")
+
+    # DEFAULT hashAlgorithm sha1, maskGenAlgorithm MGF1 with sha1, saltLength 20, trailerField 1 (RFC 4055 3.1).
+    hash_oid = params["hashAlgorithm"]["algorithm"] if params["hashAlgorithm"].isValue else _HASH_NAME_2_OID["sha1"]
+    hash_alg_ids = [params["hashAlgorithm"]] if params["hashAlgorithm"].isValue else []
+    mgf = params["maskGenAlgorithm"]
+    if not mgf.isValue:
+        mgf_hash_oid = _HASH_NAME_2_OID["sha1"]
+    else:
+        if mgf["algorithm"] != rfc8017.id_mgf1:
+            raise BadSigAlgIDParams("`maskGenAlgorithm` must be MGF1.")
+        mgf_params = mgf["parameters"]
+        try:
+            if isinstance(mgf_params, rfc5280.AlgorithmIdentifier):
+                mgf_hash_alg_id, rest = mgf_params, b""
+            else:
+                mgf_hash_alg_id, rest = try_decode_pyasn1(mgf_params, rfc5280.AlgorithmIdentifier())
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            raise BadSigAlgIDParams(f"The MGF1 parameters are not an AlgorithmIdentifier: {exc}") from exc
+        if rest:
+            raise BadSigAlgIDParams("The MGF1 parameters have trailing data.")
+        mgf_hash_oid = mgf_hash_alg_id["algorithm"]
+        hash_alg_ids.append(mgf_hash_alg_id)
+    # RFC 4055 Section 2.1: the parameters of a hash identifier are NULL or absent.
+    for hash_alg_id in hash_alg_ids:
+        if hash_alg_id["parameters"].isValue and not _is_parameters_null(hash_alg_id["parameters"]):
+            raise BadSigAlgIDParams("The parameters of a hash algorithm in RSASSA-PSS-params must be NULL or absent.")
+
+    hash_alg, mgf1_hash_alg = _HASH_OID_2_NAME.get(hash_oid), _HASH_OID_2_NAME.get(mgf_hash_oid)
+    if hash_alg not in _PSS_HASH_NAMES or mgf1_hash_alg not in _PSS_HASH_NAMES:
+        raise BadSigAlgIDParams("Unrecognised hash algorithm in the RSASSA-PSS parameters.")
+    if hash_alg != mgf1_hash_alg:
+        raise BadSigAlgIDParams(f"MGF1 hash ({mgf1_hash_alg}) and `hashAlgorithm` ({hash_alg}) must match.")
+    # The messages never hold a received number: formatting a very long one raises a ValueError.
+    if params["trailerField"] != 1:
+        raise BadSigAlgIDParams("`trailerField` must be 1.")
+    salt_length = int(params["saltLength"])
+    if not 0 <= salt_length <= _MAX_PSS_SALT_LENGTH:
+        raise BadSigAlgIDParams(f"`saltLength` must be between 0 and {_MAX_PSS_SALT_LENGTH}.")
+    return hash_alg, mgf1_hash_alg, salt_length
+
+
+def get_sig_alg_info(
+    alg_id: Union[rfc5280.AlgorithmIdentifier, univ.ObjectIdentifier], *, strict: bool = False
+) -> SigAlgInfo:
+    """Resolve a signature OID or ``AlgorithmIdentifier`` to its :class:`SigAlgInfo` row.
+
+    For ``id-RSASSA-PSS`` the returned row carries the hash, the MGF1 hash and the salt length read from the
+    parameters, with the DEFAULT values of RFC 4055 Section 3.1 (SHA-1, MGF1 with SHA-1, salt length 20) where a
+    field is omitted. Anything with ``["algorithm"]`` and ``["parameters"]`` works as ``alg_id``, not only the
+    pyasn1 class; an OID alone is not checked for parameters.
+
+    :param alg_id: The signature ``AlgorithmIdentifier`` or its OID.
+    :param strict: ``False`` accepts absent and NULL parameters for the PKCS#1 v1.5 identifiers; ``True`` is the
+        generation rule (NULL is required there). RFC 4055 Section 5 and RFC 5754 Section 3.2 say implementations
+        MUST accept both for SHA-2; for rsa-sha1, rsa-sha3 and rsaEncryption the leniency is a choice of this
+        package. A parameter that must be absent is refused in both modes.
+    :raises BadAlg: If the OID is not a signature OID, or the identifier has no OID.
+    :raises BadSigAlgIDParams: If the parameters are malformed for the OID (for RSASSA-PSS: unreadable, a hash other
+        than SHA-1, SHA-2 or SHAKE, hash parameters other than NULL, MGF1 hash different from the hash,
+        trailerField other than 1, saltLength out of range).
+    """
+    if isinstance(alg_id, univ.ObjectIdentifier):
+        oid, parameters = alg_id, None
+    else:
+        oid, parameters = alg_id["algorithm"], alg_id["parameters"]
+    if not oid.isValue:
+        raise BadAlg("The AlgorithmIdentifier has no algorithm OID.")
+    info = SIG_ALG_OID_2_INFO.get(oid)
+    if info is None:
+        # An arc of thousands of digits cannot be turned into a string.
+        printable = max(oid.asTuple(), default=0).bit_length() <= 64
+        shown = may_return_oid_to_name(oid) if printable else "<oversized OID>"
+        raise BadAlg(f"Unsupported signature AlgorithmIdentifier OID: {shown}.")
+    if parameters is None:
+        return info
+
+    if info.params is SigAlgParametersSpec.MUST_BE_ABSENT:
+        if parameters.isValue:
+            raise BadSigAlgIDParams(f"AlgorithmIdentifier `parameters` must be absent for {info.name}.")
+    elif info.params is SigAlgParametersSpec.MUST_BE_NULL:
+        if not _is_parameters_null(parameters) and (strict or parameters.isValue):
+            raise BadSigAlgIDParams(f"AlgorithmIdentifier `parameters` must be NULL for {info.name}.")
+    else:
+        hash_alg, mgf1_hash_alg, salt_length = _read_rsassa_pss_parameters(parameters)
+        return dataclasses.replace(
+            info, hash_alg=hash_alg, cms_digest=hash_alg, mgf1_hash_alg=mgf1_hash_alg, salt_length=salt_length
+        )
+    return info
 
 
 # OID → ASN.1 spec class for parameter decoding.

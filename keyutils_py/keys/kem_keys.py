@@ -27,7 +27,7 @@ and format.
 """
 
 import os
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from keyutils_py.exceptions import InvalidKeyData
 from keyutils_py.fips.fips203 import ML_KEM
@@ -39,42 +39,26 @@ from keyutils_py.keys._crypto_backend import (
     build_native_mlkem_priv,
     build_native_mlkem_pub,
 )
-from keyutils_py.keys.abstract_pq import PQKEMPrivateKey, PQKEMPublicKey
+from keyutils_py.keys.abstract_pq import encode_ml_private_key_choice
+from keyutils_py.oids import FRODOKEM_NAME_2_OID, MCELIECE_NAME_2_OID, ML_KEM_NAME_2_OID
+from keyutils_py.types import PQKEMPrivateKey, PQKEMPublicKey
 from keyutils_py.utils import oqs
 
-VALID_MCELIECE_OPTIONS = {
-    "mceliece-348864": "Classic-McEliece-348864",
-    "mceliece-460896": "Classic-McEliece-460896",
-    "mceliece-6688128": "Classic-McEliece-6688128",
-    "mceliece-6960119": "Classic-McEliece-6960119",
-    "mceliece-8192128": "Classic-McEliece-8192128",
-}
-ML_KEM_NAMES = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"]
+# Name of each McEliece algorithm in liboqs.
+VALID_MCELIECE_OPTIONS = {name: name.replace("mceliece", "Classic-McEliece") for name in MCELIECE_NAME_2_OID}
 ML_KEM_PRIVATE_KEY_SIZE = {"ml-kem-768": 2400, "ml-kem-512": 1632, "ml-kem-1024": 3168}
 _FRODOKEM_SEEDS_SIZE = {
-    "frodokem-640-aes": {"lenA": 128, "lensec": 128, "lenSE": 256},
-    "frodokem-640-shake": {"lenA": 128, "lensec": 128, "lenSE": 256},
     "frodokem-976-aes": {"lenA": 128, "lensec": 192, "lenSE": 384},
     "frodokem-976-shake": {"lenA": 128, "lensec": 192, "lenSE": 384},
     "frodokem-1344-aes": {"lenA": 128, "lensec": 256, "lenSE": 512},
     "frodokem-1344-shake": {"lenA": 128, "lensec": 256, "lenSE": 512},
 }
 _FRODOKEM_NIST_LEVEL = {
-    "frodokem-640-aes": 1,
-    "frodokem-640-shake": 1,
     "frodokem-976-aes": 3,
     "frodokem-976-shake": 3,
     "frodokem-1344-aes": 5,
     "frodokem-1344-shake": 5,
 }
-_FRODOKEM_NAMES = [
-    "frodokem-640-aes",
-    "frodokem-640-shake",
-    "frodokem-976-aes",
-    "frodokem-976-shake",
-    "frodokem-1344-aes",
-    "frodokem-1344-shake",
-]
 
 
 ##########################
@@ -92,14 +76,36 @@ class MLKEMPublicKey(PQKEMPublicKey):
 
     _native_key: Optional[NativeMLKEMPub]
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-KEM algorithm names."""
+        return list(ML_KEM_NAME_2_OID)
+
     def _initialize_key(self):
         """Initialize the ML-KEM public key."""
         self.ml_class = ML_KEM(self.name)
         self._native_key = None
+        self._check_encapsulation_key(self._public_key_bytes)
         if self.name in NATIVE_MLKEM_NAMES:
             self._native_key = build_native_mlkem_pub(self.name, self._public_key_bytes)
         if oqs is not None:
             self._kem_method = oqs.KeyEncapsulation(self._other_name)
+
+    def _check_encapsulation_key(self, ek: bytes) -> None:
+        """Perform the encapsulation key check (FIPS 203, Section 7.2).
+
+        Done here and not left to the backend: liboqs only checks it on encapsulation, the bundled FIPS-203
+        fallback does not, and ``cryptography`` raises a ``ValueError`` that always names the length.
+
+        :param ek: The encapsulation key, ``k`` encoded polynomials and the seed ``rho``.
+        :raises InvalidKeyData: If the length is wrong or a coefficient is not smaller than ``q``.
+        """
+        if len(ek) != self.key_size:
+            raise InvalidKeyData(f"Invalid key size expected {self.key_size}, but got: {len(ek)}")
+        for i in range(0, 384 * self.ml_class.k, 3):
+            # Three octets hold two 12-bit coefficients.
+            if max(ek[i] | (ek[i + 1] & 0x0F) << 8, ek[i + 1] >> 4 | ek[i + 2] << 4) >= self.ml_class.q:
+                raise InvalidKeyData(f"Invalid {self.name} public key: a coefficient is not smaller than q.")
 
     def _check_name(self, name: str):
         """Validate the provided algorithm name.
@@ -107,8 +113,8 @@ class MLKEMPublicKey(PQKEMPublicKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "ml-kem-512", "ml-kem-768", or "ml-kem-1024".
         """
-        if name.lower() not in ML_KEM_NAMES:
-            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {ML_KEM_NAMES}")
+        if name.lower() not in self.supported_algorithms():
+            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {self.supported_algorithms()}")
         return name, name.upper()
 
     def encaps(self) -> Tuple[bytes, bytes]:
@@ -163,6 +169,11 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
     _native_key: Optional[NativeMLKEMPriv]
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the ML-KEM algorithm names."""
+        return MLKEMPublicKey.supported_algorithms()
+
     def _initialize_key(self):
         """Initialize the ML-KEM private key."""
         self.ml_class = ML_KEM(self.name)
@@ -173,6 +184,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         if self._seed is not None and len(self._seed) != 64:
             raise InvalidKeyData(f"Invalid seed length. Expected 64 bytes. Got: {len(self._seed)}")
+
+        if self._private_key_bytes is not None:
+            self._check_expanded_key_hash(self._private_key_bytes)
 
         if self._seed is not None and self.name in NATIVE_MLKEM_NAMES:
             # Cryptography backend: hold native key. Whatever expanded bytes
@@ -189,6 +203,20 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         if oqs is not None and self._native_key is None:
             self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
+
+    def _check_expanded_key_hash(self, dk: bytes) -> None:
+        """Perform the hash check on an expanded private key (FIPS 203, Section 7.3; RFC 9935, Section 8).
+
+        Done here and not left to the backend: liboqs only checks it on decapsulation and the bundled
+        FIPS-203 fallback does not, so it would return a wrong shared secret.
+
+        :param dk: The expanded private key, ``dk_PKE || ek || H(ek) || z``.
+        :raises InvalidKeyData: If ``H(ek)`` is not the hash of the encapsulation key ``ek``.
+        """
+        k = self.ml_class.k
+        ek, ek_hash = dk[384 * k : 768 * k + 32], dk[768 * k + 32 : 768 * k + 64]
+        if self.ml_class.h(ek) != ek_hash:
+            raise InvalidKeyData(f"Invalid {self.name} private key: H(ek) does not match the encapsulation key.")
 
     def private_bytes_raw(self) -> bytes:
         """Return the raw expanded private-key bytes.
@@ -213,6 +241,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
             raise ValueError("Private key seed is not available.")
         return self._seed
 
+    def _export_private_key(self) -> bytes:
+        return encode_ml_private_key_choice(self._seed, self._private_key_bytes)
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"ML-KEM"
@@ -223,8 +254,8 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "ml-kem-512", "ml-kem-768", or "ml-kem-1024".
         """
-        if name not in ML_KEM_NAMES:
-            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {ML_KEM_NAMES}")
+        if name not in self.supported_algorithms():
+            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {self.supported_algorithms()}")
         return name, name.upper()
 
     def public_key(self) -> MLKEMPublicKey:
@@ -247,8 +278,8 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         :param kem_alg: Algorithm name to use (default: "ml-kem-512").
         :return: An instance of `MLKEMPrivateKey`.
         """
-        if kem_alg not in ML_KEM_NAMES:
-            _name = ", ".join(ML_KEM_NAMES)
+        if kem_alg not in cls.supported_algorithms():
+            _name = ", ".join(cls.supported_algorithms())
             raise ValueError(f"Invalid ML-KEM algorithm name: {kem_alg}.Supported options: {_name}")
         return MLKEMPrivateKey(alg_name=kem_alg)
 
@@ -270,10 +301,8 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         if len(data) == key_size + 64:
             # The first 64 bytes are the seed, the rest is the private key
-            seed = data[:64]
-            private_key = data[64:]
-            key = cls(alg_name=name, private_bytes=private_key, seed=seed)
-            if key.private_bytes_raw() != private_key:
+            key = cls(alg_name=name, seed=data[:64])
+            if key.private_bytes_raw() != data[64:]:
                 raise InvalidKeyData("Invalid private key data the key does not match the provided seed.")
 
         elif len(data) == key_size:
@@ -289,6 +318,7 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
 
         :param ct: The ciphertext to decapsulate the shared secret from.
         :return: The shared secret.
+        :raises ValueError: If the ciphertext length is invalid.
         """
         if self._native_key is not None:
             return self._native_key.decapsulate(ct)
@@ -296,10 +326,12 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         if oqs is not None:
             return super().decaps(ct)
 
-        try:
-            return self.ml_class.decaps_internal(dk=self.private_bytes_raw(), c=ct)
-        except IndexError as e:
-            raise ValueError("Invalid ciphertext.") from e
+        # Ciphertext type check of FIPS 203, Section 7.3, which `decaps_internal` leaves to its caller.
+        if len(ct) != self.ct_length:
+            raise ValueError(
+                f"Invalid ciphertext length for {self.name}. Expected {self.ct_length} bytes, got {len(ct)} bytes."
+            )
+        return self.ml_class.decaps_internal(dk=self.private_bytes_raw(), c=ct)
 
     @property
     def ct_length(self) -> int:
@@ -311,11 +343,6 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         """Get the size of the key."""
         return ML_KEM_PRIVATE_KEY_SIZE[self.name]
 
-    @property
-    def nist_level(self) -> int:
-        """Get the claimed NIST level."""
-        return {"ml-kem-768": 3, "ml-kem-512": 1, "ml-kem-1024": 5}[self.name]
-
     @staticmethod
     def _seed_size(name: str) -> int:
         """Get the size of the seed for the specified ML-KEM algorithm.
@@ -323,8 +350,9 @@ class MLKEMPrivateKey(PQKEMPrivateKey):
         :param name: The algorithm name (e.g., "ml-kem-512").
         :return: The size of the seed in bytes.
         """
-        if name not in ML_KEM_NAMES:
-            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {ML_KEM_NAMES}")
+        names = MLKEMPrivateKey.supported_algorithms()
+        if name not in names:
+            raise ValueError(f"Invalid ML-KEM algorithm name: {name}. Supported options: {names}")
         return 64
 
     @staticmethod
@@ -353,7 +381,10 @@ class McEliecePublicKey(PQKEMPublicKey):
     This class provides functionality for validating and managing McEliece public keys.
     """
 
-    _other_name: str
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the McEliece algorithm names."""
+        return list(MCELIECE_NAME_2_OID)
 
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
@@ -406,6 +437,11 @@ class McEliecePrivateKey(PQKEMPrivateKey):
     This class provides functionality for validating, managing, and using McEliece private keys.
     """
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the McEliece algorithm names."""
+        return McEliecePublicKey.supported_algorithms()
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"McEliece"
@@ -442,6 +478,11 @@ class Sntrup761PublicKey(PQKEMPublicKey):
     This class provides functionality for validating and managing SNTRUP761 public keys.
     """
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SNTRUP761 algorithm names."""
+        return ["sntrup761"]
+
     def _check_name(self, name: str):
         """
         Validate the provided algorithm name.
@@ -449,7 +490,7 @@ class Sntrup761PublicKey(PQKEMPublicKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "sntrup761".
         """
-        if name != "sntrup761":
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid key name '{name}'. Expected 'sntrup761'.")
         return name, name
 
@@ -466,6 +507,11 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
     This class provides functionality for validating, managing, and using SNTRUP761 private keys.
     """
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the SNTRUP761 algorithm names."""
+        return Sntrup761PublicKey.supported_algorithms()
+
     def _get_header_name(self) -> bytes:
         """Return the algorithm name."""
         return b"SNTRUP761"
@@ -477,7 +523,7 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
         :param name: Algorithm name to validate.
         :raises ValueError: If the algorithm name is not "sntrup761".
         """
-        if name != "sntrup761":
+        if name not in self.supported_algorithms():
             raise ValueError(f"Invalid key name '{name}'. Expected 'sntrup761'.")
         return name, name
 
@@ -507,8 +553,21 @@ class Sntrup761PrivateKey(PQKEMPrivateKey):
 ##########################
 
 
+def _frodokem_variant(name: str) -> str:
+    """Return ``name`` as liboqs and :class:`FrodoKEM` spell it, or raise ``ValueError`` if it is not supported."""
+    supported = FrodoKEMPublicKey.supported_algorithms()
+    if name not in supported:
+        raise ValueError(f"Invalid key name '{name}'. Expected one of {supported}.")
+    return name.upper().replace("FRODOKEM", "FrodoKEM")
+
+
 class FrodoKEMPublicKey(PQKEMPublicKey):
     """Represents a FrodoKEM public key."""
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the FrodoKEM algorithm names."""
+        return list(FRODOKEM_NAME_2_OID)
 
     def _initialize_key(self):
         """Initialize the FrodoKEM public key."""
@@ -523,18 +582,16 @@ class FrodoKEMPublicKey(PQKEMPublicKey):
 
     def _check_name(self, name: str) -> Tuple[str, str]:
         """Validate the provided algorithm name."""
-        if name.lower() not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid key name '{name}'. Expected one of {_FRODOKEM_NAMES}.")
+        if name.lower() not in self.supported_algorithms():
+            raise ValueError(f"Invalid key name '{name}'. Expected one of {self.supported_algorithms()}.")
 
         _other = name.upper().replace("FRODOKEM", "FrodoKEM")
         return name, _other
 
     @classmethod
     def from_public_bytes(cls, data: bytes, name: str) -> "FrodoKEMPublicKey":
-        """Load an ML-KEM public key from raw bytes."""
-        if oqs is not None:
-            return super().from_public_bytes(data, name)  # type: ignore
-        return cls(alg_name=name, public_key=data)
+        """Load a FrodoKEM public key from raw bytes."""
+        return super().from_public_bytes(data, name)  # type: ignore
 
     @property
     def key_size(self) -> int:
@@ -568,6 +625,11 @@ class FrodoKEMPublicKey(PQKEMPublicKey):
 class FrodoKEMPrivateKey(PQKEMPrivateKey):
     """Represents a FrodoKEM private key."""
 
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the FrodoKEM algorithm names."""
+        return FrodoKEMPublicKey.supported_algorithms()
+
     def _derivate_public_key(self) -> bytes:
         """Derive the FrodoKEM public key from the private key."""
         fk = FrodoKEM(self._other_name)
@@ -577,12 +639,7 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
 
     def _initialize_key(self):
         """Initialize the FrodoKEM private key."""
-        if self._private_key_bytes is not None and self._public_key_bytes is not None:
-            if oqs is not None:
-                self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
-            else:
-                self._kem_method = FrodoKEM(self._other_name)
-        elif self._private_key_bytes is None and self._public_key_bytes is None:
+        if self._private_key_bytes is None and self._public_key_bytes is None:
             self._seed = self._seed or os.urandom(self.seed_size)
 
             if len(self._seed) != self.seed_size:
@@ -592,25 +649,12 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
             self._public_key_bytes = public_key
             self._private_key_bytes = private_key
 
-            if oqs is not None:
-                self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
-            else:
-                self._kem_method = FrodoKEM(self._other_name)
-        elif self._private_key_bytes is not None:
-            # If only the private key is provided, derive the public key
-            if oqs is not None:
-                self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
-            else:
-                self._kem_method = FrodoKEM(self._other_name)
+        if oqs is not None and self._private_key_bytes is not None:
+            self._kem_method = oqs.KeyEncapsulation(self._other_name, secret_key=self._private_key_bytes)
 
-    @classmethod
-    def _check_name(cls, name: str) -> Tuple[str, str]:
+    def _check_name(self, name: str) -> Tuple[str, str]:
         """Validate the provided algorithm name."""
-        if name not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid key name '{name}'. Expected one of {_FRODOKEM_NAMES}.")
-
-        _other = name.upper().replace("FRODOKEM", "FrodoKEM")
-        return name, _other
+        return name, _frodokem_variant(name)
 
     def _get_header_name(self) -> bytes:
         """Return the key name to write the PEM-header for the key."""
@@ -625,16 +669,17 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
     @classmethod
     def from_seed(cls, alg_name: str, seed: bytes) -> "FrodoKEMPrivateKey":
         """Create a FrodoKEM private key from a seed."""
-        if alg_name.lower() not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid FrodoKEM algorithm name: {alg_name}. Expected one of {_FRODOKEM_NAMES}.")
+        if alg_name.lower() not in cls.supported_algorithms():
+            raise ValueError(
+                f"Invalid FrodoKEM algorithm name: {alg_name}. Expected one of {cls.supported_algorithms()}."
+            )
 
         _seed_size = sum(_FRODOKEM_SEEDS_SIZE[alg_name].values()) // 8
+        # The constructor would replace an empty seed with a random one.
         if len(seed) != _seed_size:
             msg = f"Invalid seed length for {alg_name}. Expected {_seed_size} bytes, got {len(seed)} bytes."
             raise InvalidKeyData(msg)
-        _, other_name = cls._check_name(alg_name)
-        public_key, private_key = FrodoKEM(other_name).kem_keygen(seed)
-        return cls(alg_name=alg_name, private_bytes=private_key, public_key=public_key, seed=seed)
+        return cls(alg_name=alg_name, seed=seed)
 
     def private_numbers(self) -> bytes:
         """Return the private key seed, if available.
@@ -651,7 +696,7 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         """Get the length of the ciphertext."""
         if oqs is not None:
             return super().ct_length
-        return self._kem_method.len_ct_bytes
+        return FrodoKEM(self._other_name).len_ct_bytes
 
     def decaps(self, ct: bytes) -> bytes:
         """Decapsulate a shared secret using the private key.
@@ -668,22 +713,9 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
                 f"Invalid ciphertext length for {self.name}. Expected {self.ct_length} bytes, got {len(ct)} bytes."
             )
         try:
-            return self._kem_method.kem_decaps(self._private_key_bytes, ct)
+            return FrodoKEM(self._other_name).kem_decaps(self._private_key_bytes, ct)
         except IndexError as e:
             raise ValueError("Invalid ciphertext.") from e
-
-    @classmethod
-    def _from_seed(cls, alg_name: str, seed: bytes) -> Tuple[bytes, bytes, bytes]:
-        """Generate a new FrodoKEM private key from a seed.
-
-        :param alg_name: The algorithm name (e.g., "frodokem-640-aes").
-        :param seed: The seed to use for key generation.
-        :return: The private key, public key, and seed.
-        """
-        if len(seed) != cls._seed_size(alg_name):
-            raise ValueError(f"Invalid seed length for {alg_name}. Expected {cls._seed_size(alg_name)} bytes.")
-        public_key, private_key = FrodoKEM(alg_name).kem_keygen(seed)
-        return private_key, public_key, seed
 
     @classmethod
     def from_private_bytes(cls, data: bytes, name: str) -> "FrodoKEMPrivateKey":
@@ -695,20 +727,27 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         :raises ValueError: If the key name is not supported.
         :raises InvalidKeyData: If the key data is invalid.
         """
-        if name.lower() not in _FRODOKEM_NAMES:
-            raise ValueError(f"Invalid FrodoKEM algorithm name: {name}. Expected one of {_FRODOKEM_NAMES}.")
+        if name.lower() not in cls.supported_algorithms():
+            raise ValueError(f"Invalid FrodoKEM algorithm name: {name}. Expected one of {cls.supported_algorithms()}.")
 
         if cls._seed_size(name) == len(data):
             # If the data is a seed, create a key from it
             return cls.from_seed(alg_name=name, seed=data)
-        if oqs is not None:
-            return super().from_private_bytes(data, name)  # type: ignore
-        return cls(alg_name=name, private_bytes=data)  # type: ignore
+
+        key_size = cls.expanded_key_size(name)
+        if len(data) != key_size:
+            raise InvalidKeyData(f"Invalid key size expected {key_size}, but got: {len(data)}")
+        return cls(alg_name=name, private_bytes=data)
 
     @staticmethod
     def _seed_size(name: str) -> int:
         """Return the size of the seed used for key generation."""
         return sum(_FRODOKEM_SEEDS_SIZE[name.lower()].values()) // 8
+
+    @staticmethod
+    def expanded_key_size(name: str) -> int:
+        """Return the size of the expanded private key ``s || seedA || b || S^T || pkh`` in bytes."""
+        return FrodoKEM(_frodokem_variant(name)).len_sk_bytes
 
     @property
     def key_size(self) -> int:
@@ -716,10 +755,3 @@ class FrodoKEMPrivateKey(PQKEMPrivateKey):
         if oqs is not None:
             return super().key_size
         return FrodoKEM(self._other_name).len_sk_bytes
-
-    @property
-    def nist_level(self) -> int:
-        """Get the claimed NIST level."""
-        if oqs is not None:
-            return super().nist_level
-        return _FRODOKEM_NIST_LEVEL[self.name]

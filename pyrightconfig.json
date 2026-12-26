@@ -6,6 +6,7 @@
     "./github",
     ".pre-commit-cache/",
     "./keyutils_py/fips/*.py",
-    "./keyutils_py/keys/*.py"
+    "./keyutils_py/keys/abstract_pq.py",
+    "./keyutils_py/keys/stateful_sig_keys.py"
   ]
 }

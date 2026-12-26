@@ -7,10 +7,14 @@
 # This code may be modified, or just copy pasted from the original.
 #
 
-"""Composite KEM implementation (draft-ietf-lamps-pq-composite-kem)."""
+"""Composite KEM implementation.
+
+Composite ML-KEM follows draft-ietf-lamps-pq-composite-kem and composite FrodoKEM
+draft-song-lamps-pq-composite-frodokem-02, which uses the same combiner.
+"""
 
 import logging
-from typing import Optional, Tuple, Union
+from typing import List, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives._serialization import NoEncryption
@@ -28,6 +32,7 @@ from keyutils_py.keys.abstract_wrapper_keys import (
     TradKEMPrivateKey,
     TradKEMPublicKey,
 )
+from keyutils_py.keys.kem_keys import FrodoKEMPrivateKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.oids import COMPOSITE_KEM_NAME_2_OID
 from keyutils_py.types import ECDHPrivateKey, ECDHPublicKey
@@ -45,49 +50,49 @@ COMPOSITE_KEM_LABELS = {
     "composite-kem-ml-kem-1024-ecdh-brainpoolP384r1": b"MLKEM1024-BP384",
     "composite-kem-ml-kem-1024-x448": b"MLKEM1024-X448",
     "composite-kem-ml-kem-1024-ecdh-secp521r1": b"MLKEM1024-P521",
+    "composite-kem-frodokem-976-shake-rsa3072": b"FrodoKEM976-SHAKE-RSAOAEP3072",
+    "composite-kem-frodokem-976-shake-x25519": b"FrodoKEM976-SHAKE-X25519",
+    "composite-kem-frodokem-1344-shake-rsa4096": b"FrodoKEM1344-SHAKE-RSAOAEP4096",
+    "composite-kem-frodokem-1344-shake-x448": b"FrodoKEM1344-SHAKE-X448",
+    "composite-kem-frodokem-976-aes-rsa3072": b"FrodoKEM976-AES-RSAOAEP3072",
+    "composite-kem-frodokem-976-aes-x25519": b"FrodoKEM976-AES-X25519",
+    "composite-kem-frodokem-1344-aes-rsa4096": b"FrodoKEM1344-AES-RSAOAEP4096",
+    "composite-kem-frodokem-1344-aes-x448": b"FrodoKEM1344-AES-X448",
 }
 
 
-class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
+class CompositeKEMPublicKey(
+    HybridKEMPublicKey[PQKEMPublicKey, TradKEMPublicKey], AbstractCompositePublicKey[PQKEMPublicKey, TradKEMPublicKey]
+):
     """Composite KEM public key."""
 
-    _trad_key: TradKEMPublicKey
-    _pq_key: PQKEMPublicKey
     _name = "composite-kem"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite KEM algorithm names."""
+        return list(COMPOSITE_KEM_NAME_2_OID)
 
     def __init__(self, pq_key: PQKEMPublicKey, trad_key: Union[TradKEMPublicKey, ECDHPublicKey, RSAPublicKey]):
         """Initialise the composite public key.
 
-        :param pq_key: ML-KEM public key half.
+        :param pq_key: ML-KEM or FrodoKEM public key half.
         :param trad_key: Traditional public key half (KEM wrapper, ECDH, or RSA);
             ECDH and RSA keys are auto-wrapped in their KEM adapters.
         :raises ValueError: If ``trad_key`` is of an unsupported type.
         """
-        super().__init__(pq_key, trad_key)
-
-        if isinstance(trad_key, TradKEMPublicKey):
-            self._trad_key = trad_key
-        elif isinstance(trad_key, ECDHPublicKey):
-            self._trad_key = DHKEMPublicKey(trad_key, use_rfc9180=False)
+        if isinstance(trad_key, ECDHPublicKey):
+            trad_key = DHKEMPublicKey(trad_key, use_rfc9180=False)
         elif isinstance(trad_key, RSAPublicKey):
-            self._trad_key = RSAEncapKey(trad_key)
-        else:
+            trad_key = RSAEncapKey(trad_key)
+        elif not isinstance(trad_key, TradKEMPublicKey):
             raise ValueError(f"Unsupported trad_key type: {type(trad_key)}")
+        super().__init__(pq_key, trad_key)
 
     @property
     def key_size(self) -> int:
         """Return the combined key size in bits."""
         return self.pq_key.key_size + self.trad_key.key_size
-
-    @property
-    def pq_key(self) -> PQKEMPublicKey:
-        """Return the ML-KEM public key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(self) -> TradKEMPublicKey:
-        """Return the traditional public key half."""
-        return self._trad_key
 
     @property
     def name(self) -> str:
@@ -117,10 +122,11 @@ class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
         return ss
 
     def _trad_encaps(self, private_key: Optional[ECDHPrivateKey]) -> Tuple[bytes, bytes]:
-        if isinstance(self.trad_key, RSAEncapKey):
-            ss, ct = self.trad_key.encaps(use_oaep=True, hash_alg="sha256")
-        else:
+        if isinstance(self.trad_key, DHKEMPublicKey):
             ss, ct = self.trad_key.encaps(private_key=private_key)
+        else:
+            # RSA has no ephemeral key; its default is RSA-OAEP with SHA-256.
+            ss, ct = self.trad_key.encaps()
         logging.info("Traditional KEM encaps ss: %s", ss.hex())
         logging.info("Traditional KEM encaps ct: %s", ct.hex())
         return ss, ct
@@ -137,48 +143,35 @@ class CompositeKEMPublicKey(HybridKEMPublicKey, AbstractCompositePublicKey):
         combined_ss = self.kem_combiner(mlkem_ss, trad_ss, trad_ct, self.encode_trad_part(), use_in_cms=use_in_cms)
         return combined_ss, mlkem_ct + trad_ct
 
-    def _export_public_key(self) -> bytes:
-        return self.pq_key.public_bytes_raw() + self._trad_key.encode()
 
-    def public_bytes_raw(self) -> bytes:
-        """Return the raw byte concatenation of the PQ and traditional public keys."""
-        return self._export_public_key()
-
-
-class CompositeKEMPrivateKey(HybridKEMPrivateKey, AbstractCompositePrivateKey):
+class CompositeKEMPrivateKey(
+    HybridKEMPrivateKey[PQKEMPrivateKey, TradKEMPrivateKey],
+    AbstractCompositePrivateKey[PQKEMPrivateKey, TradKEMPrivateKey],
+):
     """Composite KEM private key."""
 
-    _trad_key: TradKEMPrivateKey
-    _pq_key: PQKEMPrivateKey
     _name = "composite-kem"
+
+    @classmethod
+    def supported_algorithms(cls) -> List[str]:
+        """Return the composite KEM algorithm names."""
+        return CompositeKEMPublicKey.supported_algorithms()
 
     def __init__(self, pq_key: PQKEMPrivateKey, trad_key: Union[TradKEMPrivateKey, ECDHPrivateKey, RSAPrivateKey]):
         """Initialise the composite private key.
 
-        :param pq_key: ML-KEM private key half.
+        :param pq_key: ML-KEM or FrodoKEM private key half.
         :param trad_key: Traditional private key half (KEM wrapper, ECDH, or RSA);
             ECDH and RSA keys are auto-wrapped in their KEM adapters.
         :raises ValueError: If ``trad_key`` is of an unsupported type.
         """
-        super().__init__(pq_key, trad_key)
-        if isinstance(trad_key, TradKEMPrivateKey):
-            self._trad_key = trad_key
-        elif isinstance(trad_key, ECDHPrivateKey):
-            self._trad_key = DHKEMPrivateKey(trad_key, use_rfc9180=False)
+        if isinstance(trad_key, ECDHPrivateKey):
+            trad_key = DHKEMPrivateKey(trad_key, use_rfc9180=False)
         elif isinstance(trad_key, RSAPrivateKey):
-            self._trad_key = RSADecapKey(trad_key)
-        else:
+            trad_key = RSADecapKey(trad_key)
+        elif not isinstance(trad_key, TradKEMPrivateKey):
             raise ValueError(f"Unsupported trad_key type: {type(trad_key)}")
-
-    @property
-    def pq_key(self) -> PQKEMPrivateKey:
-        """Return the ML-KEM private key half."""
-        return self._pq_key
-
-    @property
-    def trad_key(self) -> TradKEMPrivateKey:
-        """Return the traditional private key half."""
-        return self._trad_key
+        super().__init__(pq_key, trad_key)
 
     @property
     def name(self) -> str:
@@ -196,11 +189,10 @@ class CompositeKEMPrivateKey(HybridKEMPrivateKey, AbstractCompositePrivateKey):
         return super()._export_trad_private_key()
 
     def _export_private_key(self) -> bytes:
-        if hasattr(self._pq_key, "private_numbers"):
-            _pq_export = self._pq_key.private_numbers()
-        else:
-            _pq_export = self.pq_key.private_bytes_raw()
-        return _pq_export + self._export_trad_private_key()
+        if isinstance(self._pq_key, FrodoKEMPrivateKey):
+            # "the expanded key MUST be carried in full" (draft-song-lamps-pq-composite-frodokem-02 Section 3.1).
+            return self._pq_key.private_bytes_raw() + self._export_trad_private_key()
+        return super()._export_private_key()
 
     def private_bytes_raw(self) -> bytes:
         """Return the raw byte concatenation of the PQ and traditional private keys."""
@@ -232,7 +224,7 @@ class CompositeKEMPrivateKey(HybridKEMPrivateKey, AbstractCompositePrivateKey):
     ) -> bytes:
         """Combine PQ and traditional shared secrets via the public-key combiner.
 
-        :param mlkem_ss: ML-KEM shared secret.
+        :param mlkem_ss: ML-KEM or FrodoKEM shared secret.
         :param trad_ss: Traditional shared secret.
         :param trad_ct: Traditional ciphertext (or encoded ephemeral pubkey).
         :param trad_pk: Encoded traditional public key.
@@ -247,7 +239,7 @@ class CompositeKEMPrivateKey(HybridKEMPrivateKey, AbstractCompositePrivateKey):
     def decaps(self, ct: bytes, use_in_cms: bool = True) -> bytes:
         """Decapsulate a composite ciphertext into the combined shared secret.
 
-        :param ct: Concatenated ML-KEM and traditional ciphertexts.
+        :param ct: Concatenated ML-KEM or FrodoKEM and traditional ciphertexts.
         :param use_in_cms: When true, format the combined shared secret for CMS use.
         """
         mlkem_ct = ct[: self.pq_key.ct_length]
