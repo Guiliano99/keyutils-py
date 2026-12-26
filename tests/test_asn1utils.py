@@ -6,6 +6,7 @@
 import unittest
 
 from pyasn1.type import univ
+from pyasn1_alt_modules import rfc5280
 
 from keyutils_py import encode_to_der, try_decode_pyasn1
 from keyutils_py.exceptions import BadAsn1Data
@@ -36,6 +37,23 @@ class TestDerHelpers(unittest.TestCase):
         """
         for data in (b"", b"\x02\x02\x05", encode_to_der(univ.Null(""))):
             with self.subTest(data=data.hex()), self.assertRaises(BadAsn1Data):
+                try_decode_pyasn1(data, univ.Integer())
+
+    def test_field_without_a_value_is_refused(self):
+        """
+        GIVEN the absent parameters of a decoded AlgorithmIdentifier, and an ANY and an OCTET STRING without a value
+        WHEN they are decoded
+        THEN BadAsn1Data is raised, not an error of pyasn1
+        """
+        alg_id = rfc5280.AlgorithmIdentifier()
+        alg_id["algorithm"] = univ.ObjectIdentifier("1.2.3")
+        alg_id, _ = try_decode_pyasn1(encode_to_der(alg_id), rfc5280.AlgorithmIdentifier())
+        for name, data in (
+            ("parameters", alg_id["parameters"]),
+            ("ANY", univ.Any()),
+            ("OCTET STRING", univ.OctetString()),
+        ):
+            with self.subTest(field=name), self.assertRaisesRegex(BadAsn1Data, "no value"):
                 try_decode_pyasn1(data, univ.Integer())
 
     def test_input_of_another_type_is_refused(self):

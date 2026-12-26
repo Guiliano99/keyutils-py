@@ -51,10 +51,12 @@ def try_decode_pyasn1(
     :param asn1_spec: The ``pyasn1`` specification to decode against.
     :param verbose: If ``True``, include the input hex in the error message.
     :returns: A ``(decoded, remainder)`` tuple, mirroring ``decoder.decode``.
-    :raises BadAsn1Data: If decoding fails.
+    :raises BadAsn1Data: If decoding fails, or ``data`` is a field without a value, such as absent parameters.
     :raises TypeError: If ``data`` is not bytes / Any / OctetString.
     """
     if isinstance(data, (univ.Any, univ.OctetString)):
+        if not data.isValue:
+            raise BadAsn1Data(f"No data to decode for {type(asn1_spec)}: the field has no value.", overwrite=True)
         der_data = data.asOctets()
     elif isinstance(data, bytes):
         der_data = data
