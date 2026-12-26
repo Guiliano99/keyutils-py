@@ -35,6 +35,11 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Changed
 
+- **Breaking:** `sign_data`, `verify_signature`, `sign_data_rsa_pss`, `prepare_sig_alg_id` and `prepare_rsa_pss_alg_id`
+  check the hash name against the hash table. A name such as `md5` or `md5-sha256` raises `ValueError`, or `BadAlg` in
+  `prepare_sig_alg_id`. Before, `md5-sha256` signed with SHA-256, the empty string stood for SHA-256, and ML-DSA,
+  SLH-DSA, Falcon and EdDSA keys ignored an unknown name. `hash_name_to_instance` no longer takes `rsa-sha256`; pass
+  `sha256`.
 - `compute_ecdh` with a certificate raises `InvalidKeyData` for a malformed EC, X25519 or X448 key, and `BadAlg` for an
   unsupported curve. Before, it raised the `ValueError` and the `UnsupportedAlgorithm` of `cryptography`, which are now the
   cause of the error.
@@ -43,6 +48,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Fixed
 
+- A hash name in capitals, such as `SHA512`, selects the same signature as in small letters. With an ML-DSA or SLH-DSA
+  key it gave a pure signature instead of the pre-hash one, without an error; the other keys refused it. In
+  `prepare_rsa_pss_alg_id`, `SHAKE128` gives `id-RSASSA-PSS-SHAKE128`.
 - `RSAEncapKey.from_spki` no longer writes `rsaEncryption` into the structure of the caller. It and
   `RSADecapKey.from_pkcs8` accept `GenericHybridParameters` with `id-rsa-kem-spki`, and refuse NULL and other parameters
   with `InvalidKeyData` (RFC 9690 Section 2.3).
