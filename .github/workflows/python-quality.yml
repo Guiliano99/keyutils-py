@@ -18,6 +18,7 @@
 #       secrets:
 #         PKIXUTILS_DEPLOY_KEY: ${{ secrets.PKIXUTILS_DEPLOY_KEY }}
 #         PKIXCA_DEPLOY_KEY: ${{ secrets.PKIXCA_DEPLOY_KEY }}  # only a caller that depends on pkixca
+#         CRYPTOUTILS_DEPLOY_KEY: ${{ secrets.CRYPTOUTILS_DEPLOY_KEY }}  # only a caller that depends on cryptoutils-py
 #
 # The repository provides a uv project with a lock, a Makefile whose targets default to `.venv/bin/python`, and the
 # linters in its dev dependencies. pkix-devtools comes from keyutils-py at `devtools-ref`, beside the venv.
@@ -96,6 +97,9 @@ on:
       PKIXCA_DEPLOY_KEY:
         description: "Read-only deploy key of the private pkixca-py repository, for a caller that depends on it"
         required: false
+      CRYPTOUTILS_DEPLOY_KEY:
+        description: "Read-only deploy key of the private cryptoutils-py repository, for a caller that depends on it"
+        required: false
 
 env:
   VENV_DIR: ".venv"
@@ -111,7 +115,7 @@ jobs:
         # A pull request from a fork can restore the cached venv, which holds the code of the private packages.
         if: ${{ !github.event.repository.private }}
         env:
-          DEPLOY_KEYS: ${{ secrets.PKIXUTILS_DEPLOY_KEY }}${{ secrets.PKIXCA_DEPLOY_KEY }}
+          DEPLOY_KEYS: ${{ secrets.PKIXUTILS_DEPLOY_KEY }}${{ secrets.PKIXCA_DEPLOY_KEY }}${{ secrets.CRYPTOUTILS_DEPLOY_KEY }}
         run: |
           if [ -z "$DEPLOY_KEYS" ]; then exit 0; fi
           echo "::error::A public repository must not cache private packages. Publish them or remove the deploy keys."
@@ -135,6 +139,7 @@ jobs:
         env:
           PKIXUTILS_DEPLOY_KEY: ${{ secrets.PKIXUTILS_DEPLOY_KEY }}
           PKIXCA_DEPLOY_KEY: ${{ secrets.PKIXCA_DEPLOY_KEY }}
+          CRYPTOUTILS_DEPLOY_KEY: ${{ secrets.CRYPTOUTILS_DEPLOY_KEY }}
         run: |
           umask 077
           # GitHub takes the repository from the key, so each repository gets an ssh host of its own with its own key.
@@ -149,6 +154,7 @@ jobs:
           }
           read_with_key pkixutils-py "$PKIXUTILS_DEPLOY_KEY"
           read_with_key pkixca-py "$PKIXCA_DEPLOY_KEY"
+          read_with_key cryptoutils-py "$CRYPTOUTILS_DEPLOY_KEY"
       - name: Create venv (if cache miss)
         if: steps.cache-venv.outputs.cache-hit != 'true'
         run: |
