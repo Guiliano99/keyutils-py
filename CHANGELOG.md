@@ -7,6 +7,9 @@ SPDX-License-Identifier: Apache-2.0 -->
 
 ## Added
 
+- `prepare_rsa_oaep_alg_id` builds the `AlgorithmIdentifier` `id-RSAES-OAEP` for RSA key transport (RFC 4055 Section 4.1),
+  with the hash, the hash of MGF1 and the label. Before, the package could only read it. SHA-1, MGF1 with SHA-1 and the
+  empty label are left out, as the RFC requires for DEFAULT values.
 - `list_algorithms("hash")` lists the hashes that `compute_hash` knows, with name and OID, and `oids_for_names` takes the
   kind `hash`.
 - `generate_key` creates RSA, EC, Ed25519, Ed448, X25519 and X448 keys: `rsa` (`length`, `public_exponent`), `ecdsa`,

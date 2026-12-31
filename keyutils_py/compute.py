@@ -76,6 +76,7 @@ from keyutils_py.keys.sig_keys import MLDSAPublicKey
 from keyutils_py.keys.trad_kem_keys import DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.oids import (
     _HASH_OID_2_NAME,
+    _OAEP_HASH_NAMES,
     CURVE_2_COFACTORS,
     DSA_OID_2_NAME,
     ECDSA_OID_2_NAME,
@@ -932,8 +933,6 @@ def decaps_with_alg_id(
 # ---------------------------------------------------------------------------
 
 
-# The hash functions of RFC 4055 Section 2.1: a fixed set, so that a hash added to the hash table is not taken too.
-_OAEP_HASHES = ("sha1", "sha224", "sha256", "sha384", "sha512")
 _MAX_OAEP_LABEL_LENGTH = 4096  # a limit of this package, for received parameters
 
 
@@ -952,7 +951,7 @@ def _decode_oaep_part(data: Any, asn1_spec: Any, what: str) -> Any:
 def _read_oaep_hash(alg_id: Any, what: str) -> hashes.HashAlgorithm:
     """Return the hash that ``alg_id`` names; its parameters are NULL or absent (RFC 4055 Section 2.1)."""
     name = _HASH_OID_2_NAME.get(alg_id["algorithm"])
-    if name not in _OAEP_HASHES:
+    if name not in _OAEP_HASH_NAMES:
         raise BadAsn1Data(f"{what} must be SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512.", overwrite=True)
     if alg_id["parameters"].isValue and not _is_parameters_null(alg_id["parameters"]):
         raise BadAsn1Data(f"{what} must have NULL or absent parameters.", overwrite=True)

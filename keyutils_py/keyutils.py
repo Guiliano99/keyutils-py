@@ -19,7 +19,7 @@
 * Algorithm-identifier builders + validators: :func:`validate_sig_alg_id`,
   :func:`check_consistency_sig_alg_id_and_spki`,
   :func:`prepare_alg_id`, :func:`prepare_sig_alg_id`, :func:`prepare_hash_alg_id`,
-  :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`,
+  :func:`prepare_mgf1_alg_id`, :func:`prepare_rsa_pss_alg_id`, :func:`prepare_rsa_oaep_alg_id`,
   :func:`decode_alg_id_parameters`.
 * Negative-test entry point: :func:`manipulate_sig_based_on_key`
   (the only exposed mutation helper; the byte-level
@@ -87,6 +87,7 @@ from keyutils_py.keys.stateful_sig_keys import (
 from keyutils_py.keys.trad_kem_keys import DHKEMPrivateKey, DHKEMPublicKey, RSADecapKey, RSAEncapKey
 from keyutils_py.keys.xwing import XWingPrivateKey
 from keyutils_py.oids import (
+    _OAEP_HASH_NAMES,
     ALG_ID_PARAMETERS_OID_2_SPEC,
     COMPOSITE_SIG_OID_TO_NAME,
     ECDSA_OID_2_NAME,
@@ -359,6 +360,40 @@ def prepare_rsa_pss_alg_id(
     params["saltLength"] = salt_length if salt_length is not None else hash_inst.digest_size
 
     return prepare_alg_id(rfc9481.id_RSASSA_PSS, value=params)
+
+
+def prepare_rsa_oaep_alg_id(
+    hash_alg: str = "sha256", mgf1_hash_alg: Optional[str] = None, label: bytes = b""
+) -> rfc9480.AlgorithmIdentifier:
+    """Build the ``AlgorithmIdentifier`` ``id-RSAES-OAEP`` for RSA key transport (RFC 4055 Section 4.1).
+
+    SHA-1, MGF1 with SHA-1 and the empty label are the DEFAULT values. Their fields are left out, as the RFC requires.
+
+    :param hash_alg: The hash name, in any case: SHA-1, SHA-224, SHA-256, SHA-384 or SHA-512.
+    :param mgf1_hash_alg: The hash name of MGF1. ``None`` means ``hash_alg``, as the RFC recommends.
+    :param label: The label (``P`` in the RFC). :func:`keyutils_py.get_rsa_oaep_padding` reads at most 4096 octets.
+    :raises ValueError: If a hash name is unknown, or is not one of the five hashes.
+    """
+    hash_name, mgf1_name = (get_hash_info(name).name for name in (hash_alg, mgf1_hash_alg or hash_alg))
+    for name in (hash_name, mgf1_name):
+        if name not in _OAEP_HASH_NAMES:
+            raise ValueError(f"Unsupported hash algorithm for RSAES-OAEP: {name}")
+
+    params = rfc4055.RSAES_OAEP_params()
+    if hash_name != "sha1":
+        hash_alg_id = prepare_hash_alg_id(hash_name)
+        params["hashFunc"]["algorithm"] = hash_alg_id["algorithm"]
+        params["hashFunc"]["parameters"] = hash_alg_id["parameters"]
+    if mgf1_name != "sha1":
+        mgf_alg_id = prepare_mgf1_alg_id(mgf1_name)
+        params["maskGenFunc"]["algorithm"] = mgf_alg_id["algorithm"]
+        params["maskGenFunc"]["parameters"] = mgf_alg_id["parameters"]
+    if label:
+        params["pSourceFunc"]["algorithm"] = rfc4055.id_pSpecified
+        params["pSourceFunc"]["parameters"] = univ.OctetString(label)
+
+    # As DER: the encoder of pyasn1 leaves out an optional field that is an empty SEQUENCE, but they must be present.
+    return prepare_alg_id(rfc4055.id_RSAES_OAEP, value=encode_to_der(params))
 
 
 def prepare_sig_alg_id(
@@ -1562,6 +1597,7 @@ __all__ = [
     "prepare_hash_alg_id",
     "prepare_mgf1_alg_id",
     "prepare_rsa_pss_alg_id",
+    "prepare_rsa_oaep_alg_id",
     "prepare_sig_alg_id",
     "decode_alg_id_parameters",
     # Negative-test helpers

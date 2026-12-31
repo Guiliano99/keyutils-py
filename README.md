@@ -200,6 +200,7 @@ The everyday surface lives at the top level:
 | Signature algorithm table | `get_sig_alg_info`, `SIG_ALG_OID_2_INFO`, `SigAlgInfo` |
 | CMS SignerInfo digest | `cms_digest_algs`, `PURE_PQ_SIG_NAME_2_OID`, `prepare_hash_alg_id` |
 | KEMs / ECDH | `compute_encaps`, `compute_decaps`, `kem_alg_id`, `encaps_with_alg_id`, `decaps_with_alg_id`, `compute_ecdh` |
+| RSA key transport | `prepare_rsa_oaep_alg_id`, `get_rsa_oaep_padding`, `encrypt_data_with_public_key_alg_id`, `decrypt_data_with_public_key_alg_id` |
 | SPKI | `prepare_spki`, `subject_public_key_info_from_pubkey` |
 | Inspection | `get_key_name`, `get_supported_pq_algorithms`, `estimate_key_security_strength` |
 | Stateful signatures | `get_pq_stateful_sig_index_from_sig`, `is_nist_approved_xmss`, `is_nist_approved_xmssmt` |

@@ -3,9 +3,9 @@
 
 """The one table of hashes: name, OID, hash object and strength.
 
-A new hash does not enter RSASSA-PSS, RSAES-OAEP or KDF3 by itself: what they accept is listed in ``_PSS_HASH_NAMES`` of
-:mod:`keyutils_py.oids`, and in ``_OAEP_HASHES`` and ``_KDF3_HASHES`` of :mod:`keyutils_py.compute`. It does enter
-:func:`keyutils_py.cms_digest_algs`, which takes every hash that is strong enough for an ML-DSA or SLH-DSA key.
+A new hash does not enter RSASSA-PSS, RSAES-OAEP or KDF3 by itself: what they accept is listed in ``_PSS_HASH_NAMES``
+and ``_OAEP_HASH_NAMES`` of :mod:`keyutils_py.oids`, and in ``_KDF3_HASHES`` of :mod:`keyutils_py.compute`. It does
+enter :func:`keyutils_py.cms_digest_algs`, which takes every hash that is strong enough for an ML-DSA or SLH-DSA key.
 """
 
 from dataclasses import dataclass
