@@ -35,6 +35,7 @@ Public top-level surface (most callers stop here)::
         encaps_with_alg_id,  # compute
         decaps_with_alg_id,  # compute
         compute_ecdh,  # compute
+        prepare_rsa_oaep_alg_id,  # keyutils
         get_rsa_oaep_padding,  # compute
         encrypt_data_with_public_key_alg_id,  # compute
         decrypt_data_with_public_key_alg_id,  # compute
@@ -122,6 +123,7 @@ from keyutils_py.keyutils import (
     manipulate_sig_based_on_key,
     prepare_hash_alg_id,
     prepare_one_asymmetric_key,
+    prepare_rsa_oaep_alg_id,
     prepare_rsa_pss_alg_id,
     prepare_sig_alg_id,
     prepare_spki,
@@ -204,6 +206,7 @@ __all__ = [
     "is_kem_private_key",
     "ensure_is_kem_priv_key",
     # RSA key transport
+    "prepare_rsa_oaep_alg_id",
     "get_rsa_oaep_padding",
     "encrypt_data_with_public_key_alg_id",
     "decrypt_data_with_public_key_alg_id",

@@ -818,6 +818,8 @@ _MAX_PSS_SALT_LENGTH = 65535
 
 # What RSASSA-PSS-params may name: a fixed set, so that a hash added to the name table is not taken too.
 _PSS_HASH_NAMES = frozenset({"sha1", "sha224", "sha256", "sha384", "sha512", "shake128", "shake256"})
+# The hash functions of RFC 4055 Section 2.1 for RSAES-OAEP and its MGF1.
+_OAEP_HASH_NAMES = frozenset({"sha1", "sha224", "sha256", "sha384", "sha512"})
 
 
 def _read_rsassa_pss_parameters(parameters) -> Tuple[str, str, int]:

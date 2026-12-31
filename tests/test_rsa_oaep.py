@@ -26,6 +26,7 @@ from keyutils_py import (
     decrypt_data_with_public_key_alg_id,
     encrypt_data_with_public_key_alg_id,
     get_rsa_oaep_padding,
+    prepare_rsa_oaep_alg_id,
 )
 from keyutils_py.exceptions import BadAsn1Data
 from pyasn1.codec.der import decoder, encoder
@@ -235,6 +236,55 @@ class TestRsaOaepAlgId(unittest.TestCase):
         pad = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA384(), label=b"x")
         ciphertext = self.key.public_key().encrypt(CEK, pad)
         self.assertEqual(self.key.decrypt(ciphertext, get_rsa_oaep_padding(params)), CEK)
+
+    def test_builder_writes_the_rfc_4055_form(self):
+        """
+        GIVEN hashes and labels, and the DER of their identifiers written by hand after RFC 4055 Section 4.1
+        WHEN prepare_rsa_oaep_alg_id builds the identifier
+        THEN the DER is the same: each hash has NULL parameters, and SHA-1, its MGF1 and the empty label are left out
+        """
+        oid = "06092a864886f70d010107"
+        mgf1 = "06092a864886f70d010108"
+        sha256 = "300d06096086480165030402010500"
+        sha384 = "300d06096086480165030402020500"
+        for kwargs, expected in (
+            ({}, f"303c{oid}302fa00f{sha256}a11c301a{mgf1}{sha256}"),
+            ({"hash_alg": "SHA256"}, f"303c{oid}302fa00f{sha256}a11c301a{mgf1}{sha256}"),
+            (
+                {"hash_alg": "sha384", "mgf1_hash_alg": "sha256"},
+                f"303c{oid}302fa00f{sha384}a11c301a{mgf1}{sha256}",
+            ),
+            ({"hash_alg": "sha256", "mgf1_hash_alg": "sha1"}, f"301e{oid}3011a00f{sha256}"),
+            ({"hash_alg": "sha1", "mgf1_hash_alg": "sha256"}, f"302b{oid}301ea11c301a{mgf1}{sha256}"),
+            ({"hash_alg": "sha1"}, f"300d{oid}3000"),
+            ({"hash_alg": "sha1", "label": b"x"}, f"301f{oid}3012a210300e06092a864886f70d010109040178"),
+        ):
+            with self.subTest(**kwargs):
+                self.assertEqual(encoder.encode(prepare_rsa_oaep_alg_id(**kwargs)).hex(), expected)
+
+    def test_builder_with_every_hash_pair_and_label(self):
+        """
+        GIVEN each pair of a hash and an MGF1 hash of RFC 4055, without and with a label
+        WHEN a key is encrypted and decrypted with the identifier of prepare_rsa_oaep_alg_id
+        THEN cryptography agrees on both hashes and the label
+        """
+        for hash_alg in HASHES.values():
+            for mgf_hash in HASHES.values():
+                for label in (b"", b"label"):
+                    with self.subTest(hash=hash_alg.name, mgf1=mgf_hash.name, label=label):
+                        alg_id = prepare_rsa_oaep_alg_id(hash_alg.name, mgf_hash.name, label)
+                        self._check_padding(alg_id, hash_alg, mgf_hash, label or None)
+
+    def test_builder_refuses_other_hashes(self):
+        """
+        GIVEN SHA3-256, SHAKE128 and an unknown name as the hash or the MGF1 hash
+        WHEN prepare_rsa_oaep_alg_id is called
+        THEN ValueError is raised
+        """
+        for name in ("sha3_256", "shake128", "md5"):
+            for kwargs in ({"hash_alg": name}, {"hash_alg": "sha256", "mgf1_hash_alg": name}):
+                with self.subTest(**kwargs), self.assertRaises(ValueError):
+                    prepare_rsa_oaep_alg_id(**kwargs)
 
 
 if __name__ == "__main__":
