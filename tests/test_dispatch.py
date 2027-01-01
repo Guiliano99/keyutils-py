@@ -170,6 +170,18 @@ class TestComputeEcdh(unittest.TestCase):
         with_cofactor = compute_ecdh(a, b.public_key(), use_cofactor=True)
         self.assertEqual(plain, with_cofactor)
 
+    def test_shared_secret_is_logged(self):
+        """GIVEN P-256, X25519 and X448 keys / WHEN compute_ecdh / THEN the log has the shared secret, once, at INFO."""
+        for private_key, peer in (
+            (ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())),
+            (x25519.X25519PrivateKey.generate(), x25519.X25519PrivateKey.generate()),
+            (x448.X448PrivateKey.generate(), x448.X448PrivateKey.generate()),
+        ):
+            with self.subTest(key=type(private_key).__name__):
+                with self.assertLogs("keyutils_py.compute", level="INFO") as logged:
+                    secret = compute_ecdh(private_key, peer.public_key())
+                self.assertEqual(logged.output, [f"INFO:keyutils_py.compute:ECDH shared secret: {secret.hex()}"])
+
     def test_certificate_input(self):
         """GIVEN a CMPCertificate carrying an EC key / WHEN compute_ecdh / THEN matches direct ECDH."""
         a = ec.generate_private_key(ec.SECP256R1())

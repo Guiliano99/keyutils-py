@@ -1122,13 +1122,24 @@ def compute_ecdh(
     *,
     use_cofactor: bool = False,
 ) -> bytes:
-    """Derive an ECDH shared secret. ``public_key`` may be a key or a CMPCertificate."""
+    """Derive an ECDH shared secret. ``public_key`` may be a key or a CMPCertificate.
+
+    The shared secret is logged in hex at the level INFO, so that a key agreement with an implementation under test can
+    be debugged.
+    """
     if isinstance(public_key, rfc9480.CMPCertificate):
         extracted = _public_key_from_cert(public_key)
         if not isinstance(extracted, (ec.EllipticCurvePublicKey, x25519.X25519PublicKey, x448.X448PublicKey)):
             raise ValueError(f"Certificate does not carry an ECDH public key (got {type(extracted).__name__}).")
         public_key = extracted
 
+    shared_secret = _exchange_ecdh(private_key, public_key, use_cofactor)
+    logger.info("ECDH shared secret: %s", shared_secret.hex())
+    return shared_secret
+
+
+def _exchange_ecdh(private_key: ECDHPrivateKey, public_key: ECDHPublicKey, use_cofactor: bool) -> bytes:
+    """Return the shared secret of two keys of the same curve, for :func:`compute_ecdh`."""
     if use_cofactor and isinstance(private_key, (x25519.X25519PrivateKey, x448.X448PrivateKey)):
         raise NotImplementedError("Cofactor multiplication is not supported for X25519 / X448 keys.")
 
