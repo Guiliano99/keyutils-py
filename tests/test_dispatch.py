@@ -32,6 +32,7 @@ from keyutils_py.exceptions import BadAlg, BadSigAlgIDParams, InvalidKeyCombinat
 from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.trad_kem_keys import RSADecapKey, RSAEncapKey
 from keyutils_py.oids import CURVE_NAME_2_OID, PQ_NAME_2_OID, PQ_STATEFUL_HASH_SIG_NAME_2_OID
+from keyutils_py.types import X448PrivateKey, X25519PrivateKey
 
 
 def _alg_id(oid, parameters=None) -> rfc9480.AlgorithmIdentifier:
@@ -169,6 +170,22 @@ class TestComputeEcdh(unittest.TestCase):
         plain = compute_ecdh(a, b.public_key())
         with_cofactor = compute_ecdh(a, b.public_key(), use_cofactor=True)
         self.assertEqual(plain, with_cofactor)
+
+    def test_shared_secret_is_logged(self):
+        """
+        GIVEN two private keys each for P-256, X25519 and X448.
+        WHEN compute_ecdh is called.
+        THEN the shared secret is logged once, in hex, at the level INFO.
+        """
+        for private_key, peer in (
+            (ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())),
+            (X25519PrivateKey.generate(), X25519PrivateKey.generate()),
+            (X448PrivateKey.generate(), X448PrivateKey.generate()),
+        ):
+            with self.subTest(key=type(private_key).__name__):
+                with self.assertLogs("keyutils_py.compute", level="INFO") as logged:
+                    secret = compute_ecdh(private_key, peer.public_key())
+                self.assertEqual(logged.output, [f"INFO:keyutils_py.compute:ECDH shared secret: {secret.hex()}"])
 
     def test_certificate_input(self):
         """GIVEN a CMPCertificate carrying an EC key / WHEN compute_ecdh / THEN matches direct ECDH."""

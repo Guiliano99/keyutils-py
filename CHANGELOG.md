@@ -48,6 +48,8 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `compute_ecdh` with a certificate raises `InvalidKeyData` for a malformed EC, X25519 or X448 key, and `BadAlg` for an
   unsupported curve. Before, it raised the `ValueError` and the `UnsupportedAlgorithm` of `cryptography`, which are now the
   cause of the error.
+- `compute_ecdh` logs the shared secret in hex at the level INFO, as the KEMs do, so that a key agreement with an
+  implementation under test can be debugged.
 - `get_supported_pq_algorithms` lists an algorithm that needs liboqs only if the loaded liboqs has it. It listed all of
   them if liboqs was installed ([#69](https://github.com/Guiliano99/keyutils-py/issues/69)).
 
