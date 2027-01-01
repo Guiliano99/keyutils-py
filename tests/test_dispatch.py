@@ -32,6 +32,7 @@ from keyutils_py.exceptions import BadAlg, BadSigAlgIDParams, InvalidKeyCombinat
 from keyutils_py.factories.trad_factory import TradKeyFactory
 from keyutils_py.keys.trad_kem_keys import RSADecapKey, RSAEncapKey
 from keyutils_py.oids import CURVE_NAME_2_OID, PQ_NAME_2_OID, PQ_STATEFUL_HASH_SIG_NAME_2_OID
+from keyutils_py.types import X448PrivateKey, X25519PrivateKey
 
 
 def _alg_id(oid, parameters=None) -> rfc9480.AlgorithmIdentifier:
@@ -171,11 +172,15 @@ class TestComputeEcdh(unittest.TestCase):
         self.assertEqual(plain, with_cofactor)
 
     def test_shared_secret_is_logged(self):
-        """GIVEN P-256, X25519 and X448 keys / WHEN compute_ecdh / THEN the log has the shared secret, once, at INFO."""
+        """
+        GIVEN two private keys each for P-256, X25519 and X448.
+        WHEN compute_ecdh is called.
+        THEN the shared secret is logged once, in hex, at the level INFO.
+        """
         for private_key, peer in (
             (ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())),
-            (x25519.X25519PrivateKey.generate(), x25519.X25519PrivateKey.generate()),
-            (x448.X448PrivateKey.generate(), x448.X448PrivateKey.generate()),
+            (X25519PrivateKey.generate(), X25519PrivateKey.generate()),
+            (X448PrivateKey.generate(), X448PrivateKey.generate()),
         ):
             with self.subTest(key=type(private_key).__name__):
                 with self.assertLogs("keyutils_py.compute", level="INFO") as logged:
