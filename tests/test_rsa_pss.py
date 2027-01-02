@@ -20,9 +20,11 @@ from pyasn1_alt_modules import rfc4055, rfc5280, rfc5480, rfc9481, rfc9690
 
 from keyutils_py import (
     generate_key,
+    load_public_key_from_spki,
     prepare_spki,
     sign_data,
     sign_with_alg_id,
+    verify_signature,
     verify_signature_with_alg_id,
 )
 from keyutils_py.compute import (
@@ -142,6 +144,53 @@ class TestRsaPssSaltLengthZero(unittest.TestCase):
         """
         signature = sign_data(self.msg, self.priv, use_rsa_pss=True, hash_alg="sha256")
         self.pub.verify(signature, self.msg, self._pss(32), hashes.SHA256())
+
+
+class TestRsaPssUnsuitableKey(unittest.TestCase):
+    """A received key with which no RSASSA-PSS signature can be valid makes the signature invalid."""
+
+    def _assert_invalid_signature(self, modulus, exponent, hash_name):
+        """Load the key from its SPKI, as a verifier does, and verify by identifier and by hash name."""
+        public_key = load_public_key_from_spki(
+            encode_to_der(prepare_spki(rsa.RSAPublicNumbers(exponent, modulus).public_key()))
+        )
+        signature = b"\x01" * ((public_key.key_size + 7) // 8)
+        alg_id = prepare_rsa_pss_alg_id(hash_name)
+        with self.assertRaises(InvalidSignature):
+            verify_signature_with_alg_id(public_key, alg_id, b"data", signature)
+        with self.assertRaises(InvalidSignature):
+            verify_signature(public_key, signature, b"data", use_rsa_pss=True, hash_alg=hash_name)
+
+    def test_key_too_small_for_the_digest(self):
+        """
+        GIVEN an RSA key that is shorter than hLen + sLen + 2 octets (RFC 8017 Section 9.1.2 step 3)
+        WHEN an RSASSA-PSS signature is verified with it
+        THEN InvalidSignature is raised
+        """
+        for bits, hash_name in ((160, "sha256"), (512, "sha512"), (520, "sha512"), (512, "shake256")):
+            with self.subTest(bits=bits, hash_name=hash_name):
+                self._assert_invalid_signature(2 ** (bits - 1) + 1, 65537, hash_name)
+
+    def test_key_that_pycryptodome_refuses(self):
+        """
+        GIVEN an RSA key whose exponent divides the modulus, or with more than 16384 bits
+        WHEN an RSASSA-PSS signature with SHAKE or SHA-256 is verified with it
+        THEN InvalidSignature is raised, whichever library verifies
+        """
+        for name, modulus, exponent in (("exponent", 2**2047 + 1, 3), ("size", 2**16999 + 1, 65537)):
+            for hash_name in ("shake128", "shake256", "sha256"):
+                with self.subTest(name, hash_name=hash_name):
+                    self._assert_invalid_signature(modulus, exponent, hash_name)
+
+    def test_wrong_option_stays_a_value_error(self):
+        """
+        GIVEN a negative salt length, a mistake of the caller and not of the signature
+        WHEN verify_signature is called with it
+        THEN ValueError is raised
+        """
+        public_key = rsa.RSAPublicNumbers(65537, 2**2047 + 1).public_key()
+        with self.assertRaises(ValueError):
+            verify_signature(public_key, bytes(256), b"data", use_rsa_pss=True, salt_length=-1)
 
 
 class TestSignDataDispatch(unittest.TestCase):

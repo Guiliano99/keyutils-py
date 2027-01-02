@@ -70,6 +70,10 @@ SPDX-License-Identifier: Apache-2.0 -->
 - `verify_signature_with_alg_id` accepts absent parameters for RSA PKCS #1 v1.5 with SHA-2, as RFC 4055 Section 5 and
   RFC 5754 Section 3.2 require. It raised `BadSigAlgIDParams` for a received `sha256WithRSAEncryption` without NULL. With
   SHA-1 and SHA-3 it still needs NULL, and so do `sign_with_alg_id` and `validate_sig_alg_id` for every hash.
+- `verify_signature_with_alg_id`, `verify_signature` and `verify_rsassa_pss_from_alg_id` raise `InvalidSignature` for an
+  RSASSA-PSS signature with an RSA key that is too small for the digest (RFC 8017 Section 9.1.2 step 3). They raised the
+  `ValueError` of `cryptography`. With SHAKE, they and `verify_rsassa_pss_shake` also raise it for an RSA key that
+  PyCryptodome refuses, for example one with more than 16384 bits; that was a `ValueError` too.
 - `prepare_spki(for_kga=True, key_name="ecc")` writes `id-ecPublicKey` as the algorithm. Until now it wrote the OID of
   the curve P-256, which is no key algorithm.
 - `prepare_spki(key, for_kga=True)` names the curve of an EC key in the parameters, which RFC 5480 Section 2.1.1
