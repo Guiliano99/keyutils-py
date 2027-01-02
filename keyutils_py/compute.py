@@ -234,16 +234,23 @@ def verify_rsassa_pss_from_alg_id(
         raise BadAlg(f"Unsupported RSASSA-PSS OID: {oid}.")
 
     hash_alg, _, salt_length = _read_rsassa_pss_parameters(alg_id["parameters"])
-    hash_algorithm = hash_name_to_instance(hash_alg)
-    public_key.verify(
-        signature=signature,
-        data=data,
-        padding=padding.PSS(
-            mgf=padding.MGF1(algorithm=hash_algorithm),
-            salt_length=salt_length,
-        ),
-        algorithm=hash_algorithm,
-    )
+    _verify_rsa_pss_sha(public_key, data, signature, hash_name_to_instance(hash_alg), salt_length)
+
+
+def _verify_rsa_pss_sha(
+    public_key: RSAPublicKey,
+    data: bytes,
+    signature: bytes,
+    hash_algorithm: hashes.HashAlgorithm,
+    salt_length: Optional[int],
+) -> None:
+    """Verify RSASSA-PSS via ``cryptography``, with MGF1 over ``hash_algorithm``."""
+    pss_padding = _get_pss_padding(hash_algorithm, salt_length)
+    try:
+        public_key.verify(signature, data, pss_padding, hash_algorithm)
+    except ValueError as err:
+        # The key is too small for the digest: RFC 8017 Section 9.1.2 step 3 says "inconsistent".
+        raise InvalidSignature("The RSA key is too small for this RSASSA-PSS signature.") from err
 
 
 def verify_rsassa_pss_shake(
@@ -253,7 +260,10 @@ def verify_rsassa_pss_shake(
     alg_id: rfc9480.AlgorithmIdentifier,
     salt_length: Optional[int] = None,
 ) -> None:
-    """Verify RSASSA-PSS-SHAKE128 / SHAKE256 via PyCryptodome (RFC 9481 Section 3.1)."""
+    """Verify RSASSA-PSS-SHAKE128 / SHAKE256 via PyCryptodome (RFC 9481 Section 3.1).
+
+    :raises cryptography.exceptions.InvalidSignature: If the signature does not verify, or PyCryptodome refuses the key.
+    """
     if alg_id["parameters"].isValue:
         raise BadDataFormat("RSASSA-PSS-SHAKE: `parameters` must be absent.")
 
@@ -265,12 +275,12 @@ def verify_rsassa_pss_shake(
         raise BadAlg(f"Unsupported SHAKE-PSS OID: {alg_id['algorithm']}.")
 
     n, e = public_key.public_numbers().n, public_key.public_numbers().e
-    pub_key_tmp = RSA.construct((n, e))
     if salt_length is None:
         salt_length = hash_for_verifying.digest_size
 
-    verifier = pss.new(pub_key_tmp, salt_bytes=salt_length)
     try:
+        # construct() refuses some keys that `cryptography` loads, for example with more than 16384 bits
+        verifier = pss.new(RSA.construct((n, e)), salt_bytes=salt_length)
         verifier.verify(hash_for_verifying, signature)  # type: ignore[arg-type]
     except ValueError as err:
         raise InvalidSignature("Signature verification failed for RSASSA-PSS-SHAKE.") from err
@@ -291,8 +301,7 @@ def _verify_rsa_pss(
         alg_id["algorithm"] = _PSS_SHAKE_NAME_2_OID[hash_alg]
         verify_rsassa_pss_shake(public_key, data, signature, alg_id, salt_length)
         return
-    hash_algorithm = hash_name_to_instance(hash_alg)
-    public_key.verify(signature, data, _get_pss_padding(hash_algorithm, salt_length), hash_algorithm)
+    _verify_rsa_pss_sha(public_key, data, signature, hash_name_to_instance(hash_alg), salt_length)
 
 
 # ---------------------------------------------------------------------------
